@@ -10,6 +10,7 @@
 /.idea
 /.nova
 /.phpunit.cache
+/.vagrant
 /.vscode
 /.zed
 /auth.json
@@ -25,3 +26,11 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Legacy exclusions
+npm-debug.log
+yarn-error.log
+bootstrap/compiled.php
+app/storage/
+public_html/storage
+public_html/hot
