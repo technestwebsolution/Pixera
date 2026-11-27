@@ -5,11 +5,11 @@
 
 ## Context
 
-Face recognition is a proposed capability, but no provider has been selected and no benchmark has been performed. Storix must compare AWS Rekognition with a commercially licensed self-hosted Python model before making a production-provider decision. The comparison must reflect the real operating conditions, including group photographs and difficult image quality, rather than relying on a vendor demo or a single accuracy number.
+Face recognition is a proposed capability, but no provider has been selected and no benchmark has been performed. Pixera must compare AWS Rekognition with a commercially licensed self-hosted Python model before making a production-provider decision. The comparison must reflect the real operating conditions, including group photographs and difficult image quality, rather than relying on a vendor demo or a single accuracy number.
 
 ## Decision
 
-Storix will define a provider-neutral face recognition interface and benchmark AWS Rekognition against at least one commercially licensed self-hosted Python model. The production provider remains unresolved until the benchmark, security review, privacy review, operational review, and licensing review are complete.
+Pixera will define a provider-neutral face recognition interface and benchmark AWS Rekognition against at least one commercially licensed self-hosted Python model. The production provider remains unresolved until the benchmark, security review, privacy review, operational review, and licensing review are complete.
 
 The adapter boundary must separate image acquisition, face detection, face representation or matching, confidence thresholds, provider errors, observability, and business decisions. Provider-specific response shapes and SDKs must not leak into domain workflows. A provider may return candidate matches and evidence; application policy decides whether a match is acceptable.
 

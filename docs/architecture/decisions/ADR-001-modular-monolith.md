@@ -5,11 +5,11 @@
 
 ## Context
 
-Storix is a Laravel 13 application currently at an early skeleton stage. The system is expected to grow across distinct business capabilities while retaining a coherent product, deployment model, and security boundary. The repository contains the Laravel application, API routes, Vite entry points, database migrations, and tests; business modules have not yet been implemented. The URS remains the source of business requirements.
+Pixera is a Laravel 13 application currently at an early skeleton stage. The system is expected to grow across distinct business capabilities while retaining a coherent product, deployment model, and security boundary. The repository contains the Laravel application, API routes, Vite entry points, database migrations, and tests; business modules have not yet been implemented. The URS remains the source of business requirements.
 
 ## Decision
 
-Storix will use an API-first modular monolith. Business capabilities will be organized as modules within one Laravel application and one deployable codebase. Each module owns its domain rules, application workflows, persistence concerns, API surface, and tests as appropriate.
+Pixera will use an API-first modular monolith. Business capabilities will be organized as modules within one Laravel application and one deployable codebase. Each module owns its domain rules, application workflows, persistence concerns, API surface, and tests as appropriate.
 
 Module boundaries are business boundaries, not merely folders. A module should expose deliberate application-level contracts and should not reach into another module's internal models, queries, or implementation details. Cross-module communication is permitted through explicit contracts, Actions, domain events, or other documented application interfaces. Direct database access across ownership boundaries is prohibited except for explicitly agreed reporting or infrastructure concerns.
 

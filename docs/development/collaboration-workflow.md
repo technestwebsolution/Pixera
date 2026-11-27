@@ -1,0 +1,43 @@
+# Pixera developer collaboration workflow
+
+Status: **PROVISIONAL Phase 0.5 process conventions, pending approval**. Preserve existing branches and actual user authorization; this document does not perform Git operations or configure protected-branch rules.
+
+## Existing branch model
+
+| Branch | Recorded direction / unresolved role |
+| --- | --- |
+| richa | Richa's personal development branch |
+| brijesh | Brijesh's personal development branch |
+| development | Integration branch for reviewed developer work |
+| main | Stable releases after approved integration and acceptance |
+| master | Existing branch; additional responsibilities remain owner-defined |
+| feature | Existing exact branch name; additional responsibilities remain owner-defined |
+
+Proposed integration sequence is personal branch → reviewed development integration → approved main release. It does not authorize a merge, mandate a Git merge strategy or make master/feature aliases for another branch. Do not rename/delete/recreate branches or invent release duties for those two names. CI watches all six exact names; that is not a deployment/merge policy.
+
+## Task and personal branch workflow
+
+1. Read task scope, URS/ADRs/selected directions and Ready gate. Inspect branch/status and existing diffs; preserve all prior work and private files.
+2. Stay on the requested developer branch. Coordinate files/contracts/migrations before editing. New branches/worktrees require task authorization; follow host/project naming when explicitly requested, not by silently switching branch.
+3. Agree owner module, public contracts, review partner and data/schema sequencing. Proposed richa/brijesh allocations in the roadmap are not accepted assignments.
+4. Implement only separately authorized scope, record original IDs/decision gates, add meaningful tests and update canonical docs.
+5. Review all task changes and existing uncommitted files separately; run applicable gates and report failures/limitations. Do not include another developer's unrelated edits in a commit.
+6. Commit/push/open PR/integrate/release only when expressly requested. Owner authorization persists for the actual agreed scope; no redundant permission prompt after an authorized step.
+
+## Proposed commit and PR conventions
+
+When committing is authorized, use concise imperative messages with scope, e.g. docs(standards): document tenant query rules or fix(media): deny revoked delivery. A conventional prefix is proposed, not an installed commit hook. Explain meaningful behavior and breaking changes; never include credentials/private links.
+
+PR description: concrete problem and resulting behavior, original IDs/Q decisions, module/interface/schema/API effects, security/tenant boundaries, meaningful verification with exact pass/fail/skipped evidence, compatibility/deployment/rollback concerns and unresolved blockers. Link canonical documentation, not conversation-only assumptions.
+
+Require at least one qualified peer review before integration; both owners must review scope/ADR changes requiring joint approval. Name reviewer/approval evidence rather than assuming either developer signed. Review correctness, authorization/isolation, history/privacy, query cost, migration ordering, tests and scope. No approval count/tooling/branch-protection setting is configured here.
+
+Integrate through development only after authorized review and applicable gates. Promote to main only with explicit release authorization, approved acceptance evidence and outstanding-risk disposition. Never claim hosted CI passed based on a local parser/test run. No automatic production exclusion for requirements absent from an increment.
+
+## Conflict and migration coordination
+
+Do not reset, force-push, rewrite history, discard files, switch another developer's branch or run destructive cleanup to resolve a conflict. Identify both intended changes, coordinate the owner/consumer contract, perform an authorized resolution and rerun affected tests. Rebase/merge/history actions need explicit authorization and a concrete reviewed result.
+
+Each migration has one named coordinating owner, unique timestamp/name, agreed parent-key types/constraints and deployment sequence. Avoid parallel edits to the same shared migration/contract. Already shared migrations remain immutable; cross-module schema changes need both owners' review and compatibility/backfill planning. No migration is executed until safety and operation approvals pass.
+
+Use the [Definition of Ready/Done and module checklist](definition-of-done.md), [testing strategy](../testing/testing-strategy.md#phase-05-testing-standards) and [quality gates](quality-gates.md#phase-05-quality-policy). Meeting a checklist is not permission to commit, integrate or begin Phase 1.

@@ -5,7 +5,7 @@
 
 ## Context
 
-Storix will use Eloquent for persistence in its Laravel modular monolith. Domain workflows need stable ways to load and persist domain data without coupling every use case to Eloquent query details. The repository should improve domain boundaries and testability, not add an abstraction to every table or duplicate the ORM.
+Pixera will use Eloquent for persistence in its Laravel modular monolith. Domain workflows need stable ways to load and persist domain data without coupling every use case to Eloquent query details. The repository should improve domain boundaries and testability, not add an abstraction to every table or duplicate the ORM.
 
 ## Decision
 
