@@ -98,3 +98,81 @@ All boxes are pending; this author does not certify independent acceptance.
 - [ ] Resolve or explicitly gate Q-05/ADR-004, gallery links, Q-10, permissions, consent/retention, NFR/backup/recovery targets, tooling and ten deferred decisions before each affected milestone.
 
 **Closure recommendation:** accept this as a correction handoff for independent re-audit. Preserve conditional/provisional architecture and owner gates. Do not begin Phase 1, declare joint approval, or treat planned business/provider/database tests as executed.
+
+## Second correction round — 2026-11-28
+
+**Current round status: PHASE 0.8 — FINAL TARGETED CORRECTIONS COMPLETE, PENDING INDEPENDENT VERIFICATION.**
+
+This section supplements the original round above; it does not rewrite the original audit or independent verification. Scope is FA-004/FA-010/V-001/V-002 only. Architecture reconciliation, dependency patches and business decisions are not repeated or approved.
+
+### Captured baseline and exact reproductions
+
+Started on richa with a **clean working tree**, unlike the preceding audit's dirty baseline. Captured **159 file hashes**: 152 tracked source files, two private profiles, four existing local archives and the private original URS. Existing developer progress was already present in this snapshot; no branch/history change performed here. The tracked source gate now checks 152 rather than the historical 120 because earlier source files were already committed before this task, not because this task staged files.
+
+| Exact independent case | Before changing policy | After correction |
+| --- | --- | --- |
+| Multiline JSON password value | Shared policy accepted; actual checker accepted; actual exporter published a disposable synthetic ZIP | Shared policy rejects; actual default/tracked checkers and exporter exit nonzero; rejected fixture ZIP not published |
+| xPaSsWoRdValue synthetic assignment | Shared policy accepted | Shared policy and actual checker/exporter reject |
+| PHP 'password' => 'required|string' validation | Shared policy rejected; actual checker/exporter rejected | Shared policy and actual default/tracked checkers/exporter accept legitimate fixture and publish its synthetic ZIP |
+
+Only disposable fixtures were used. No real credential was supplied or printed. Child-process diagnostics are asserted not to contain the generated synthetic credential. Root causes: horizontal-only separator whitespace and camel normalization that split the password keyword (V-001); treating every password scalar as a credential without recognizing validation syntax (V-002).
+
+### Targeted correction register
+
+| ID / original severity | Correction and changed evidence | Regression evidence | Current status, limits and independent requirement |
+| --- | --- | --- | --- |
+| FA-004 / Medium | Shared policy adds structural JSON inspection, preserved-spelling key classification, bounded multiline assignment/default detection and narrow validation recognition. | Exact unknown bare, JSON/mixed-case and adjacent-credential cases reject; actual entry-point exit/publication checks pass. | IMPLEMENTED — PENDING INDEPENDENT VERIFICATION. Heuristic/non-JSON semantic limits remain; no application security implementation asserted. |
+| FA-010 / Low | Existing regression script retains its original 176 checks and adds 154 targeted checks, including child-process execution and resource/error boundaries. | **330 passed**. Parent junction tested; file-symlink creation unavailable on this host. | IMPLEMENTED — PENDING INDEPENDENT VERIFICATION. Re-run on a symlink-capable host/hosted CI; unavailable is not passed. |
+| V-001 / Medium | JSON recursion inspects multiline/nested/escaped keys and decoded values; case handling cannot split the original password keyword; fallback handles fragments/newlines without consuming an empty dotenv field's next setting. | Malformed/duplicate JSON, encoding/depth/node/size limits fail; original bypasses and unsafe multiline env defaults reject in policy and actual scripts. | IMPLEMENTED — PENDING INDEPENDENT VERIFICATION. Reproduce with independent random values, verify time/resource bounds and absence of format fall-through. |
+| V-002 / Low | Recognize full supported PHP validation declarations, arrays and Password rule objects without exempting PHP paths or password keys. | Original string, supported arrays/objects, references and non-secret declarations pass; JSON/env equivalents and hardcoded literals beside/inside rules reject. | IMPLEMENTED — PENDING INDEPENDENT VERIFICATION. Custom/unsupported rule syntax may need review; no full PHP parser or exhaustive secret guarantee. |
+
+FA-004/V-001 and FA-010 coverage concern related evidence; do not count their labels as four independent vulnerabilities. No author declares this correction independently verified. Earlier independent PARTIALLY VERIFIED statuses remain accurate historical evidence.
+
+### Implementation and security boundaries
+
+Changed exactly:
+
+- scripts/source-export-policy.ps1.
+- scripts/test-source-export.ps1.
+- docs/development/source-export-security.md.
+- docs/development/quality-gates.md.
+- docs/development/foundation-audit-corrections.md (this appended round).
+
+The checker/exporter entry points, .gitignore and CI workflow need no changes because both tools and CI already call the shared policy. The original test blocks are unchanged; new fixture construction is dynamic to keep synthetic data distinct from source declarations, not a value-based bypass. No new source files or dependencies were introduced.
+
+JSON/text limits, validation grammar and remaining false-positive/false-negative limits are detailed in [source-export security](source-export-security.md#final-targeted-scanner-correction-round--2026-11-28). Recognized JSON files fail malformed parsing; non-JSON fragments still receive fallback scanning. Existing signatures, private-value checks, sanitized templates, registry/key/URL exclusions and path/link guards remain active. No broader path-handling defect was demonstrated; path behavior was reviewed and tested without OS changes.
+
+### Local verification — correction author evidence
+
+| Gate | Actual result |
+| --- | --- |
+| Original and expanded synthetic suite | **330 passed**, including 14 actual child-process integration scenarios |
+| Exact independent V-001/V-002 reproduction script | Before/after results above independently executed in disposable fixtures |
+| Current and tracked source security | **152 / 152 passed**; no source/index files added by this task |
+| PowerShell / CI syntax | Scripts parse; existing Symfony YAML parser and **11 bash -n blocks** pass; pins/read-only permissions/SQLite settings preserved |
+| Composer validation/platform/audit | Passed; **zero advisories**, no new dependency advisory and no package update |
+| Installed versus locked | **136 / 136**, zero version/source-reference mismatches |
+| Pest / PHPStan / Pint | **49 tests / 63 assertions passed; zero level-5 errors; check-only Pint passed** |
+| Requirement/API/decision preservation | **112** exact original requirement bodies; **134** unique proposed method/path pairs with single owners; **21** decisions = 11 selected + ten deferred |
+| Documentation/whitespace | Local links/anchors, complete task diff and new/untracked whitespace checked before handoff |
+| PostgreSQL / hosted CI / full Mermaid render | Not executed; PostgreSQL prohibited/deferred, hosted execution and renderer not claimed |
+
+Tests use explicit process-only SQLite in-memory/non-network settings and an ephemeral testing key; stored APP_KEY/private profiles are unchanged. Application checks exercise the skeleton and safety foundation, not business acceptance. The earlier audit and verification report are preserved byte-for-byte.
+
+### Archive and remaining gates
+
+The previous final source ZIP with SHA-256 **7ADE90B2E22044C1C343963251508F2D4A11CF9CB2256E3E382D8AC9B12064FE** is preserved as **pixera-source-before-scanner-round2-20261128.zip**. Other prior archives remain unchanged. The replacement pixera-source.zip is generated after final source/doc edits and verified for exact selected members, bytes, forbidden paths/credential policy, safe unique names and expected CI/evidence files. Final count/placeholders/hash are reported in the handoff to avoid a self-referential archive hash. Quarantined legacy content is neither accessed nor used.
+
+**Phase 1 remains NOT READY.** Preserve joint owner approval, Q-05/ADR-004/authorized-link reconciliation, shared URS publication/access, foundational permissions, Q-10 interpretation, privacy/provider decisions, PostgreSQL live verification/approval=no, hosted CI, actual AI instruction loading, frontend and module-specific gates, numerical/backup/recovery approvals and historical exposure risk. No unrelated business decision is settled.
+
+### Focused independent verification checklist
+
+- [ ] Confirm original audit/verification, URS/addendum/ADRs, Composer metadata, application/configuration/tests/guards and private profiles match the pre-task baseline.
+- [ ] Reproduce multiline JSON, mixed-case fields and the exact legitimate Laravel validation example using fresh synthetic values.
+- [ ] Independently challenge nested/escaped JSON, malformed/duplicate input, limits, newline defaults, adjacent credentials and supported/unsupported validation syntax.
+- [ ] Run all 330 checks and verify default/tracked checker/exporter exit codes and rejected-output absence; do not assume a summary count proves detection.
+- [ ] Exercise file symlinks on a safely capable host; preserve the Windows limitation until then.
+- [ ] Recheck final ZIP inventory, member bytes and handoff SHA-256; confirm all older archives survived and no private material was included.
+- [ ] Re-run applicable quality gates, inspect the five-file diff and preserve every outstanding owner/infrastructure gate.
+
+**PHASE 0.8 — FINAL TARGETED CORRECTIONS COMPLETE, PENDING INDEPENDENT VERIFICATION.**

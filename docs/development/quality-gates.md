@@ -1,5 +1,33 @@
 # Pixera quality gates
 
+## P1-01 execution evidence update — 2026-11-28
+
+This update separates successful analysis execution from the unresolved disappearance of its configuration. It supersedes any summary that treats the latest P1-01 analysis itself as failed.
+
+| Evidence | Actual status |
+| --- | --- |
+| P1-01 implementation | COMPLETE within the four authorized files |
+| Latest configured PHPStan execution | PASSED — level 5, zero errors, exit code 0 |
+| Configuration used for that execution | Original verified 357-byte phpstan.neon; SHA256 AA181AB79D2207A40C98A4D858A4334B54140113933597716AB077E37C5E7BA9 |
+| PHPStan configuration persistence | UNRESOLVED — DEFERRED; file disappeared after analysis; cause unestablished; Git reports an unstaged deletion |
+| Independent cross-review | PENDING — Brijesh |
+| Final acceptance | PENDING |
+
+Retain the prior successful focused Pest result (104 tests, 120 assertions), full isolated SQLite result (153 tests, 183 assertions), PHP syntax, Pint, Composer validation/platform, advisory and whitespace evidence at their actual execution scope. They were not rerun merely to record this update. No broad foundation audit or Windows/configuration-recovery attempt is authorized by this evidence update.
+
+The successful P1-01 PHPStan execution does not establish that any subsequent P1-02 changes pass static analysis. Restore configuration persistence and execute final configured static analysis against the intended integration snapshot before integration. Do not stage or commit the configuration deletion, reduce analysis level, add suppressions, or bypass CI. Configured analysis for subsequent unverified changes remains DEFERRED — FINAL CONFIGURED STATIC ANALYSIS OUTSTANDING.
+
+The independent URS checksum exception remains limited to P1-01 and deferred until before integration. P1-02's separate mandatory entry conditions are not waived by this update. PostgreSQL APPROVED=no, existing application code, dependencies and private environments remain preserved.
+
+
+## Final targeted scanner corrections — 2026-11-28
+
+The [second correction round](foundation-audit-corrections.md#second-correction-round--2026-11-28) addresses FA-004/FA-010/V-001/V-002, preserving earlier audit and verification evidence. Current local results: **330 synthetic checks passed** (176 prior plus 154 additions), including 14 actual current/tracked checker/exporter child-process scenarios, nonzero rejection exits and no rejected ZIP publication. Exact independent reproductions now reject multiline JSON/mixed-case credentials and accept the legitimate Laravel validation declaration.
+
+Current-source and tracked-only checks both pass **152 files**. The tracked-count change from the earlier 120 reflects already committed developer work at this task's clean baseline; no source was staged or committed here. Syntax checks pass for PowerShell, YAML and 11 Bash blocks. Composer validation/platform and current audit pass with zero advisories; 136 installed/locked versions and source references match. Pest passes 49 tests/63 assertions; PHPStan level 5 has zero errors; Pint check-only passes. Dependencies and application code/configuration remain unchanged.
+
+See [scanner behavior and limits](source-export-security.md#final-targeted-scanner-correction-round--2026-11-28): complete JSON parsing, case-safe credential keys, narrow validation recognition, resource bounds and retained heuristics. The original audit and independent verification report are immutable history; **this round is PENDING INDEPENDENT VERIFICATION**. Parent junction safety passed; Windows file-symlink creation remains unavailable, not verified. Hosted CI and PostgreSQL remain deferred, approval=no; Phase 1 remains NOT READY. Prior dated results below are historical, not replacement approval.
+
 ## Phase 0.8 correction verification — 2026-11-27
 
 The [correction register](foundation-audit-corrections.md) records the targeted Symfony security update and design/source safeguards. Local results: Pest 49 tests/63 assertions; PHPStan level 5 zero errors; Pint check-only passed; Composer validation/platform passed, 136 installed/locked with no mismatches, install dry-run unchanged and zero advisories after the update. composer.json is unchanged. Four Symfony packages are now 8.1.12; exact prior versions and advisory IDs are in the register.

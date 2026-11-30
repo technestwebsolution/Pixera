@@ -1,5 +1,7 @@
 # Pixera proposed journeys, permissions and workflow rules
 
+> Latest owner reconciliation — 2026-11-28: The earlier fixed actor-permission matrix and bounded-support examples are historical proposals wherever inconsistent with Richa's latest Q-04 direction. Custom agency roles use supported capabilities and resource/assignment policies rather than role names alone; detailed future business permission catalogues remain review-gated. Super Admin full audited target-agency management does not require the old temporary-support default; its safeguards/ADR amendment remain pending. Initial auth is member-only; client/grant/link/gallery flows remain full-scope future work. Simulated delivery is not proof, acceptance or activation. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](urs-addendum-v1.0.md) and [21-decision status register](decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 

@@ -1,5 +1,7 @@
 # Pixera proposed PostgreSQL data design
 
+> Latest owner reconciliation — 2026-11-28: M01 now proposes agency-defined role metadata, supported permission catalogue, scoped assignments/revocation and a protected administrator-continuity mechanism. Role tables, multiple assignments, inheritance/combination and protected capability representation are NOT approved schema decisions. All eligibility-changing operations must be designed against a common agency concurrency boundary. No migration is authorized. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](../requirements/urs-addendum-v1.0.md) and [21-decision status register](../requirements/decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 
@@ -20,7 +22,7 @@ Each named table is a design candidate, not an instruction to create it. All ten
 | --- | --- | --- |
 | M01 | agencies | name, activation state, timezone, default locale; platform lifecycle Q-03. No subscription/domain schema invented. |
 | M01 | users; platform_assignments | Existing global login identity; separately granted platform capability with actor/audit references. No automatic cross-agency permission. |
-| M01 | memberships; membership_roles | agency_id, user_id, active/revoked lifecycle; role assignments unique by agency/membership/role. Role definitions and transitions pending Q-04. |
+| M01 | memberships; agency-defined role metadata; application-supported permission catalogue; scoped role assignments | Conceptual candidates: agency_id, user_id, active/revoked lifecycle; tenant role name/description, supported permission references and audited assignments/revocation. Exact tables, keys, role-combination/cardinality and protected active-Admin representation await Q-04 joint review; no final schema is selected. |
 | M01 | agency_settings | Unique agency; bounded branding values, default communication locale and optional same-agency Media logo/watermark asset reference. Secrets are not branding fields. |
 | M02 | clients | Agency-owned name/contact/address/preferred locale; no implicit login/access via contact match; explicit client_identity_links below; no global contact uniqueness assumption. |
 | M02 | client_identity_links | agency_id, client_id, global user_id, proof/review reference, status/version and linked/revoked actor/time. Audited association only, not authorization. Exact proof/cardinality remains pending Q-05. |

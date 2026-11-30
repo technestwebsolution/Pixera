@@ -1,12 +1,14 @@
 # Pixera proposed tenant isolation design
 
+> Latest owner reconciliation — 2026-11-28: Initial implementation is ordinary agency-member authentication only. That bounded member context is compatible with existing ADR-004. Nonmember full platform agency management requires the proposed controlled ADR-004 amendment before execution; future client/guest entitlements and authorized-link interpretation remain deferred. No accepted ADR is changed or tenant guard bypass enabled. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](../requirements/urs-addendum-v1.0.md) and [21-decision status register](../requirements/decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 
 
 ## Context resolution and data ownership
 
-One global Pixera identity serves staff and registered clients across agencies; agency memberships/roles authorize agency administration only. Registered resource access is separate and still provisional. Agency clients, events, financial data, staff, tasks, media, face processing, referrals and communication records are tenant-owned. Reporting projections and audit facts retain agency context. Platform-admin identity does not implicitly grant cross-agency data access; support operations remain explicit, audited and decision-gated under Q-04.
+One global Pixera identity serves staff and registered clients across agencies; agency memberships/roles authorize agency administration only. Registered resource access is separate and still provisional. Agency clients, events, financial data, staff, tasks, media, face processing, referrals and communication records are tenant-owned. Reporting projections and audit facts retain agency context. Richa selects full audited SaaS Super Admin agency management through explicit protected platform authority and deliberate target-agency selection, separate from ordinary membership. Proposed nonmember platform execution is gated on ADR-004 amendment and safeguard approval; it does not use a mandatory temporary tenant-support grant or disable tenant constraints.
 
 Proposed agency-member API paths contain `/agencies/{agency}/...`. Middleware authenticates, checks active membership/capability, resolves a request-scoped immutable context and scopes route binding. A supplied agency ID/header is a selection request only. Missing/ambiguous/unauthorized context fails closed before queries/side effects. Owner Actions and repositories also verify context/resource ownership rather than relying exclusively on middleware or global scopes.
 
@@ -25,7 +27,7 @@ Public website intake resolves an active agency from a configured public form ke
 | Storage and gallery | Key namespace includes agency/gallery; owner metadata is checked before upload, publication, signed delivery or selection. Revoked/expired grants deny new access. |
 | AI/provider | Collection/index keys include agency and gallery plus generation/version; input/output IDs are mapped and checked by the owner. Unknown or stale results fail closed. |
 | Integrations | Bind credentials/provider events to a configured agency account, verify callbacks and idempotency, and reject foreign recipient/resource references. |
-| Platform support | Separate capability/scope selection and audit; no general unscoped repository method for convenience. |
+| Platform administration | Proposed explicit protected platform permission, target-agency selection and audited reads/writes; no membership or temporary-support default, no unscoped repository escape. ADR-004 amendment and sensitive-data safeguards must be approved before execution. |
 
 A database FK is not an authorization check, and a tenant global scope is not the only isolation mechanism. [PostgreSQL row-level security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html) is an optional later defense, not assumed by ADR-004 or this implementation plan.
 

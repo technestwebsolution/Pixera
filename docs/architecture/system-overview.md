@@ -1,5 +1,7 @@
 # Pixera proposed system architecture
 
+> Latest owner reconciliation — 2026-11-28: Current owner direction is member-first authentication, custom agency roles, full audited target-agency Super Admin management and parallel cross-reviewed packages. Distinguish ordinary membership context from the proposed platform-administration origin; the latter requires ADR reconciliation. Future client/guest capabilities and neutral face benchmarking remain preserved but outside initial implementation. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](../requirements/urs-addendum-v1.0.md) and [21-decision status register](../requirements/decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 

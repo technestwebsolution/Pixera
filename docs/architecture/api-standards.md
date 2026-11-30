@@ -1,5 +1,7 @@
 # Pixera proposed api v1 contracts
 
+> Latest owner reconciliation — 2026-11-28: The existing 134 operations and their owners are preserved. Context A remains membership-authorized; full nonmember platform administration needs separately reviewed transport/context and ADR reconciliation, not silent reuse or relabelling of member endpoints. Custom-role, acceptance/recovery and platform-management transport gaps are proposed future contract changes only. Client/guest endpoints are deferred from initial implementation; simulated dispatch grants no identity proof. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](../requirements/urs-addendum-v1.0.md) and [21-decision status register](../requirements/decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 

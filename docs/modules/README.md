@@ -1,5 +1,7 @@
 # Pixera proposed business module catalogue
 
+> Latest owner reconciliation — 2026-11-28: M01 owns the proposed custom agency role/permission and protected platform/admin-continuity boundaries. Richa selects full audited platform agency management and member-first implementation; detailed catalogue/combination/schema/sensitive-data rules and the platform ADR amendment remain pending. Both developers implement dependency-safe packages and cross-review; assignments are proposed per package, never permanently implementer/reviewer. See the [current approval proposal](../development/foundation-approval.md). Richa's business direction is selected; Brijesh/joint approval and new safeguards are PENDING. Earlier differing proposals below are historical, not accepted rules.
+
 Status: **Conditional reconciled design — Richa's owner directions recorded; PENDING JOINT APPROVAL.** Accepted ADRs remain unchanged; numerical targets, detailed permissions and deferred business rules are not approved.
 Authority: [URS addendum v1.0](../requirements/urs-addendum-v1.0.md) and [21-decision status register](../requirements/decision-register.md) distinguish 11 selected directions from 10 deferred decisions. Q-05 is CUSTOM guest plus registered-client access, not browser bearer-token Option C. Registered-client entitlements remain provisional pending Q-05/Q-21 clarification of ADR-004's membership wording.
 

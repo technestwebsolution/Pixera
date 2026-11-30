@@ -11,6 +11,73 @@ $rootFiles = @(
 $templates = @('.env.example', '.env.testing.pgsql.example')
 $sensitiveKey = '(?i)(?:APP_KEY|PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|_auth)'
 
+function Get-SourcePatternMatches([string] $Text, [string] $Pattern) {
+    try { return [regex]::Matches($Text, $Pattern, [Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(2)) }
+    catch { throw 'Source pattern scan failed or exceeded its time limit; values withheld.' }
+}
+
+function Test-SensitiveSourceKey([string] $Key) {
+    # Check original spelling before camel boundaries: mixed case must not split password.
+    $canonical = [regex]::Replace($Key, '[^A-Za-z0-9]', '').ToLowerInvariant()
+    $words = [regex]::Replace($Key, '([a-z0-9])([A-Z])', '$1_$2')
+    return $Key -match '^(?i:_auth|npmAuthIdent)$' -or $canonical -match 'appkey|password|passwd|secret|apikey|accesskey|privatekey|(?:auth|api|access|refresh|bearer|npm|nodeauth)token|token(?:value|key)$|token$' -or
+        $words -match '(?i)(?:^|_)TOKEN(?:_|$)'
+}
+
+function Test-SourceValidationString([string] $Field, [string] $Separator, [string] $Value) {
+    if ($Separator -cne '=>' -or $Field -notin @('password', 'password_confirmation', 'current_password') -or $Value.Length -gt 512) { return $false }
+    # Complete recognized PHP validation syntax only; not JSON/env credentials.
+    $rules = $Value.Split('|')
+    foreach ($rule in $rules) {
+        if ($rule -cnotmatch '^(?:bail|required|sometimes|nullable|present|string|confirmed|ascii|current_password(?::[A-Za-z_][A-Za-z0-9_]*)?|(?:min|max):[0-9]{1,6}|between:[0-9]{1,6},[0-9]{1,6}|(?:same|different):password)$') { return $false }
+    }
+    return $rules.Count -gt 0
+}
+
+function Test-SourcePasswordRuleObject([string] $Value) {
+    if ($Value.Length -gt 512) { return $false }
+    return $Value -cmatch '^(?:\\?Illuminate\\Validation\\Rules\\)?Password::(?:defaults\(\)|min\([ \t]*[0-9]{1,6}[ \t]*\))(?:->(?:letters|mixedCase|numbers|symbols)\(\)|->uncompromised\([ \t]*(?:[0-9]{1,6})?[ \t]*\))*$'
+}
+
+function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Field, [string] $Separator) {
+    if ($Separator -cne '=>' -or $Field -notin @('password', 'password_confirmation', 'current_password')) { return $false }
+    $tail = $Text.Substring($Offset, [Math]::Min(4098, $Text.Length - $Offset))
+    $array = @(Get-SourcePatternMatches $tail '^\[(?<body>[^\[\]]{0,4096})\]')
+    if ($array.Count -ne 1) { return $false }
+    $body = $array[0].Groups['body'].Value.Trim()
+    if (-not $body) { return $false }
+    $offsetInBody = 0
+    $entryPattern = '\G\s*(?<entry>"[^"\r\n]*"|''[^''\r\n]*''|[^,"'']+)\s*(?:,|$)'
+    foreach ($entry in Get-SourcePatternMatches $body $entryPattern) {
+        if ($entry.Index -ne $offsetInBody) { return $false }
+        $item = $entry.Groups['entry'].Value.Trim()
+        if ($item.StartsWith('"') -or $item.StartsWith("'")) {
+            if (-not (Test-SourceValidationString $Field $Separator $item.Substring(1, $item.Length - 2))) { return $false }
+        } elseif (-not (Test-SourcePasswordRuleObject $item) -and $item -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$') { return $false }
+        $offsetInBody = $entry.Index + $entry.Length
+    }
+    return $offsetInBody -eq $body.Length
+}
+
+function Assert-SourceJsonSecrets([System.Text.Json.JsonElement] $Element, [string] $Field, [Collections.Generic.HashSet[string]] $PrivateValues, [Collections.Generic.Dictionary[string, int]] $Remaining = $null) {
+    if ($null -eq $Remaining) { $Remaining = [Collections.Generic.Dictionary[string, int]]::new(); $Remaining['nodes'] = 50000 }
+    if (--$Remaining['nodes'] -lt 0) { throw 'JSON exceeds the 50000-node scan limit; values withheld.' }
+    if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+        foreach ($property in $Element.EnumerateObject()) { Assert-SourceJsonSecrets $property.Value $property.Name $PrivateValues $Remaining }
+    } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
+        foreach ($item in $Element.EnumerateArray()) { Assert-SourceJsonSecrets $item $Field $PrivateValues $Remaining }
+    } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+        $value = $Element.GetString()
+        foreach ($known in $PrivateValues) {
+            if ($known.Length -ge 8 -and $value.Contains($known, [StringComparison]::Ordinal)) { throw 'Known private credential in decoded JSON; value withheld.' }
+        }
+        if ($value -match '-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{30,}\b|(?i)\b[a-z][a-z0-9+.-]*://[^\s/@]+@') { throw 'Credential signature in decoded JSON; value withheld.' }
+        if ((Test-SensitiveSourceKey $Field) -and $value -and $value -notmatch '^<[^>]+>$|^\$\{[^}]+\}$') { throw 'Hardcoded JSON credential detected; value withheld.' }
+    } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Number -and (Test-SensitiveSourceKey $Field)) {
+        throw 'Numeric JSON credential detected; value withheld.'
+    }
+}
+
 function Test-ExportPath([string] $Path) {
     if ($Path -match '[\x00-\x1f]' -or $Path -match '(^|/)\.\.?(/|$)' -or $Path.Contains('\')) {
         throw 'Unsafe source filename encountered.'
@@ -32,7 +99,23 @@ function Test-ExportPath([string] $Path) {
 }
 
 function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.HashSet[string]] $PrivateValues) {
-    $text = [Text.Encoding]::UTF8.GetString($Bytes)
+    if ($Bytes.Length -gt 16MB) { throw 'Source exceeds the 16 MiB scan limit; review required, values withheld.' }
+    $strictJson = $Path -match '\.json$|(^|/)composer\.lock$'
+    $textSource = $strictJson -or $Path -match '\.(?:php|ps1|md|txt|js|ts|vue|css|html|xml|ya?ml|neon)$|(^|/)\.env(?:\.|$)'
+    try { $text = [Text.UTF8Encoding]::new($false, $textSource).GetString($Bytes).TrimStart([char]0xFEFF) }
+    catch { throw "Unreadable UTF-8 source in $Path; values withheld." }
+    $trimmed = $text.TrimStart()
+    if ($strictJson -or $trimmed.StartsWith('{') -or $trimmed.StartsWith('[')) {
+        $document = $null
+        try { $document = [System.Text.Json.JsonDocument]::Parse($text) }
+        catch { if ($strictJson) { throw "Malformed or excessively nested JSON in $Path; values withheld." } }
+        if ($null -ne $document) {
+            try {
+                Assert-SourceJsonPropertyUniqueness $document.RootElement
+                Assert-SourceJsonSecrets $document.RootElement '' $PrivateValues
+            } finally { $document.Dispose() }
+        }
+    }
     foreach ($value in $privateValues) {
         if ($value.Length -ge 8 -and $text.Contains($value, [StringComparison]::Ordinal)) {
             throw "Known private credential detected in $Path; value withheld."
@@ -47,9 +130,9 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
 
     # Registry credentials can appear outside .npmrc; reject quoted and bare values.
     $registryPattern = @'
-(?im)(?<![A-Za-z0-9_])["']?(?:_authToken|_auth|_password|npmAuthToken|npmAuthIdent|NPM_TOKEN|NODE_AUTH_TOKEN)["']?[ \t]*(?:=>|[:=])[ \t]*(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}\r\n]+)
+(?im)(?<![A-Za-z0-9_])["']?(?:_authToken|_auth|_password|npmAuthToken|npmAuthIdent|NPM_TOKEN|NODE_AUTH_TOKEN)["']?[ \t\r\n]*(?:=>|:(?!:)|(?<registryEqual>=))(?(registryEqual)[ \t]*|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}\r\n]+)
 '@
-    foreach ($match in [regex]::Matches($text, $registryPattern)) {
+    foreach ($match in Get-SourcePatternMatches $text $registryPattern) {
         $rawValue = $match.Groups['value'].Value.Trim()
         $value = $rawValue.Trim('"', "'")
         if ($value -and $value -notmatch '^\$\{[A-Z_][A-Z0-9_]*\}$|^<[^>]+>$' -and $value -ne 'null') {
@@ -60,16 +143,27 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
     # Scan literal scalar assignments in env, JSON/YAML, code and documentation.
     # Dynamic references remain reviewable source; they are not literal credentials.
     $assignmentPattern = @'
-(?im)(?<![A-Za-z0-9_])["']?(?<key>[A-Z_][A-Z0-9_]*)["']?[ \t]*(?:=>|[:=])[ \t]*(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
+(?im)(?<![A-Za-z0-9_])(?<phpVariable>\$)?["']?(?<key>[A-Z_][A-Z0-9_]*)["']?[ \t\r\n]*(?<separator>=>|:(?!:)|(?<lineEqual>=(?!=|>)))(?(lineEqual)(?(phpVariable)[ \t\r\n]*|[ \t]*)|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
 '@
-    foreach ($match in [regex]::Matches($text, $assignmentPattern)) {
-        $field = [regex]::Replace($match.Groups['key'].Value, '([a-z0-9])([A-Z])', '$1_$2')
-        if ($field -notmatch '(?i)APP_KEY|PASSWORD|PASSWD|SECRET|API_KEY|ACCESS_KEY|PRIVATE_KEY|(?:^|_)TOKEN(?:_|$)|TOKEN$') { continue }
+    foreach ($match in Get-SourcePatternMatches $text $assignmentPattern) {
+        $field = $match.Groups['key'].Value
+        if (-not (Test-SensitiveSourceKey $field)) { continue }
         $rawValue = $match.Groups['value'].Value.Trim()
         $value = $rawValue.Trim('"', "'")
         $placeholder = -not $value -or $value -match '^<[^>]+>$|^\$\{[^}]+\}$' -or
             $value -in @('null', '(null)', 'hashed', 'encrypted', 'encrypted:array', 'array', 'string', 'int', 'bool', 'false', 'true')
         $quoted = $rawValue.StartsWith('"') -or $rawValue.StartsWith("'")
+        $separator = $match.Groups['separator'].Value
+        $validation = $quoted -and (Test-SourceValidationString $field $separator $value)
+        if ($field -in @('password', 'password_confirmation', 'current_password') -and $separator -ceq '=>') {
+            if ($rawValue.StartsWith('[')) {
+                if (-not (Test-SourceValidationArray $text $match.Groups['value'].Index $field $separator)) { throw 'Unrecognized password array declaration; review required, values withheld.' }
+                $validation = $true
+            } elseif ($rawValue -match '(?:^|\\)Password::') {
+                if (-not (Test-SourcePasswordRuleObject $rawValue)) { throw 'Unrecognized password rule expression; review required, values withheld.' }
+                $validation = $true
+            }
+        }
         $reference = -not $quoted -and ($value -match '^\$(?!\{)|^(?:env|config|getenv)\(|^(?:\[|\{|@\{)' -or
             $value -match '^\\?[A-Za-z_][A-Za-z0-9_]*(?:\\[A-Za-z_][A-Za-z0-9_]*)*::(?:\$|[A-Za-z_])')
         $fixture = ($Path.StartsWith('tests/') -and $value -eq 'synthetic-test-password') -or
@@ -81,17 +175,16 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $publicResult = $Path -ceq 'scripts/export-source.ps1' -and
             $match.Groups['key'].Value -ceq 'SecretScan' -and
             $value -ceq 'Passed (known local credentials and heuristic patterns; values withheld)'
-        if (-not $placeholder -and -not $reference -and -not $fixture -and -not $ephemeralCi -and -not $publicResult) {
+        if (-not $placeholder -and -not $reference -and -not $validation -and -not $fixture -and -not $ephemeralCi -and -not $publicResult) {
             throw "Potential hardcoded credential assignment detected in $Path (field $($match.Groups['key'].Value)); value withheld."
         }
     }
     # A reference must not conceal a hardcoded fallback credential.
     $fallbackPattern = @'
-(?im)(?<![A-Za-z0-9_])["']?(?<key>[A-Z_][A-Z0-9_]*)["']?[ \t]*(?:=>|[:=])[ \t]*(?:env|config|getenv)\([ \t]*["'][^"'\r\n]*["'][ \t]*,[ \t]*(?<value>"[^"\r\n]*"|'[^'\r\n]*'|[^\s,)]+)
+(?im)(?<![A-Za-z0-9_])["']?(?<key>[A-Z_][A-Z0-9_]*)["']?[ \t\r\n]*(?:=>|[:=])[ \t\r\n]*(?:env|config|getenv)\([ \t\r\n]*["'][^"'\r\n]*["'][ \t\r\n]*,[ \t\r\n]*(?<value>"[^"\r\n]*"|'[^'\r\n]*'|[^\s,)]+)
 '@
-    foreach ($match in [regex]::Matches($text, $fallbackPattern)) {
-        $field = [regex]::Replace($match.Groups['key'].Value, '([a-z0-9])([A-Z])', '$1_$2')
-        if ($field -notmatch '(?i)APP_KEY|PASSWORD|PASSWD|SECRET|API_KEY|ACCESS_KEY|PRIVATE_KEY|(?:^|_)TOKEN(?:_|$)|TOKEN$') { continue }
+    foreach ($match in Get-SourcePatternMatches $text $fallbackPattern) {
+        if (-not (Test-SensitiveSourceKey $match.Groups['key'].Value)) { continue }
         $metadata = ($Path -ceq 'config/auth.php' -and $match.Groups['key'].Value -cin @('passwords', 'password_timeout')) -or
             ($Path -ceq 'config/sanctum.php' -and $match.Groups['key'].Value -ceq 'token_prefix')
         if ($metadata) { continue }
@@ -103,8 +196,8 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
     }
     # Environment templates must have empty/null credential fields, not populated examples.
     foreach ($line in $text -split "\r?\n") {
-        $assignment = [regex]::Match($line, '^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$')
-        if ($assignment.Success -and $assignment.Groups[1].Value -match $sensitiveKey) {
+        $assignment = [regex]::Match($line, '^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$', 'IgnoreCase')
+        if ($assignment.Success -and (Test-SensitiveSourceKey $assignment.Groups[1].Value)) {
             $value = $assignment.Groups[2].Value.Trim().Trim('"', "'")
             if ($templates -ccontains $Path -and $value -and $value -notin @('null', '(null)')) {
                 throw "Populated credential field detected in sanitized template $Path; value withheld."
@@ -197,15 +290,17 @@ function Get-OrdinalSourcePaths([string[]] $Paths) {
     return $ordered
 }
 
-function Assert-SourceJsonPropertyUniqueness([System.Text.Json.JsonElement] $Element) {
+function Assert-SourceJsonPropertyUniqueness([System.Text.Json.JsonElement] $Element, [Collections.Generic.Dictionary[string, int]] $Remaining = $null) {
+    if ($null -eq $Remaining) { $Remaining = [Collections.Generic.Dictionary[string, int]]::new(); $Remaining['nodes'] = 50000 }
+    if (--$Remaining['nodes'] -lt 0) { throw 'JSON exceeds the 50000-node scan limit; values withheld.' }
     if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
         $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($property in $Element.EnumerateObject()) {
             if (-not $names.Add($property.Name)) { throw 'Duplicate JSON property prohibited.' }
-            Assert-SourceJsonPropertyUniqueness $property.Value
+            Assert-SourceJsonPropertyUniqueness $property.Value $Remaining
         }
     } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
-        foreach ($item in $Element.EnumerateArray()) { Assert-SourceJsonPropertyUniqueness $item }
+        foreach ($item in $Element.EnumerateArray()) { Assert-SourceJsonPropertyUniqueness $item $Remaining }
     }
 }
 

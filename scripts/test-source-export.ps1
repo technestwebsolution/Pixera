@@ -134,6 +134,76 @@ foreach ($function in @('env', 'config', 'getenv')) {
         Assert-ExportCheck $rejected 'reject hardcoded credentials concealed in dynamic fallback'
     }
 }
+# Round two: independent V-001/V-002 cases and format/validation boundaries.
+$roundTwoSample = 'synthetic-round-two-' + [guid]::NewGuid().ToString('N')
+$newline = [Environment]::NewLine
+$fieldName = 'pass' + 'word'
+$fieldDeclaration = "'" + $fieldName + "' => "
+$envField = 'DB_' + 'PASSWORD'
+$roundTwoRejected = @()
+foreach ($field in @('password', 'PASSWORD', 'xPaSsWoRdValue', 'dbPassword', 'DbPassword', 'DB_PASSWORD', 'npmAuthToken')) {
+    foreach ($gap in @(' ', ($newline + '  '))) {
+        $roundTwoRejected += @{ Path = 'docs/probe.json'; Text = ('{"' + $field + '":' + $gap + '"' + $roundTwoSample + '"}') }
+    }
+}
+$roundTwoRejected += @(
+    @{ Path = 'docs/probe.txt'; Text = ('xPaSsWoRdValue' + '=' + $roundTwoSample) },
+    @{ Path = 'docs/probe.json'; Text = ('{"service":{"options":[{"' + $fieldName + '":"' + $roundTwoSample + '"}]}}') },
+    @{ Path = 'docs/probe.json'; Text = ('{"pass\u0077ord":"' + $roundTwoSample + '"}') },
+    @{ Path = 'docs/probe.json'; Text = ('{"password":["' + $roundTwoSample + '"]}') },
+    @{ Path = 'docs/probe.json'; Text = ('{"' + $fieldName + '":73519}') },
+    @{ Path = 'docs/probe.json'; Text = ('{"' + $fieldName + '":"required|string"}') },
+    @{ Path = 'docs/probe.json'; Text = '{"safe":' },
+    @{ Path = 'docs/probe.json'; Text = '{"safe":1,"safe":2}' },
+    @{ Path = 'docs/probe.txt'; Text = ('"' + $fieldName + '":' + $newline + '"' + $roundTwoSample + '"') },
+    @{ Path = 'app/Example.php'; Text = ($fieldDeclaration + "'required|string', 'custom_" + $fieldName + "' => '" + $roundTwoSample + "'") },
+    @{ Path = 'app/Example.php'; Text = ($fieldDeclaration + "['required', '" + $roundTwoSample + "']") },
+    @{ Path = 'app/Example.php'; Text = ($fieldDeclaration + "'required|" + $roundTwoSample + "'") },
+    @{ Path = 'app/Example.php'; Text = ($fieldDeclaration + "Password::min('" + $roundTwoSample + "')") },
+    @{ Path = 'docs/probe.txt'; Text = ($envField + '=required|string') },
+    @{ Path = 'app/Example.php'; Text = ('$' + $fieldName + ' =' + $newline + "'" + $roundTwoSample + "'") },
+    @{ Path = 'app/Example.php'; Text = ($fieldDeclaration + 'env(' + $newline + "'DB_" + "PASSWORD'," + $newline + "'" + $roundTwoSample + "')") }
+)
+foreach ($case in $roundTwoRejected) {
+    $rejected = $false
+    try { Assert-NoSecrets $case.Path ([Text.Encoding]::UTF8.GetBytes($case.Text)) $emptyValues } catch { $rejected = $true }
+    Assert-ExportCheck $rejected 'round-two credential or malformed JSON rejected'
+}
+$roundTwoAccepted = @(
+    @{ Path = 'app/Example.php'; Text = "'password' => 'required|string'" },
+    @{ Path = 'app/Example.php'; Text = "'password' => 'bail|required|string|min:8|max:128|confirmed'" },
+    @{ Path = 'app/Example.php'; Text = "'password_confirmation' => 'required|string|same:password'" },
+    @{ Path = 'app/Example.php'; Text = "'current_password' => 'required|current_password:web'" },
+    @{ Path = 'app/Example.php'; Text = "'password' => ['required', 'string', 'min:8', 'confirmed']" },
+    @{ Path = 'app/Example.php'; Text = "'password' => ['required', Password::min(8)->mixedCase()->numbers()->uncompromised()]" },
+    @{ Path = 'app/Example.php'; Text = "'password' => Password::defaults()" },
+    @{ Path = 'app/Example.php'; Text = "'password' => Illuminate\Validation\Rules\Password::min(8)->symbols()" },
+    @{ Path = 'app/Example.php'; Text = "'password' => ['nullable', 'string', 'between:8,128', Password::min( 8 )]" },
+    @{ Path = 'app/Example.php'; Text = ('$fillable = [' + "'name', 'password'];") },
+    @{ Path = 'app/Example.php'; Text = ("'password' => env('DB_" + "PASSWORD', '')") },
+    @{ Path = 'app/Example.php'; Text = ("'password' => config('database." + "connections.pgsql.password')") },
+    @{ Path = 'docs/probe.txt'; Text = ($envField + '=' + '$' + '{DB_PASSWORD}') },
+    @{ Path = 'docs/probe.txt'; Text = ($envField + '=<private-placeholder>') },
+    @{ Path = 'docs/probe.json'; Text = '{"required":["password"],"properties":{"password":{"type":"string"}}}' },
+    @{ Path = 'docs/probe.json'; Text = '{"password":null}' },
+    @{ Path = 'docs/probe.json'; Text = '{"password":""}' },
+    @{ Path = '.env.example'; Text = ($envField + '=' + $newline + 'SESSION_DRIVER=array') }
+)
+foreach ($case in $roundTwoAccepted) {
+    Assert-NoSecrets $case.Path ([Text.Encoding]::UTF8.GetBytes($case.Text)) $emptyValues
+    Assert-ExportCheck $true 'round-two recognized validation reference or declaration accepted'
+}
+foreach ($invalid in @(
+    @{ Path = 'docs/probe.json'; Bytes = [byte[]] @(0xFF, 0xFE, 0, 0) },
+    @{ Path = 'docs/probe.txt'; Bytes = [byte[]] @(0xC3, 0x28) },
+    @{ Path = 'docs/probe.json'; Bytes = [Text.Encoding]::UTF8.GetBytes(('[' * 65) + '0' + (']' * 65)) },
+    @{ Path = 'docs/probe.json'; Bytes = [Text.Encoding]::UTF8.GetBytes('[' + ('0,' * 50000) + '0]') },
+    @{ Path = 'docs/probe.txt'; Bytes = [byte[]]::new(16MB + 1) }
+)) {
+    $rejected = $false
+    try { Assert-NoSecrets $invalid.Path $invalid.Bytes $emptyValues } catch { $rejected = $true }
+    Assert-ExportCheck $rejected 'invalid encoding excessive depth or scan size fails closed'
+}
 $script:linkChecks = @()
 
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -229,6 +299,69 @@ try {
     $trackedOnly = @(Get-SourceInventory $fixtureRoot $true)
     Assert-ExportCheck ($trackedOnly -contains '.env') 'tracked inventory does not trust ignore exclusions'
 
+
+    # Actual entry points run as child processes so failures must have nonzero exit codes.
+    $integrationRoot = Join-Path $fixtureRoot 'round-two'
+    foreach ($relative in @('scripts', 'docs/testing', '.github/workflows')) {
+        [void] [IO.Directory]::CreateDirectory((Join-Path $integrationRoot $relative))
+    }
+    foreach ($name in @('export-source.ps1', 'source-export-policy.ps1', 'check-source-security.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $integrationRoot ('scripts/' + $name))
+    }
+    foreach ($entry in @{'composer.json'='{}'; 'composer.lock'='{}'; 'artisan'='synthetic'; '.env.example'='APP_NAME=Pixera'; '.env.testing.pgsql.example'='PGSQL_TEST_APPROVED=no'; '.gitignore'='*.zip'; '.github/workflows/ci.yml'='name: Synthetic'; 'docs/testing/testing-strategy.md'='# Synthetic'}.GetEnumerator()) {
+        [IO.File]::WriteAllText((Join-Path $integrationRoot $entry.Key), $entry.Value, [Text.UTF8Encoding]::new($false))
+    }
+    & git init --quiet $integrationRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic integration Git initialization failed.' }
+    & git -C $integrationRoot add -- .
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic integration staging failed.' }
+    function Invoke-SourceFixtureProcess([string] $Script, [string[]] $Arguments) {
+        $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        foreach ($arg in @('-NoProfile', '-File', (Join-Path $integrationRoot ('scripts/' + $Script))) + $Arguments) { $start.ArgumentList.Add($arg) }
+        $process = [Diagnostics.Process]::Start($start)
+        $output = $process.StandardOutput.ReadToEnd()
+        $errorOutput = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $code = $process.ExitCode
+        $process.Dispose()
+        Assert-ExportCheck (-not ($output + $errorOutput).Contains($roundTwoSample)) 'child diagnostics never disclose synthetic credential values'
+        return $code
+    }
+    $integrationCases = @()
+    foreach ($index in @(0, 1, 14, 15, 20, 23, 24, 26, 29)) {
+        $integrationCases += @{ Case = $roundTwoRejected[$index]; Reject = $true }
+    }
+    foreach ($index in @(0, 4, 5, 9, 10)) {
+        $integrationCases += @{ Case = $roundTwoAccepted[$index]; Reject = $false }
+    }
+    $previousProbe = $null
+    $caseNumber = 0
+    foreach ($spec in $integrationCases) {
+        if ($previousProbe) { Remove-Item -LiteralPath $previousProbe }
+        $extension = [IO.Path]::GetExtension($spec.Case.Path)
+        $probe = Join-Path $integrationRoot ('docs/probe' + $extension)
+        [IO.File]::WriteAllText($probe, $spec.Case.Text, [Text.UTF8Encoding]::new($false))
+        $previousProbe = $probe
+        & git -C $integrationRoot add -A -- docs
+        if ($LASTEXITCODE -ne 0) { throw 'Synthetic probe staging failed.' }
+        $currentCode = Invoke-SourceFixtureProcess 'check-source-security.ps1' @()
+        $trackedCode = Invoke-SourceFixtureProcess 'check-source-security.ps1' @('-TrackedOnly')
+        $outputName = 'round-two-' + $caseNumber + '.zip'
+        $exportCode = Invoke-SourceFixtureProcess 'export-source.ps1' @('-OutputPath', $outputName)
+        Assert-ExportCheck (($currentCode -ne 0) -eq $spec.Reject) 'actual current-source checker exit status'
+        Assert-ExportCheck (($trackedCode -ne 0) -eq $spec.Reject) 'actual tracked-source checker exit status'
+        Assert-ExportCheck (($exportCode -ne 0) -eq $spec.Reject) 'actual exporter exit status'
+        Assert-ExportCheck ((Test-Path -LiteralPath (Join-Path $integrationRoot $outputName)) -eq (-not $spec.Reject)) 'only accepted fixture exports are published'
+        $caseNumber++
+    }
+    foreach ($relative in @('../outside.txt', '/outside.txt', 'C:/outside.txt')) {
+        $rejected = $false
+        try { [void] (Get-VerifiedSourceFile $integrationRoot $relative) } catch { $rejected = $true }
+        Assert-ExportCheck $rejected 'verified source refuses external or unavailable paths'
+    }
     # Central verified-file helper rejects linked files and directory ancestors.
     $target = Join-Path $fixtureRoot 'link-target'
     [void] [IO.Directory]::CreateDirectory($target)

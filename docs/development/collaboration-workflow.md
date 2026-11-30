@@ -1,5 +1,9 @@
 # Pixera developer collaboration workflow
 
+Final Phase 0.9 owner report (2026-11-28): Richa confirms Brijesh accepted the 15-item checklist and unchanged six-Richa/eight-Brijesh allocation, with reciprocal review. [Current approval evidence](foundation-approval.md#final-joint-approval-evidence) supersedes earlier pending-only allocation/checklist statements. Exact bounded contracts, actual agent/source evidence and separate coding authorization remain fenced; PostgreSQL remains approval=no and database-dependent work is deferred. No merge/publication or business-detail approval is inferred.
+
+Latest Q-21 direction (2026-11-28): both Richa and Brijesh implement separate dependency-safe packages in parallel and cross-review. No developer is permanently the implementer or reviewer. Each assignment, shared-file owner and review responsibility awaits both developers. Shared contracts precede parallel coding; see the [revised plan](phase-1-implementation-plan.md). Existing branch/integration rules below remain unchanged.
+
 Status: **PROVISIONAL Phase 0.5 process conventions, pending approval**. Preserve existing branches and actual user authorization; this document does not perform Git operations or configure protected-branch rules.
 
 ## Existing branch model

@@ -1,3 +1,27 @@
+# Pixera owner review — latest Richa directions
+
+## Final checklist acceptance — owner-reported
+
+Recorded 2026-11-28: Richa explicitly reports Brijesh approved all 15 consolidated checklist items, with the earlier additional instruction confirming both-owner agreement to the permitted closure execution. The final prompt is now supplied. See the [current approval evidence and checklist disposition](../development/foundation-approval.md#fifteen-item-checklist-disposition) and [specific task readiness](../development/phase-1-readiness-checklist.md). No repeated questionnaire or changed developer assignment is requested.
+
+The direction/standard/safeguard scope is accepted as owner-reported; no direct Brijesh signature, digest, timestamp, unspecified technical choice or coding authority is fabricated. All 21 IDs and ten deferred decisions remain. Exact ADR/addendum text, same-source corroboration, contract handoff and the actual implementation-agent checks retain only their applicable fences. Earlier PENDING-only review statements are historical for the approved checklist scope.
+
+<details>
+<summary>Earlier review and pending-only approval records — preserved history</summary>
+
+# Pixera owner review — latest Richa directions
+
+Recorded 2026-11-28. Richa's final directions are **RECEIVED**, Brijesh and joint approval **PENDING**. The [latest decision transition record](decision-register.md#latest-richa-direction-reconciliation--2026-11-28) and [15-item joint checklist](../development/foundation-approval.md#brijesh-joint-approval-checklist) are the current review path.
+
+Substantive Q-04 update: fully customizable agency roles and full audited Super Admin agency management replace the earlier bounded-support assumption. Technical safeguards remain proposals, not Richa-approved implementation rules. Q-05 now starts member-only and defers—but does not remove—client/guest requirements. Q-01 defers permanent storage but requires same-source/checksum review. Q-18 selects simulated delivery, never proof. Q-21 selects both developers implementing/cross-reviewing dependency-safe packages; no permanent author/reviewer or confirmed allocation.
+
+Review role combinations/delegation/protected Admin capability, full-management target/audit/sensitive-data safeguards and controlled ADR-004 platform amendment before affected runtime work. Ordinary member-only pure logic remains fenced from those unapproved grants. Ten deferred IDs remain unchanged. Use APPROVE, APPROVE WITH CONDITIONS or REQUEST REVISION with actual named evidence; silence is not approval.
+
+The original option explanations, source references and previous directions below are historical where inconsistent; they are preserved, not silently carried forward as current requirements.
+
+<details>
+<summary>Earlier owner review and options — historical</summary>
+
 # Pixera Phase 0.4 — Owner decision review
 
 Status: **PHASE 0.4 — OWNER DIRECTIONS RECORDED, ARCHITECTURE RECONCILED, PENDING JOINT APPROVAL**.
@@ -573,3 +597,7 @@ Phase 0.4.11 synchronizes WF-04 with the R2 quotation/catalog roadmap gate. The 
 Current accounting is 11 owner-selected directions and 10 DEFERRED — NOT APPROVED decisions; joint approval and unresolved details remain PENDING. Phase 0.4.11 reconciles the existing design documents and creates the versioned addendum. Original requirement wording and accepted ADRs remain untouched; application code, configuration, private profiles and PostgreSQL safeguards remain unchanged. Existing proposed designs are reconciled conditionally. PostgreSQL verification/migrations, hosted CI, face benchmarking and business acceptance are not executed or claimed here.
 
 Historical owner-review checks covered the original 21-question document. Current reconciliation verification and preservation evidence are in the [decision register](decision-register.md). No application tests, benchmarks, restore drills or hosted CI are certified by this review.
+
+</details>
+
+</details>
