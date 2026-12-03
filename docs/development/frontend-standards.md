@@ -1,6 +1,35 @@
 # Pixera Vue frontend standards
 
-Status: **PROPOSED / provisional Phase 0.5 conventions, pending approval**. [ADR-003](../architecture/decisions/ADR-003-laravel-vue-api-first.md) fixes same-repository Vue and versioned APIs. Vue itself is not installed; this guide installs/scaffolds nothing and does not choose additional packages.
+Status: **The global monochrome design standard below is OWNER APPROVED and mandatory. Other Phase 0.5 conventions retain their existing provisional status.** [ADR-003](../architecture/decisions/ADR-003-laravel-vue-api-first.md) fixes same-repository Vue and versioned APIs. Vue 3 and the compatible Vite Vue plugin are installed under the separately authorized frontend implementation; this guide authorizes no additional dependencies.
+
+## Pixera global design standard
+
+**PIXERA GLOBAL DESIGN STANDARD — OWNER APPROVED**
+
+Pixera uses a premium black, white and neutral-grey monochromatic design system. All existing and future frontend modules must follow centralized design tokens and reusable UI components. Decorative colored accents are prohibited unless explicitly approved by the owners. Semantic feedback colors may be used sparingly where necessary for accessibility.
+
+This approved decision supersedes the provisional indigo/violet theme. It applies to authentication, agency selection, dashboard, CRM, bookings, calendar, clients, team management, finance, galleries, album selections, face recognition, reports, settings, platform administration, future client-facing interfaces and mobile layouts. It does not authorize implementation of these future capabilities.
+
+### Single source of theme values
+
+[resources/css/app.css](../../resources/css/app.css) owns CSS custom properties; its inline Tailwind theme exposes brand, surface, canvas, ink, muted, line and danger utilities. Components inherit these tokens rather than embedding color literals or decorative color utilities. Use semantic names such as `text-brand`, not color-specific class names. No dark-mode toggle or additional UI library is introduced.
+
+| Purpose | Shared token | Approved initial value |
+| --- | --- | --- |
+| Primary / hover / foreground | `--primary` / `--primary-dark` / `--primary-foreground` | #000000 / #262626 / #FFFFFF |
+| Canvas / surface / dark surface | `--background` / `--surface` / `--dark-surface` | #FAFAFA / #FFFFFF / #171717 |
+| Main / secondary / muted text | `--ink` / `--secondary` / `--muted` | #171717 / #525252 / #737373 |
+| Border / strong border | `--border` / `--border-strong` | #E5E5E5 / #D4D4D4 |
+| Disabled background / foreground | `--disabled-background` / `--disabled-foreground` | #F5F5F5 / #737373 |
+| Focus on light / dark surfaces | `--focus` / `--focus-on-dark` | #171717 / #FFFFFF |
+
+The same file owns neutral illustration shades, on-dark text, selected navigation, overlays, shadows, semantic feedback, font family/weights/sizes, spacing, control heights and radii. Extend this central vocabulary only when needed; reuse the existing button, input, password, error, spinner, card, empty-state, navigation and branding components. The login brand panel and dashboard sidebar use dark surfaces; form/workspace/cards use light surfaces. Agency selection uses explicit black borders plus its checked indicator. Disabled modules remain disabled and labeled Planned.
+
+### Accessibility and behavior
+
+Maintain visible keyboard focus on both light and dark surfaces, associated labels, input error descriptions, text feedback alongside semantic colors, explicit selection, loading announcements and reduced-motion behavior. Normal small text must have adequate contrast against its actual surface; avoid light-grey body text. Preserve mobile navigation behavior and responsive single-column forms. Semantic red/green/amber tokens are reserved for genuine error/success/warning feedback, never decoration or branding.
+
+Theme edits must preserve password handling, validation, authentication boundaries and the development-only synthetic preview gate. Run `npm run build`, `node --test tests/Frontend/validateSignIn.test.js`, the isolated Pest suite, Pint check-only and `git diff --check`. Review login and agency/dashboard previews at desktop/mobile sizes when browser tooling is available; record unavailable visual, keyboard and console checks honestly. Generated production assets must be rebuilt, never hand-edited.
 
 ## Proposed feature organization
 
@@ -22,7 +51,7 @@ resources/js/
 
 Use PascalCase component/page names such as RecordListPage.vue, meaningful event/prop names and use-prefixed composables such as useRecordList. Example feature is hypothetical, not a new business module. Pages coordinate feature behavior; layouts own shared navigation/structure; components own bounded presentation/interactions. Extract shared components/composables only when reused or a clear test boundary exists.
 
-Vue version, router, store library, JavaScript versus TypeScript, UI toolkit, i18n package and frontend test runner remain Open Questions. Default to the least new tooling justified by a reviewed task; no dependency is implicitly selected by a folder or example.
+Vue 3 Composition API, JavaScript Single File Components and the compatible Vite Vue plugin are in use. Router, store library, UI toolkit, i18n package and a broader component/browser test runner remain Open Questions. Default to the least new tooling justified by a reviewed task; no dependency is implicitly selected by a folder or example.
 
 ## API client, state and authorization
 
@@ -54,4 +83,4 @@ Reusable primitives should support validation, disabled/loading states and keybo
 
 Until a runner is approved/installed, document planned component/composable, transport, cancellation/stale-context, form-error, keyboard and responsive journeys; record manual evidence only when executed. Backend API tests cannot certify a working Vue UI. Later tests must cover member switching, separate G/R contexts, unauthorized/expired gallery content, double-submit/version conflicts, translated messages and sensitive-data cleanup.
 
-No test runner, browser download, UI package or Vue component is created here. Link the chosen runner/browser/version/accessibility evidence into [Ready/Done](definition-of-done.md) after approval.
+This guideline introduces no additional test runner, browser download or UI package. Link the chosen runner/browser/version/accessibility evidence into [Ready/Done](definition-of-done.md) after approval.
