@@ -238,3 +238,37 @@ input.has-error { border-color:var(--error); }
 .account-menu > div { position: absolute; right: 0; top: 100%; z-index: 10; width: 220px; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .account-menu p { overflow-wrap: anywhere; }
 input:disabled { background: var(--disabled-background); color: var(--disabled-foreground); }
+
+/* Agency administration reuses Pixera's permanent neutral design tokens. */
+.admin-workspace { max-width: 1280px; margin: 0 auto; min-width: 0; }
+.admin-heading { display: flex; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap; margin-bottom: var(--space-6); }
+.admin-heading h2 { font-size: 28px; letter-spacing: -.04em; margin: 6px 0 10px; }
+.admin-heading p, .admin-form p { color: var(--secondary); }
+.admin-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.admin-form { display: grid; gap: var(--space-6); }
+.admin-form h2 { font-size: 19px; margin-bottom: 12px; }
+.admin-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); border: 0; padding: 0; min-width: 0; }
+.field select, .admin-form select { width: 100%; min-height: var(--control-height); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 12px; color: var(--ink); font: inherit; }
+select:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.admin-toolbar { display: flex; gap: var(--space-4); align-items: end; flex-wrap: wrap; margin-bottom: var(--space-6); }
+.admin-toolbar .field { flex: 1 1 160px; }
+.table-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.admin-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--text-body); }
+.admin-table th { background: var(--background); color: var(--secondary); font-weight: 600; }
+.admin-table th, .admin-table td { padding: 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.admin-table td small { display: block; color: var(--secondary); margin-top: 6px; overflow-wrap: anywhere; }
+.admin-table .button { min-height: 36px; padding: 7px 12px; }
+.admin-pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-top: 20px; color: var(--secondary); }
+.permission-group { border: 1px solid var(--border); padding: 18px; border-radius: var(--radius); min-width: 0; }
+.permission-group legend { padding: 0 8px; font-weight: 600; text-transform: capitalize; }
+.check-row { display: flex; align-items: center; gap: 10px; margin: 12px 0; cursor: pointer; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--primary); }
+.status-pill { display: inline-block; border: 1px solid var(--border); padding: 4px 10px; border-radius: 20px; background: var(--background); }
+.admin-loading, .admin-empty { display: flex; align-items: center; gap: 10px; padding: 40px 0; color: var(--secondary); }
+.studio-logo { max-width: 180px; max-height: 110px; object-fit: contain; margin: 12px 0; }
+.file-input { display: block; max-width: 190px; font-size: 11px; }
+.confirmation-dialog { max-width: 460px; width: calc(100% - 40px); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; background: var(--surface); color: var(--ink); margin: auto; }
+.confirmation-dialog::backdrop { background: var(--overlay); }
+.confirmation-dialog p { margin: 14px 0 24px; line-height: 1.7; }
+.success-callout { color: var(--success); background: var(--success-surface); border-radius: var(--radius-control); padding: 16px; margin-bottom: 20px; }
+@media(max-width: 700px) { .admin-grid { grid-template-columns: 1fr; } .admin-heading h2 { font-size: 24px; } .admin-table th, .admin-table td { padding: 12px; } .admin-actions .button { font-size: 12px; } }

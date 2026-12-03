@@ -15,7 +15,7 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
     public function eligibleAgencies(int $principal): array
     {
         return AgencyMembership::query()->with(['agency', 'roles'])->where('user_id', $principal)->where('status', 'active')
-            ->whereHas('agency', fn ($query) => $query->where('status', 'active'))->get()->map(fn (AgencyMembership $membership): array => [
+            ->whereHas('agency', fn ($query) => $query->where('status', 'active'))->when(config('identity.administration_enabled') === true, fn ($q) => $q->where('onboarding_status', 'ready')->whereHas('user', fn ($u) => $u->where('identity_status', 'active')))->get()->map(fn (AgencyMembership $membership): array => [
                 'id' => $membership->agency_id,
                 'name' => $membership->agency->name,
                 'membership' => $membership->roles->where('agency_id', $membership->agency_id)->where('status', 'active')->pluck('name')->join(', ') ?: 'Agency member',
@@ -26,6 +26,7 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
     {
         return DB::table('agency_memberships as m')
             ->join('agencies as a', 'a.id', '=', 'm.agency_id')
+            ->when(config('identity.administration_enabled') === true, fn ($q) => $q->join('users as u', 'u.id', '=', 'm.user_id')->where('u.identity_status', 'active')->where('m.onboarding_status', 'ready'))
             ->join('agency_membership_roles as mr', function ($join) {
                 $join->on('mr.membership_id', '=', 'm.id')->on('mr.agency_id', '=', 'm.agency_id');
             })

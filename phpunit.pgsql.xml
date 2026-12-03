@@ -15,6 +15,10 @@
         </include>
     </source>
     <php>
+        <server name="PIXERA_ADMINISTRATION_ENABLED" value="false"/>
+        <server name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false"/>
+        <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
         <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
         <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
         <env name="APP_ENV" value="testing" force="true"/>

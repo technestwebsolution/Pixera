@@ -12,7 +12,7 @@ class Agency extends Model
 {
     use HasUuids;
 
-    protected $fillable = ['name', 'phone', 'status'];
+    protected $fillable = ['name', 'phone', 'status', 'contact_email', 'address_line_1', 'address_line_2', 'city', 'region', 'postal_code', 'country', 'timezone', 'currency'];
 
     /** @return HasMany<AgencyMembership, $this> */
     public function memberships(): HasMany

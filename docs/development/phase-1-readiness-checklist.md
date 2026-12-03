@@ -297,3 +297,20 @@ Do not tick any box from this document's existence. Record actual responses and 
 </details>
 
 </details>
+
+## Agency administration operational checkpoint — 2026-12-03
+
+- [x] Owner approved settings, private logos, customizable multiple-role membership authorization and pending direct/invitation onboarding.
+- [x] Original URS checksum matched; original source and accepted ADRs unchanged.
+- [x] Existing ten registration/login checks passed as **owner-reported** manual evidence.
+- [x] Private pg_dump backup with owner/SYSTEM-only ACL and archive-format verification.
+- [x] Exact incremental migration and explicit existing initial-admin upgrade separately approved and executed; original account/studio/member/pivot fingerprints preserved.
+- [x] Single local administration activation flag approved and enabled; no credential/APP_KEY/test-approval change.
+- [ ] New authenticated owner browser acceptance; browser helper unavailable in this execution.
+- [ ] Approved recipient-proof/activation workflow; local usable-secret CLI decision pending.
+- [ ] Guarded PostgreSQL concurrency/constraint tests; APPROVED=no, no tests or test-service changes performed.
+- [ ] Antigravity independent review and final acceptance.
+- [ ] PHPStan configuration persistence and configured analysis before integration, still deferred.
+- [ ] Applicable hosted CI, least-privilege/TLS deployment, recovery/backup restoration and release gates.
+
+See [the implementation record](agency-administration.md) for exact results and manual acceptance steps. These gates do not reopen completed foundation audits.

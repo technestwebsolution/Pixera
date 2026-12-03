@@ -268,3 +268,9 @@ Final task authorization: Richa **PENDING**; Brijesh **PENDING**; exact scope/cr
 </details>
 
 </details>
+
+## Agency administration implementation milestone — 2026-12-03
+
+Owner-authorized extension: Richa implements the M01 portions of P1-03/04/05/06/08/09/10/12/13/14 needed for agency settings, pending employee/invitation lifecycle, private logo storage, customizable tenant roles, capability enforcement and associated Vue pages. No complete P1-06/P1-12/Phase 1 acceptance is claimed: real delivery, recipient proof, acceptance/activation, PostgreSQL concurrency verification and independent Antigravity review remain gated.
+
+The existing original requirements/ADRs, nine-module design and historical 134-operation proposed inventory are preserved. Newly authorized runtime administration routes are documented separately in [the implementation record](agency-administration.md), without representing future modules as implemented. Current agency memberships are identity administration; payroll/assignments and other Workforce business behavior remain excluded.

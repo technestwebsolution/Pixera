@@ -224,3 +224,11 @@ Deferred IDs Q-06/Q-07/Q-08/Q-09/Q-11/Q-13/Q-14/Q-15/Q-16/Q-17 remain DEFERRED â
 </details>
 
 </details>
+
+## Owner-authorized agency administration milestone â€” 2026-12-03
+
+This controlled implementation amendment supplements Q-04/Q-21 and the current public-registration amendment; historical decisions and all original requirements remain unchanged. The owner explicitly authorizes customizable tenant-specific roles, default Agency Admin/Photographer/Videographer/Editor templates, both pending direct creation and invitation onboarding, full agency profile/logo/contact/address/timezone/currency settings and Richa's continued ownership. Multiple roles per membership remain supported; no platform privilege follows from agency roles.
+
+No simulation establishes recipient proof. Existing users must explicitly accept as their intended identity under an approved proof flow; no silent email/phone linking. New identities remain pending until approved activation. Local usable-token exposure is separately pending. Forty-eight hours is a configurable implementation default, not a historical business approval. Currency preference does not convert financial records; numerical retention/provider/financial rules remain deferred.
+
+Specific operational approval covers the private backup, reviewed incremental migration, explicit initial-admin capability upgrade and single local activation flag. [Milestone evidence and limits](../development/agency-administration.md) records actual checks; PostgreSQL test approval remains no.

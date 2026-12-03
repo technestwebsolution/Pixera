@@ -202,3 +202,9 @@ Source/documentation: 23 modified files and 41 created files. The ignored privat
 - [ResolveTrustedMemberContextTest.php](../../tests/Unit/Modules/IdentityAndOrganizations/ResolveTrustedMemberContextTest.php)
 
 Pre-existing P1-07 review changes and its untracked decision test remain preserved separately. Original URS, accepted ADRs, dependencies and PostgreSQL guard code are unchanged. No commit, push, merge, credential/TLS/service change occurred. Only the approved migration wrote PostgreSQL schema/ledger state; no accounts were created and no PostgreSQL acceptance test ran.
+
+## Owner-reported prior acceptance and next administration milestone — 2026-12-03
+
+The owner now reports all ten prior manual checks passed: registration page, monochrome appearance, real studio registration, login, explicit agency list/selection, correct dashboard identity, refresh persistence, logout, post-logout access denial and mobile layout. This updates the prior pending browser-acceptance record as **owner-reported**, not independent automated verification.
+
+The subsequent [agency administration milestone](agency-administration.md) preserves this workflow and records its separately approved backup/migration/initial-admin privilege upgrade/local activation. Existing credentials and PostgreSQL test approval remain unchanged. No complete Phase 1 acceptance is implied.

@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { workspacePath } from '../features/administration/administration.js';
 
 // Server responses remain authoritative. Epochs prevent stale in-flight responses from restoring cleared views.
 export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate = () => {} }) {
@@ -33,10 +34,17 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             if (!deny(failure)) agencyError.value = failure.message;
         } finally { if (ticket === epoch) busy.value = false; }
     }
-    async function fetchDashboard(ticket) {
+    async function fetchDashboard(ticket, path = '/dashboard', workspace = null) {
         checking.value = true;
         dashboard.value = null;
         try {
+            if (workspace) {
+                path = workspacePath(path, workspace.capabilities || []);
+                if (path !== '/dashboard') {
+                    if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); if (path === '/agencies') await fetchAgencies(ticket); }
+                    return;
+                }
+            }
             const response = await api.dashboard();
             if (ticket === epoch) { dashboard.value = response.data; go('/dashboard'); }
         } catch (failure) {
@@ -55,7 +63,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             const response = await api.me();
             if (ticket !== epoch) return;
             user.value = response.data.user;
-            if (response.data.context && path !== '/agencies') await fetchDashboard(ticket);
+            if (response.data.context && path !== '/agencies') await fetchDashboard(ticket, path, response.data.workspace);
             else { go('/agencies'); await fetchAgencies(ticket); }
         } catch (failure) {
             if (ticket !== epoch) return;
@@ -81,7 +89,10 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         error.value = '';
         try {
             await api.selectAgency(id);
-            if (ticket === epoch) await fetchDashboard(ticket);
+            if (ticket === epoch) {
+                const identity = await api.me();
+                if (ticket === epoch) await fetchDashboard(ticket, '/dashboard', identity.data.workspace);
+            }
         } catch (failure) { if (ticket === epoch) deny(failure); }
         finally { if (ticket === epoch) busy.value = false; }
     }
@@ -107,7 +118,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             else { logoutFailed.value = true; error.value = 'Sign-out could not be confirmed. Please retry.'; }
         } finally { if (ticket === epoch) busy.value = false; }
     }
-    function navigate(path) { epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path); }
+    function navigate(path) { if (Object.hasOwn({ '/dashboard':1, '/employees':1, '/employees/create':1, '/employees/invitations':1, '/roles':1, '/roles/create':1, '/settings/agency':1 },path) && user.value) { restore(path); return; } epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path); }
     function registered() { navigate('/login'); notice.value = 'Your studio account was created. Sign in to continue.'; }
     function dispose() { epoch++; }
     return { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,

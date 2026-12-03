@@ -7,19 +7,21 @@ export class IdentityApiError extends Error {
 }
 
 export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
+    let agencyReference = null;
     async function request(path, method = 'GET', body) {
         if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
         const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
         try {
             if (method !== 'GET') {
+                if (agencyReference) headers['X-Pixera-Agency'] = agencyReference;
                 const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
                 if (!csrf.ok) throw new IdentityApiError(csrf.status, 'Session initialization failed. Please try again.');
                 const token = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
                 if (!token) throw new IdentityApiError(419, 'Session initialization failed. Refresh the page and try again.');
                 headers['X-XSRF-TOKEN'] = decodeURIComponent(token.slice('XSRF-TOKEN='.length));
-                headers['Content-Type'] = 'application/json';
+                if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
             }
-            const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+            const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
             return payload;
@@ -31,10 +33,22 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
     return {
         register: data => request('/api/v1/auth/register', 'POST', data),
         login: (email, password) => request('/api/v1/auth/session', 'POST', { email, password }),
-        me: () => request('/api/v1/me'),
+        me: async () => { const result = await request('/api/v1/me'); agencyReference = result.data?.context?.agency_id || null; return result; },
         agencies: () => request('/api/v1/agencies'),
         selectAgency: agencyId => request('/api/v1/auth/agency-context', 'PUT', { agency_id: agencyId }),
         dashboard: () => request('/api/v1/dashboard'),
-        logout: () => request('/api/v1/auth/session', 'DELETE'),
+        logout: () => { agencyReference = null; return request('/api/v1/auth/session', 'DELETE'); },
+        settings: () => request('/api/v1/agency/settings'),
+        updateSettings: input => request('/api/v1/agency/settings','PATCH',input),
+        uploadLogo: file => { const form = new FormData(); form.append('logo',file); return request('/api/v1/agency/logo','POST',form); },
+        removeLogo: () => request('/api/v1/agency/logo','DELETE'),
+        list: (kind, filters = {}) => request('/api/v1/' + kind + '?' + new URLSearchParams(Object.entries(filters).filter(([,value]) => value !== '' && value != null))),
+        permissions: () => request('/api/v1/permissions'),
+        createEmployee: (input, invitation = false) => request(invitation ? '/api/v1/invitations' : '/api/v1/employees','POST',input),
+        updateEmployee: (id,input) => request('/api/v1/employees/' + encodeURIComponent(id),'PATCH',input),
+        setEmployeeStatus: (id,active) => request('/api/v1/employees/' + encodeURIComponent(id) + (active ? '/activate' : '/deactivate'),'POST'),
+        invitationAction: (id,action) => { if (!['resend','revoke'].includes(action)) throw new IdentityApiError(400,'Unsupported invitation action.'); return request('/api/v1/invitations/' + encodeURIComponent(id) + '/' + action,'POST'); },
+        saveRole: (input,id) => request('/api/v1/roles' + (id ? '/' + encodeURIComponent(id) : ''),id ? 'PATCH' : 'POST',input),
+        deleteRole: id => request('/api/v1/roles/' + encodeURIComponent(id),'DELETE'),
     };
 }

@@ -51,3 +51,7 @@ Do not reset, force-push, rewrite history, discard files, switch another develop
 Each migration has one named coordinating owner, unique timestamp/name, agreed parent-key types/constraints and deployment sequence. Avoid parallel edits to the same shared migration/contract. Already shared migrations remain immutable; cross-module schema changes need both owners' review and compatibility/backfill planning. No migration is executed until safety and operation approvals pass.
 
 Use the [Definition of Ready/Done and module checklist](definition-of-done.md), [testing strategy](../testing/testing-strategy.md#phase-05-testing-standards) and [quality gates](quality-gates.md#phase-05-quality-policy). Meeting a checklist is not permission to commit, integrate or begin Phase 1.
+
+## Current agency administration milestone — 2026-12-03
+
+Richa implements the complete approved administration/team-management milestone on richa. Antigravity must independently review the actual diff, security tests, migration evidence and pending proof/concurrency gates. There is no Brijesh contract dependency. Prior allocation history is retained, not silently reassigned retroactively. No staging, commit, push, merge or automatic final acceptance is authorized.

@@ -35,7 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $status = $exception->getStatusCode();
                 $message = match ($status) {
                     403 => 'Access is not permitted.', 404 => 'The requested resource is unavailable.',
-                    405 => 'The requested method is unavailable.', 419 => 'Your session expired. Please try again.',
+                    405 => 'The requested method is unavailable.', 409 => 'Your studio context changed. Reload before saving.', 419 => 'Your session expired. Please try again.',
                     429 => 'Too many attempts. Please try again later.', default => 'The request could not be completed.',
                 };
 

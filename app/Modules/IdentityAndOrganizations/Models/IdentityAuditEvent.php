@@ -11,5 +11,10 @@ class IdentityAuditEvent extends Model
 {
     use HasUuids;
 
-    protected $fillable = ['agency_id', 'actor_user_id', 'event'];
+    protected function casts(): array
+    {
+        return ['changes' => 'array'];
+    }
+
+    protected $fillable = ['agency_id', 'actor_user_id', 'actor_kind', 'event', 'target_type', 'target_reference', 'changes'];
 }

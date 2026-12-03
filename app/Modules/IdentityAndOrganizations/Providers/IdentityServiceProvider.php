@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Providers;
 
+use App\Modules\IdentityAndOrganizations\Contracts\AgencyDirectory;
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Contracts\MembershipAccess;
+use App\Modules\IdentityAndOrganizations\Contracts\SimulatedIdentityDelivery;
 use App\Modules\IdentityAndOrganizations\Policies\AgencyAccessPolicy;
+use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyDirectory;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentMembershipAccess;
+use App\Modules\IdentityAndOrganizations\Services\SimulateIdentityDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,6 +24,8 @@ final class IdentityServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(MembershipAccess::class, EloquentMembershipAccess::class);
+        $this->app->bind(AgencyDirectory::class, EloquentAgencyDirectory::class);
+        $this->app->bind(SimulatedIdentityDelivery::class, SimulateIdentityDelivery::class);
         $this->app->bind(AgencyWorkspace::class, EloquentAgencyWorkspace::class);
     }
 

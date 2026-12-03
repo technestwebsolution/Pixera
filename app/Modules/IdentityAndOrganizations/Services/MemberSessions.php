@@ -27,7 +27,7 @@ final class MemberSessions
             $guard->logout();
         }
         $this->forgetSanctumIdentity();
-        $accepted = $guard->attemptWhen(['email' => $input->email(), 'password' => $input->password()], fn ($user): bool => $user instanceof User && (
+        $accepted = $guard->attemptWhen(['email' => $input->email(), 'password' => $input->password()], fn ($user): bool => $user instanceof User && ($user->identity_status ?? 'active') === 'active' && (
             $user->email_verified_at !== null || (app()->environment('local') && config('identity.allow_unverified_local') === true)
         ));
         if (! $accepted) {

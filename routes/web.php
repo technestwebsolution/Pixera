@@ -2,6 +2,7 @@
 
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
@@ -24,4 +25,10 @@ if (config('identity.runtime_enabled') === true) {
     })->middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class]);
 } else {
     Route::redirect('/agencies', '/login')->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
+}
+
+if (config('identity.runtime_enabled') === true && config('identity.administration_enabled') === true) {
+    foreach (['/employees' => 'employees.view', '/employees/create' => 'employees.create', '/employees/invitations' => 'employees.invite', '/roles' => 'roles.view', '/roles/create' => 'roles.create', '/settings/agency' => 'agency.settings.view'] as $path => $permission) {
+        Route::view($path, 'app')->middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, RequireAgencyPermission::class.':'.$permission]);
+    }
 }

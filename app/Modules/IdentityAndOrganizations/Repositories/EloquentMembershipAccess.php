@@ -18,14 +18,14 @@ final class EloquentMembershipAccess implements MembershipAccess
             throw new InvalidArgumentException('Invalid principal reference.');
         }
 
-        return AgencyMembership::query()->with('agency')->where('user_id', $principalReference)->orderBy('id')->get()
+        return AgencyMembership::query()->with(['agency', 'user'])->where('user_id', $principalReference)->orderBy('id')->get()
             ->map(function (AgencyMembership $membership) use ($principalReference): MemberCandidate {
-                if ($membership->agency === null) {
+                if ($membership->agency === null || $membership->user === null) {
                     throw new UnexpectedValueException('Invalid membership evidence.');
                 }
 
                 return new MemberCandidate($principalReference, $membership->agency_id, $membership->id,
-                    $membership->status === 'active' && $membership->agency->status === 'active');
+                    $membership->status === 'active' && $membership->agency->status === 'active' && ($membership->onboarding_status ?? 'ready') === 'ready' && ($membership->user?->identity_status ?? 'active') === 'active');
             })->all();
     }
 }

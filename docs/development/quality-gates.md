@@ -130,7 +130,7 @@ Tilde constraints avoid caret handling by the Windows Composer batch launcher. P
 
 ## Analysis configuration
 
-[phpstan.neon](../../phpstan.neon) includes the installed supported `vendor/larastan/larastan/extension.neon` and sets level 5 as the proposed initial quality standard.
+`phpstan.neon` (currently absent; configuration persistence and configured analysis remain deferred) includes the installed supported `vendor/larastan/larastan/extension.neon` and sets level 5 as the proposed initial quality standard.
 
 Its explicit source list covers:
 
@@ -276,3 +276,7 @@ The existing pinned/read-only CI checks locked dependencies, SQLite Pest, PHPSta
 For standards-only work, review original requirement/ADR preservation and decision gates, existing working tree, example syntax, links/anchors, available diagram syntax and whitespace. Report skipped parser/render/tool limitations and all actual changed files. If any non-documentation application/configuration file changes, disclose it and run relevant application gates after safe isolation; do not claim documentation-only completion.
 
 Phase 0.4 remains pending joint approval and Phase 0.5 standards are provisional. The original 112 requirements, private profiles, APP_KEY, PostgreSQL approval=no, infrastructure identifiers and guard PHP/XML remain untouched. No business readiness, provider benchmark, live PostgreSQL, recovery/backup or hosted CI result is asserted by these standards.
+
+## Agency administration milestone — 2026-12-03
+
+See [executed administration evidence](agency-administration.md#verification-and-limitations) for the current settings/employees/invitations/custom-role/permission coverage and operational approval. SQLite tests remain isolated, PostgreSQL testing remains approval=no, configured PHPStan remains deferred and Antigravity review remains pending. The approved live schema migration and metadata checks are not PostgreSQL concurrency-test evidence.

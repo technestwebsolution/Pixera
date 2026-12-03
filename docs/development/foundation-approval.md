@@ -597,3 +597,13 @@ Verified 112 exact original requirement bodies, 134 unique API method/path pairs
 </details>
 
 </details>
+
+## Agency administration and team management amendment — 2026-12-03
+
+Authority: the owner's current agency-administration implementation request and subsequent specific reply **“Approve backup, upgrade and local activation”**. This authorizes direct pending employee creation plus explicit invitation acceptance, customizable agency roles, four default templates (Agency Admin, Photographer, Videographer, Editor), full agency settings, private logos and the implemented capability catalog. Richa owns implementation; Antigravity independent review remains pending. This is no claim of new signatures, complete Phase 1 acceptance, production readiness or live recipient verification.
+
+Existing registration/login, global identity separation, explicit agency selection and the monochrome design remain binding. Multiple membership roles are preserved. Existing-user matching never creates membership or changes credentials; new identities remain pending until approved activation. Simulated delivery is not proof or actual delivery. The separately proposed local-secret CLI exception is still pending; no acceptance endpoint or usable-secret output is enabled.
+
+The owner reported all ten prior registration/login/dashboard/logout/refresh/mobile acceptance checks passed. Record as **owner-reported manual acceptance**, not independent browser verification.
+
+Operational approval applies only to storix/public on 127.0.0.1:5432: private backup, the incremental 2026_12_03_150000 migration, explicit initial-admin template upgrade for the existing agency and PIXERA_ADMINISTRATION_ENABLED=true. Credentials, APP_KEY and PGSQL_TEST_APPROVED=no are unchanged. See [implementation evidence](agency-administration.md). Current development connection remains privileged and non-TLS; production policy and guarded PostgreSQL test evidence remain separate.
