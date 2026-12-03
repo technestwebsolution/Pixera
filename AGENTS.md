@@ -1,4 +1,16 @@
 <laravel-boost-guidelines>
+=== .ai/storix rules ===
+
+# Pixera project instructions
+
+Use Pixera as the official name. This guideline's legacy filename is retained deliberately; see [the rename record](docs/development/project-renaming.md). Do not rename infrastructure or safety identifiers during branding work.
+
+Read and follow [the shared AI development workflow](docs/development/ai-agent-workflow.md) before every task. Paths here are relative to the repository root. This maintained Boost generation input references the shared project rules rather than duplicating them.
+
+Follow the five [accepted ADRs](docs/architecture/decisions/README.md), [source study](docs/requirements/urs-analysis.md), [controlled addendum](docs/requirements/urs-addendum-v1.0.md), [decision register](docs/requirements/decision-register.md) and [provisional Phase 0.5 standards](docs/development/coding-standards.md). Phase 0.4 reconciliation is complete, pending joint approval; Richa selected 11 directions and ten decisions remain deferred. Do not invent requirements, populate the empty URS placeholder, silently override ADR-004 for registered clients or approve unresolved details. Provisional documentation does not authorize Phase 0.8 or Phase 1.
+
+Verify actual runtime and package versions rather than treating generated summaries as deployment policy. Do not reinstall Boost or install dependencies, skills, or MCP servers without approval. Preserve useful integrations and installed skills.
+
 === foundation rules ===
 
 # Laravel Boost Guidelines
@@ -97,6 +109,23 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 - Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
 
+=== herd rules ===
+
+# Laravel Herd
+
+- The application is served by Laravel Herd at `https?://[kebab-case-project-dir].test`. Use the `get-absolute-url` tool to generate valid URLs. Never run commands to serve the site. It is always available.
+- Use the `herd` CLI to manage services, PHP versions, and sites (e.g. `herd sites`, `herd services:start <service>`, `herd php:list`). Run `herd list` to discover all available commands.
+
+=== tests rules ===
+
+# Test Enforcement
+
+- Add or update tests for behavior and logic changes when a test provides meaningful regression coverage.
+- Pure copy, styling, and layout-only changes do not require new or updated tests.
+- When test coverage applies, run the affected tests and ensure they pass.
+- Test the changed behavior and its important failure modes, but do not add tests beyond them.
+- Read the `testing-best-practices` skill before writing tests.
+
 === laravel/core rules ===
 
 # Do Things the Laravel Way
@@ -146,3 +175,19 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Run `vendor/bin/pest` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
+
+<!-- pixera-project-instructions:start -->
+## Pixera project instructions
+
+Pixera is the official project name. Preserve legacy infrastructure and testing identifiers as documented in [the rename record](docs/development/project-renaming.md).
+
+Before every task, read and follow [the shared AI development workflow](docs/development/ai-agent-workflow.md). It defines the architecture, module boundaries, repository pattern, tenant isolation, API, security, testing, documentation, Git, dependency approval, and completion rules shared by Codex and Antigravity.
+
+The five [accepted ADRs](docs/architecture/decisions/README.md) govern architecture. Original URS provenance is in [the study](docs/requirements/urs-analysis.md); the [controlled addendum](docs/requirements/urs-addendum-v1.0.md) and [decision register](docs/requirements/decision-register.md) record 11 Richa-selected directions, ten deferred decisions and pending joint approval. The repository URS.md is still an empty placeholder. Phase 0.4 reconciliation is complete; [Phase 0.5 standards](docs/development/coding-standards.md) are provisional documentation, not implementation authorization. Preserve original wording/ADRs and all decision gates, including Q-05/ADR-004 and authorized-link clarification. Do not begin Phase 0.8 or Phase 1 without explicit authorization.
+
+Verified on 2026-11-27: local CLI PHP 8.5.13, installed Laravel 13.43.0, Boost 2.10.4. The generated PHP 8.4 statement above is stale, not a verified deployment requirement. Check current runtime, Composer constraints, and installed versions before relying on APIs.
+
+Preserve the generated Boost block. Maintain the regeneration reference in [.ai/guidelines/storix.md](.ai/guidelines/storix.md); after authorized regeneration verify that the shared workflow reference survives. Do not reinstall Boost to refresh instructions.
+Follow the owner-approved [Pixera global design standard](docs/development/frontend-standards.md#pixera-global-design-standard): black, white and neutral grey, centralized theme tokens and reusable components across all existing and future frontend modules. Decorative colored accents require explicit owner approval.
+
+<!-- pixera-project-instructions:end -->
