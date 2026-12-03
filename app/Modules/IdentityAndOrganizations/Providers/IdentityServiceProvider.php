@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\IdentityAndOrganizations\Providers;
+
+use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
+use App\Modules\IdentityAndOrganizations\Contracts\MembershipAccess;
+use App\Modules\IdentityAndOrganizations\Policies\AgencyAccessPolicy;
+use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyWorkspace;
+use App\Modules\IdentityAndOrganizations\Repositories\EloquentMembershipAccess;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\ServiceProvider;
+
+final class IdentityServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->bind(MembershipAccess::class, EloquentMembershipAccess::class);
+        $this->app->bind(AgencyWorkspace::class, EloquentAgencyWorkspace::class);
+    }
+
+    public function boot(): void
+    {
+        Gate::define('agency.dashboard', [AgencyAccessPolicy::class, 'viewDashboard']);
+        RateLimiter::for('identity-registration', fn (Request $request) => Limit::perMinute(3)->by('register:'.$request->ip()));
+        RateLimiter::for('identity-login', function (Request $request): array {
+            $email = $request->input('email');
+            $key = hash('sha256', is_string($email) ? $email : '');
+
+            return [Limit::perMinute(20)->by('login-ip:'.$request->ip()), Limit::perMinute(5)->by('login-account:'.$key.':'.$request->ip())];
+        });
+    }
+}

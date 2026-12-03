@@ -19,7 +19,18 @@
         </include>
     </source>
     <php>
+        <server name="APP_ENV" value="testing"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
+        <server name="DB_DATABASE" value=":memory:"/>
+        <server name="DB_URL" value=""/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="SESSION_DRIVER" value="array"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
+        <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
         <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

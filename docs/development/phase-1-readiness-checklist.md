@@ -1,5 +1,23 @@
 # Pixera final bounded-task readiness checklist
 
+## Current registration/login milestone — 2026-12-03
+
+This current owner-authorized milestone supersedes historical allocation/registration gates below only for its expressly recorded scope. Richa implements all P1-01–P1-14 work; Antigravity is the subsequent independent reviewer. No Brijesh handoff is required. [Authority and amendments](foundation-approval.md#consolidated-registrationlogin-milestone--owner-amendment-2026-12-03) and [operational activation/acceptance](identity-runtime-activation.md) are current references; earlier rows remain historical or future-work gates.
+
+- [x] Original local URS SHA256 matches the authoritative recorded checksum; no source wording changed.
+- [x] Canonical MembershipAccess, real Eloquent persistence, atomic public registration and minimal customizable-role dashboard authorization implemented.
+- [x] Native first-party session/CSRF flow, explicit agency selection and server-protected dashboard implemented and isolated tests passed.
+- [x] Specific development migration approved and applied to storix/public on 127.0.0.1:5432; seven tables and scoped constraints verified read-only.
+- [x] Separate local-only activation approved; only two ignored .env flags changed, with credentials/APP_KEY/ACL preserved.
+- [x] Both testing profiles force runtime flags off; isolated backend suite 298/644, frontend suite 34 and production build passed.
+- [ ] Real PostgreSQL account-registration/login/logout browser acceptance; no accounts were created by this execution.
+- [ ] Antigravity independent source review and final acceptance.
+- [ ] Isolated testing service/role/TLS/ownership/cross-database denial verification and separately approved guarded PostgreSQL persistence/concurrency tests. PGSQL_TEST_APPROVED=no remains unchanged.
+- [ ] Configured PHPStan verification before integration; no recovery attempted.
+- [ ] Remaining Phase 1 modules/lifecycle/platform/invitation/audit/recovery/delivery and hosted integration/release gates applicable to their later work.
+
+Local migration/activation is not production readiness: the current development connection is privileged and non-TLS; deployment requires an appropriate runtime credential/TLS policy. Original independent source comparisons for other workstations are not fabricated. No commit/push/merge or automatic phase completion is implied.
+
 Recorded **2026-11-28**. **PHASE 0.9 — TECHNICALLY READY, SPECIFIC APPROVAL EVIDENCE PENDING**.
 
 The [final approval record](foundation-approval.md#final-joint-approval-evidence) binds the supplied final prompt to Richa's report of Brijesh's 15-item approval and the earlier both-owner confirmation. Do not repeat that checklist. Previously missing final prompt is now supplied. **Coding remains explicitly unauthorized during this execution.**

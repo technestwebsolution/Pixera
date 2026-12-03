@@ -16,4 +16,5 @@ enum MemberAuthenticationFailure: string
     case IneligibleMembership = 'ineligible_membership';
     case AmbiguousEvidence = 'ambiguous_evidence';
     case StaleContext = 'stale_context';
+    case QueryFailure = 'query_failure';
 }

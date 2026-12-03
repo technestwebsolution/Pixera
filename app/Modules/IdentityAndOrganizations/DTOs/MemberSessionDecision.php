@@ -20,6 +20,10 @@ final readonly class MemberSessionDecision
 
     public static function unauthenticated(MemberAuthenticationFailure $failure): self
     {
+        if (! in_array($failure, [MemberAuthenticationFailure::MissingPrincipal, MemberAuthenticationFailure::InvalidInput], true)) {
+            throw new InvalidArgumentException('Inconsistent member session decision.');
+        }
+
         return new self(MemberSessionState::Unauthenticated, null, null, $failure);
     }
 
@@ -33,6 +37,20 @@ final readonly class MemberSessionDecision
     public static function invalid(int $principalReference, MemberAuthenticationFailure $failure): self
     {
         self::validatePrincipal($principalReference);
+
+        if (! in_array($failure, [
+            MemberAuthenticationFailure::InvalidInput,
+            MemberAuthenticationFailure::MissingAgencySelection,
+            MemberAuthenticationFailure::NoEligibleMembership,
+            MemberAuthenticationFailure::InvalidSelection,
+            MemberAuthenticationFailure::ForeignPrincipal,
+            MemberAuthenticationFailure::IneligibleMembership,
+            MemberAuthenticationFailure::AmbiguousEvidence,
+            MemberAuthenticationFailure::StaleContext,
+            MemberAuthenticationFailure::QueryFailure,
+        ], true)) {
+            throw new InvalidArgumentException('Inconsistent member session decision.');
+        }
 
         return new self(MemberSessionState::InvalidContext, $principalReference, null, $failure);
     }

@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\IdentityAndOrganizations\Actions;
+
+use App\Models\User;
+use App\Modules\IdentityAndOrganizations\Models\Agency;
+use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
+use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
+use App\Modules\IdentityAndOrganizations\Models\IdentityAuditEvent;
+use App\Modules\IdentityAndOrganizations\Models\Permission;
+use App\Modules\IdentityAndOrganizations\Services\PermissionCatalog;
+use Illuminate\Support\Facades\DB;
+
+final class RegisterAgency
+{
+    /** @param array{full_name: string, agency_name: string, email: string, password: string, phone?: ?string} $input */
+    public function execute(#[\SensitiveParameter] array $input): void
+    {
+        DB::transaction(function () use ($input): void {
+            $user = User::create(['name' => $input['full_name'], 'email' => $input['email'], 'password' => $input['password']]);
+            $agency = Agency::create(['name' => $input['agency_name'], 'phone' => $input['phone'] ?? null, 'status' => 'active']);
+            $membership = AgencyMembership::create(['agency_id' => $agency->id, 'user_id' => $user->id, 'status' => 'active']);
+            $role = AgencyRole::create(['agency_id' => $agency->id, 'name' => 'Agency Admin', 'description' => 'Initial agency administrator', 'status' => 'active', 'is_initial_admin' => true]);
+            foreach (PermissionCatalog::all() as $key => $description) {
+                Permission::query()->upsert([['key' => $key, 'description' => $description]], ['key'], ['description']);
+                $role->permissions()->attach($key, ['agency_id' => $agency->id]);
+            }
+            $membership->roles()->attach($role->id, ['agency_id' => $agency->id]);
+            IdentityAuditEvent::create(['agency_id' => $agency->id, 'actor_user_id' => $user->id, 'event' => 'agency.registered']);
+        });
+    }
+}

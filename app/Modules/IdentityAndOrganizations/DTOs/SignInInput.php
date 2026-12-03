@@ -16,7 +16,7 @@ use SensitiveParameterValue;
 /** Input only; never an authenticated identity or session. */
 final readonly class SignInInput implements JsonSerializable
 {
-    private string $email;
+    private SensitiveParameterValue $email;
 
     private SensitiveParameterValue $password;
 
@@ -33,13 +33,13 @@ final readonly class SignInInput implements JsonSerializable
             throw new InvalidArgumentException('Invalid sign-in input.');
         }
 
-        $this->email = $email;
+        $this->email = new SensitiveParameterValue($email);
         $this->password = new SensitiveParameterValue($password);
     }
 
     public function email(): string
     {
-        return $this->email;
+        return $this->email->getValue();
     }
 
     /** Explicit access for the future native Laravel credential verifier only. */

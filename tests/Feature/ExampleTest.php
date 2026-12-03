@@ -13,7 +13,7 @@ test('the public Pixera entry renders without a session or database query', func
 
     $response->assertOk()
         ->assertViewIs('app')
-        ->assertSee('<div id="app"></div>', false)
+        ->assertSee('<div id="app" data-runtime-enabled="false"></div>', false)
         ->assertSee('Pixera — Your studio, in focus')
         ->assertDontSee('localhost:5173')
         ->assertDontSee('laravel.com/docs');
@@ -24,4 +24,9 @@ test('the public Pixera entry renders without a session or database query', func
 test('the public frontend does not expose dashboard access or credential submission', function () {
     $this->get('/dashboard')->assertNotFound();
     $this->post('/')->assertMethodNotAllowed();
+});
+
+test('identity APIs stay unavailable before explicit database activation', function () {
+    $this->getJson('/api/v1/me')->assertNotFound();
+    $this->postJson('/api/v1/auth/register', [])->assertNotFound();
 });

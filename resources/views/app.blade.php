@@ -9,7 +9,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>
-        <div id="app"></div>
-        <noscript>Enable JavaScript to use the Pixera sign-in interface. Authentication is not connected yet.</noscript>
+        <div id="app" data-runtime-enabled="{{ config('identity.runtime_enabled') ? 'true' : 'false' }}"></div>
+        <noscript>Enable JavaScript to use Pixera registration and sign-in.</noscript>
     </body>
 </html>

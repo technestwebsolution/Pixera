@@ -1,5 +1,11 @@
 # Pixera developer collaboration workflow
 
+## Current owner-directed allocation — 2026-12-03
+
+For all P1-01–P1-14 work, Richa is now the implementer and canonical membership-contract/persistence owner. Antigravity is assigned the subsequent independent review; its actual execution remains pending. This supersedes earlier six/eight reciprocal assignments for current work without deleting their history. No external Brijesh handoff is required. [Current allocation](phase-1-implementation-plan.md#current-owner-amendment--2026-12-03) and [recorded authority](foundation-approval.md#consolidated-registrationlogin-milestone--owner-amendment-2026-12-03) govern the login milestone.
+
+Richa continues on richa; development remains the integration branch and main remains stable. Historical brijesh branch instructions below are retained for any separately authorized future collaboration, not as a current implementation dependency. Do not infer new duties for master/feature branches. Independent review, relevant operational gates and explicit commit/push/merge authorization remain required; implementation ownership does not waive them.
+
 Final Phase 0.9 owner report (2026-11-28): Richa confirms Brijesh accepted the 15-item checklist and unchanged six-Richa/eight-Brijesh allocation, with reciprocal review. [Current approval evidence](foundation-approval.md#final-joint-approval-evidence) supersedes earlier pending-only allocation/checklist statements. Exact bounded contracts, actual agent/source evidence and separate coding authorization remain fenced; PostgreSQL remains approval=no and database-dependent work is deferred. No merge/publication or business-detail approval is inferred.
 
 Latest Q-21 direction (2026-11-28): both Richa and Brijesh implement separate dependency-safe packages in parallel and cross-review. No developer is permanently the implementer or reviewer. Each assignment, shared-file owner and review responsibility awaits both developers. Shared contracts precede parallel coding; see the [revised plan](phase-1-implementation-plan.md). Existing branch/integration rules below remain unchanged.

@@ -1,5 +1,15 @@
 # Pixera Phase 0.4 decision register and approval review
 
+## Current owner amendment: public registration and task ownership — 2026-12-03
+
+The current consolidated full-stack instruction authorizes Richa to implement all fourteen Phase 1 tasks and own MembershipAccess plus its Eloquent persistence. Antigravity is the subsequent independent reviewer; no review completion or Brijesh approval signature is invented. Previous six/eight assignments are historical and no longer block this milestone. See [current ownership and scope](../development/phase-1-implementation-plan.md#current-owner-amendment--2026-12-03).
+
+**Q-03:** owner-approved public agency self-registration supersedes invitation/platform approval as a prerequisite for the specifically authorized registration workflow. A new global user, agency, active membership, customizable first administrator role, supported permissions and audit evidence are created atomically. No existing identity is silently reused by contact matching. Registration ends at login; studio selection remains explicit. Employee invitations and unrelated onboarding workflows retain their own requirements.
+
+**Q-04 / Q-05 / Q-21 application:** roles remain customizable tenant-owned records; the supported capability catalog grants no platform rights. Identity-only authentication does not grant tenant access. Email verification is deferred only when the explicit local-only policy is enabled; registration does not establish email ownership. No unrelated role, client/guest, privacy or deferred-module decision is approved by this amendment. Historical Q-03/assignment rows below remain the original record; read this amendment first for current registration implementation.
+
+The authoritative local URS v1.0 Draft SHA256 matches DDB3BA0FE7683B9152CF1D9BE4B405D9136A8413DFA41F49DFC83CA3E8A8AA7B. Original source/wording and accepted ADRs remain unchanged. [Operational approval and pending verification](../development/identity-runtime-activation.md) are separate from source implementation authorization.
+
 ## Final owner-reported joint approval — 2026-11-28
 
 Richa reports Brijesh approved the consolidated 15 items, including the existing six/eight allocation and bounded P1-01/pure P1-12 plan. The final attached prompt is now available; the [final approval record](../development/foundation-approval.md#final-joint-approval-evidence) binds the evidence and records fresh technical checks. Eleven selected directions carry OWNER-REPORTED JOINT APPROVAL. Ten deferred decisions remain DEFERRED — NOT APPROVED. No direct Brijesh signature/date/digest is invented. Exact role/schema/proof/privacy/target/provider details and controlled ADR/addendum application are not swept into blanket approval. Coding authorization is still absent. Earlier pending-only statements below are historical for the reported checklist scope.

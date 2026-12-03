@@ -19,7 +19,7 @@ const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0
     <section class="agency-selector" aria-labelledby="agency-heading" :aria-busy="loading || undefined"><p class="eyebrow text-brand">YOUR WORKSPACE</p><h1 id="agency-heading">Choose your studio</h1><p class="muted">Select a workspace to continue. Selection alone does not grant access.</p>
         <p v-if="loading" class="state-message" role="status"><LoadingIndicator /> Loading workspaces…</p>
         <p v-else-if="error" class="error-callout" role="alert">{{ error }}</p>
-        <EmptyState v-else-if="!agencies.length" title="No studios available" description="An authorized studio invitation is needed before you can continue." icon="people" />
+        <EmptyState v-else-if="!agencies.length" title="No studios available" description="No active studio membership is available. Contact your studio administrator." icon="people" />
         <fieldset v-else class="agency-list"><legend class="sr-only">Available studios</legend><label v-for="agency in agencies" :key="agency.id" class="agency-option" :class="{ selected: selected === agency.id }"><input v-model="selected" type="radio" name="agency" :value="agency.id" /><span class="agency-avatar">{{ initials(agency.name) }}</span><span class="agency-details"><strong>{{ agency.name }}</strong><span>{{ agency.membership }}</span></span><span class="agency-radio"><AppIcon v-if="selected === agency.id" name="check" /></span></label></fieldset>
         <UiButton class="w-full" :loading="loading" :disabled="!selected || !!error || !agencies.length" @click="continueSelection">Continue<AppIcon name="arrow" /></UiButton>
     </section>

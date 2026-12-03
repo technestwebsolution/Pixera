@@ -1,5 +1,30 @@
 # Pixera final member-first implementation plan
 
+## Current owner amendment — 2026-12-03
+
+The [consolidated milestone approval](foundation-approval.md#consolidated-registrationlogin-milestone--owner-amendment-2026-12-03) supersedes the previous six/eight allocation for current work. **Richa implements every P1 task; Antigravity performs subsequent independent review.** No Brijesh handoff is required. Public agency self-registration is now authorized, with atomic first-Admin provisioning and no automatic login or agency selection. The earlier plan and allocations below are retained as historical evidence, not current assignment authority.
+
+| Task | Current responsibility | Implementer | Independent reviewer |
+| --- | --- | --- | --- |
+| P1-01 | Member context | Richa | Antigravity, pending |
+| P1-02 | Global identity | Richa | Antigravity, pending |
+| P1-03 | Agency/membership persistence | Richa | Antigravity, pending |
+| P1-04 | Tenant-aware repositories | Richa | Antigravity, pending |
+| P1-05 | Agency registration/onboarding | Richa | Antigravity, pending |
+| P1-06 | Employee invitations/lifecycle | Richa | Antigravity, pending |
+| P1-07 | Authentication/session security | Richa | Antigravity, pending |
+| P1-08 | Custom roles/permission checks | Richa | Antigravity, pending |
+| P1-09 | Versioned APIs | Richa | Antigravity, pending |
+| P1-10 | Audit/historical attribution | Richa | Antigravity, pending |
+| P1-11 | Platform agency management | Richa | Antigravity, pending |
+| P1-12 | Simulated identity delivery | Richa | Antigravity, pending |
+| P1-13 | Integrated security tests | Richa | Antigravity, pending |
+| P1-14 | Integration/quality verification | Richa | Antigravity, pending |
+
+The current bounded milestone implements registration → native sign-in → identity-only session → explicit studio selection → current-membership/permission-checked dashboard → logout. It does not complete every task above or authorize future module features. See [activation and acceptance](identity-runtime-activation.md) for the exact operational gate, API surface and owner actions. Seven new proposed migration tables use UUID agency/member/role keys and global existing integer user keys; composite constraints reject foreign tenant role links. The initial customizable role receives only the catalog's implemented dashboard.view capability. No role/member mutation API is exposed.
+
+Independent source verification is not business/runtime acceptance. The original local URS checksum matches; applicable PostgreSQL target/migration approval, testing service/private credential/TLS checks and Antigravity review remain required. SQLite never becomes the running application's fallback. Prior unrelated deferred requirements retain their gates. Ownership reassignment grants no Git-history operations or automatic database writes.
+
 Recorded 2026-11-28. [Joint approval evidence](foundation-approval.md#final-joint-approval-evidence) is owner-reported, including the existing allocation and bounded P1-01/pure P1-12 scope. **No coding authorization has been received; no code is created here.** Earlier pending-only records below are preserved history. All original 14 IDs, full-product scope and affected-work gates remain.
 
 ## Confirmed allocation and dependency sequence

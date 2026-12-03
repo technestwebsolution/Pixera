@@ -15,7 +15,11 @@
         </include>
     </source>
     <php>
+        <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
+        <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
         <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false" force="true"/>
         <env name="CACHE_STORE" value="array" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
