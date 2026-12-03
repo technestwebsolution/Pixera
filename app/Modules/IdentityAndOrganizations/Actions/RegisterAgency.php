@@ -23,7 +23,8 @@ final class RegisterAgency
     {
         DB::transaction(function () use ($input): void {
             $user = User::create(['name' => $input['full_name'], 'email' => $input['email'], 'password' => $input['password']]);
-            $agency = Agency::create(['name' => $input['agency_name'], 'phone' => $input['phone'] ?? null, 'status' => 'active']);
+            $defaults = config('platform.enabled') === true ? (array) DB::table('platform_controls')->where('id', 1)->firstOrFail(['default_timezone', 'default_currency']) : [];
+            $agency = Agency::create(['name' => $input['agency_name'], 'phone' => $input['phone'] ?? null, 'status' => 'active'] + ($defaults === [] ? [] : ['timezone' => $defaults['default_timezone'], 'currency' => $defaults['default_currency']]));
             $membership = AgencyMembership::create(['agency_id' => $agency->id, 'user_id' => $user->id, 'status' => 'active']);
             if (config('identity.administration_enabled') === true) {
                 $role = $this->templates->execute($agency->id, false, $user->id);

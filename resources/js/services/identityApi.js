@@ -8,9 +8,9 @@ export class IdentityApiError extends Error {
 
 export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
     let agencyReference = null;
-    async function request(path, method = 'GET', body) {
+    async function request(path, method = 'GET', body, extraHeaders = {}) {
         if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
-        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
         try {
             if (method !== 'GET') {
                 if (agencyReference) headers['X-Pixera-Agency'] = agencyReference;
@@ -31,6 +31,13 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        platformRequest: (path,method='GET',body,agency=null) => request('/api/v1/platform' + path,method,body,agency ? {'X-Pixera-Platform-Agency':agency} : {}),
+        requestPasswordReset: email => request('/api/v1/auth/password/forgot','POST',{email}),
+        resetPassword: input => request('/api/v1/auth/password/reset','POST',input),
+        requestEmailVerification: email => request('/api/v1/auth/email/verification-notification','POST',{email}),
+        verifyEmail: verificationUrl => request('/api/v1/auth/email/verify','POST',{verification_url:verificationUrl}),
+        activateEmployee: input => request('/api/v1/auth/activation','POST',input),
+        acceptInvitation: (id,token) => request('/api/v1/auth/invitations/' + encodeURIComponent(id) + '/accept','POST',{token}),
         register: data => request('/api/v1/auth/register', 'POST', data),
         login: (email, password) => request('/api/v1/auth/session', 'POST', { email, password }),
         me: async () => { const result = await request('/api/v1/me'); agencyReference = result.data?.context?.agency_id || null; return result; },

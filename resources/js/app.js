@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import PlatformApp from './features/platform/PlatformApp.vue';
 
-createApp(App).mount('#app');
+createApp(window.location.pathname.startsWith('/platform/') ? PlatformApp : App).mount('#app');

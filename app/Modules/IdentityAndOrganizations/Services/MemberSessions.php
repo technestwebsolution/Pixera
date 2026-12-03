@@ -23,6 +23,7 @@ final class MemberSessions
     {
         $guard = $this->guard();
         $session->forget(self::CONTEXT_KEY);
+        $session->forget(PlatformSessions::KEY);
         if ($guard->check()) {
             $guard->logout();
         }
@@ -34,6 +35,7 @@ final class MemberSessions
             throw new AuthenticationException('The provided credentials could not be accepted.');
         }
         $session->regenerate();
+        $session->put('password_hash_web', $guard->hashPasswordForCookie($guard->user()->getAuthPassword()));
         $this->forgetSanctumIdentity();
 
         return $guard->user();

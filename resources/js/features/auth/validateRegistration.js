@@ -1,4 +1,5 @@
 import { validateSignIn } from './validateSignIn.js';
+import { validateEstablishedPassword } from './validatePassword.js';
 
 export function validateRegistration(input) {
     const errors = {};
@@ -10,8 +11,6 @@ export function validateRegistration(input) {
     if (credentials.email) errors.email = credentials.email;
     if (input.email.length > 254) errors.email = 'Use no more than 254 characters.';
     if (input.phone.length > 32) errors.phone = 'Use no more than 32 characters.';
-    if (!input.password.trim() || Array.from(input.password).length < 12) errors.password = 'Use at least 12 characters.';
-    else if (new TextEncoder().encode(input.password).length > 72) errors.password = 'Use no more than 72 bytes.';
-    if (input.password_confirmation !== input.password || !input.password_confirmation) errors.password_confirmation = 'Passwords must match.';
+    Object.assign(errors, validateEstablishedPassword(input.password, input.password_confirmation));
     return errors;
 }

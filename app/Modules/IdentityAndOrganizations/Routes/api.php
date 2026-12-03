@@ -7,11 +7,13 @@ use App\Modules\IdentityAndOrganizations\Http\Controllers\AgencySettingsControll
 use App\Modules\IdentityAndOrganizations\Http\Controllers\DashboardController;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\EmployeeController;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\IdentityController;
+use App\Modules\IdentityAndOrganizations\Http\Controllers\IdentityLifecycleController;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\InvitationController;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\RegistrationController;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\SessionController;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireIdentityProof;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
@@ -47,4 +49,15 @@ if (config('identity.administration_enabled') === true) {
         }
         Route::get('agency/audit', AgencyAuditController::class)->middleware($guard.':audit.view');
     });
+}
+
+if (config('identity.lifecycle_enabled') === true) {
+    $lifecycle = IdentityLifecycleController::class;
+    $proof = RequireIdentityProof::class;
+    Route::post('auth/password/forgot', [$lifecycle, 'forgot'])->middleware('throttle:identity-lifecycle-request');
+    Route::post('auth/password/reset', [$lifecycle, 'reset'])->middleware([$proof, 'throttle:identity-lifecycle-consume']);
+    Route::post('auth/activation', [$lifecycle, 'activate'])->middleware([$proof, 'throttle:identity-lifecycle-consume']);
+    Route::post('auth/email/verification-notification', [$lifecycle, 'requestVerification'])->middleware('throttle:identity-lifecycle-request');
+    Route::post('auth/email/verify', [$lifecycle, 'verify'])->middleware([$proof, 'throttle:identity-lifecycle-consume']);
+    Route::post('auth/invitations/{invitation}/accept', [$lifecycle, 'accept'])->whereUuid('invitation')->middleware(['auth:sanctum', AuthenticateSession::class, $proof, 'throttle:identity-lifecycle-consume']);
 }

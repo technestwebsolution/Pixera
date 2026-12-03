@@ -208,3 +208,226 @@ Pre-existing P1-07 review changes and its untracked decision test remain preserv
 The owner now reports all ten prior manual checks passed: registration page, monochrome appearance, real studio registration, login, explicit agency list/selection, correct dashboard identity, refresh persistence, logout, post-logout access denial and mobile layout. This updates the prior pending browser-acceptance record as **owner-reported**, not independent automated verification.
 
 The subsequent [agency administration milestone](agency-administration.md) preserves this workflow and records its separately approved backup/migration/initial-admin privilege upgrade/local activation. Existing credentials and PostgreSQL test approval remain unchanged. No complete Phase 1 acceptance is implied.
+
+## Employee onboarding and recovery source milestone — 2026-12-03
+
+### Authority, baseline and operational disposition
+
+Current owner-authorized task: employee activation, existing/new identity invitation acceptance, password recovery/reset, signed email verification, provider-neutral SMTP source, Vue pages and automated tests. Richa owns implementation; Antigravity independent review remains pending. Manual browser acceptance is explicitly deferred by the owner and does not block independent source work.
+
+Starting branch richa, HEAD 11f0eda, clean tree. Existing baseline independently executed here: 349 tests, 891 assertions. The authoritative original URS v1.0 Draft checksum matches DDB3BA0FE7683B9152CF1D9BE4B405D9136A8413DFA41F49DFC83CA3E8A8AA7B; source wording, accepted ADRs and deferred business decisions are preserved.
+
+The owner answered **Keep database schema unchanged** to the proposed private-backup/migration request. Therefore **no live migration, backfill, token issuance, account mutation or SMTP sending is authorized or executed here**. No new private backup was created. The new migration remains source only; prior migration approvals do not extend to it. The separate proposed email-link possession policy remains pending, not approved by synthetic test settings.
+
+New lifecycle runtime routes remain unregistered by default. Existing registration/login, agency context, dashboard, settings, employee management and role administration remain enabled under their earlier approval. Private environments, credentials, APP_KEY, PostgreSQL services and PGSQL_TEST_APPROVED=no remain unchanged.
+
+### Employee activation and invitation acceptance source
+
+[AcceptAgencyInvitation](../../app/Modules/IdentityAndOrganizations/Actions/AcceptAgencyInvitation.php) and [IssueInvitationMessage](../../app/Modules/IdentityAndOrganizations/Services/IssueInvitationMessage.php) extend the existing invitation model; there is no competing invitation/identity system.
+
+Activation and invitation tokens are cryptographically random, hashed with explicit purpose and invitation binding, expiring, rotated on resend/revocation and consumed atomically. A server-keyed authority digest binds invitation/agency/intended user/current recipient email/pending membership/inviter/expiry/roles/original capability ceiling. Legacy placeholder hashes lack this authority and cannot be redeemed; future activation requires an explicitly authorized resend.
+
+Consumption locks the agency, global identity and invitation, revalidates current agency/inviter/membership/roles, rejects increased privileges and modified authority, and preserves last-administrator continuity. PostgreSQL lock contention/concurrent consumption remains unverified; SQLite passing is not a PostgreSQL concurrency certification.
+
+For new identities, valid proof under the separately approved email-link policy would establish the employee's own native-hashed password, activate only the already-intended pending membership, verify the proven current email and consume the invitation. Pending-membership role removals cannot be silently undone. Explicit administrative deactivation of a pending membership also revokes its outstanding invitations in the same agency transaction, preventing an old link from undoing that decision. Simulated transport, merely knowing an email, or the existing local self-registration exception never activates an employee.
+
+Existing identities must authenticate as the stored intended user and explicitly accept the purpose-bound invitation. Their credentials, unrelated memberships and global identity remain unchanged. No email/phone matching creates access. Duplicate membership creation is rejected. Successful acceptance clears old selected context and regenerates the session; agency choice remains explicit.
+
+Revoked/expired pending onboarding can be reissued as a distinct historical invitation for the same already-pending membership without duplicating users or resurrecting the revoked grant. Unauthorized active-user or removed-membership linking remains rejected.
+
+### Password recovery and session security source
+
+[RecoverIdentityPassword](../../app/Modules/IdentityAndOrganizations/Actions/RecoverIdentityPassword.php) uses the native users password broker and its hashed, expiring reset tokens. The implementation explicitly supports the existing database/users/password_reset_tokens configuration and rejects alternate providers, stores or connections before querying them.
+
+Requests return the same generic HTTP 202 message for active, pending, unknown and request-processing failure outcomes; it confirms neither existence nor delivery. Native broker timeboxing/throttling and per-IP/per-email request limits reduce abuse. No constant-time network guarantee is claimed. Pending identities are excluded from recovery so reset cannot bypass activation.
+
+Reset requires approved proof and current intended-user/purpose/transport metadata. Identity and token-row locks protect native broker consumption. Successful reset rotates remember credentials, changes only that identity's password, deletes its database sessions on the approved default connection and leaves agency memberships/roles unchanged. It does not verify email or authenticate automatically. The current request session is invalidated and CSRF regenerated.
+
+[MemberSessions](../../app/Modules/IdentityAndOrganizations/Services/MemberSessions.php) now seeds Sanctum's native password-hash marker immediately at login, closing the window before the first protected request. Existing protected boundaries revalidate that marker. Alternate session connections fail closed rather than receiving unapproved database writes.
+
+### Signed email verification source
+
+[VerifyIdentityEmail](../../app/Modules/IdentityAndOrganizations/Actions/VerifyIdentityEmail.php) uses native temporary signed relative routes plus a hashed, one-use nonce ledger bound to user and current email. Resend invalidates the previous nonce; expired, altered, already-used, simulated or email-substituted links are rejected. The public proof endpoint verifies only the intended active identity's email and grants no session, membership, role or agency context.
+
+The signed relative URL travels inside the email link's fragment. Vue immediately removes the fragment from browser history and submits proof only in the CSRF-protected POST body after explicit confirmation. Opening or prefetching an email link never consumes it. Link origin comes from trusted APP_URL, with HTTPS required outside explicitly local/testing environments.
+
+The approved local-development exception for existing self-registered agency accounts remains unchanged. It is not evidence of verified email and does not extend to employee activation.
+
+### Delivery source and confidentiality
+
+[DeliverIdentityMail](../../app/Modules/IdentityAndOrganizations/Jobs/DeliverIdentityMail.php) is dispatched after commit and implements Laravel ShouldBeEncrypted. The persisted queue payload containing confidential link material is encrypted. No raw token is stored in invitation/reset/verification rows, ordinary responses or audit entries. In-memory trusted code can necessarily access delivery material; redacted debug output is not a claim of protection against deliberate extraction. Never log jobs, mailables, complete links or credentials.
+
+[LifecycleMailDelivery](../../app/Modules/IdentityAndOrganizations/Services/LifecycleMailDelivery.php) uses Laravel's named SMTP mailer and neutral [HTML](../../resources/views/mail/identity-lifecycle.blade.php)/[text](../../resources/views/mail/identity-lifecycle-text.blade.php) templates. The existing typed simulated delivery boundary remains unchanged and is reused for invitation/recovery simulations; verification simulation records no external dispatch. Its receipt never stands in for identity proof.
+
+Sending requires lifecycle activation, explicit email-link policy approval, explicit SMTP sending permission and SMTP mode. SMTP must use smtp/STARTTLS or smtps, require TLS and leave MAIL_URL empty to prevent overriding reviewed transport options. No log/failover mailer receives identity secrets. Timeout is bounded. Exceptions are sanitized; stale/superseded work and already-accepted work are not resent. Transport exceptions mark failed/unknown outcomes; unexpected processing failures have bounded queue retry/backoff. At-least-once delivery and uncertain network outcomes can still produce duplicate emails, but token consumption remains single use. No actual email was sent in this task.
+
+States are honest: simulated means no email/proof; pending means awaiting transport processing (enqueue/worker health still requires operational verification); transport_accepted means SMTP acceptance, not recipient delivery; failed means failed or uncertain outcome. Proof additionally requires redemption of the correct confidential link under an approved policy. Disabling proof approval stops consumption; changing sending mode alone does not revoke previously accepted transport evidence.
+
+Global identity security events reuse the existing audit table with nullable agency attribution; they are not copied into unrelated agencies. Agency audit endpoints remain tenant filtered and cannot expose global recovery/verification history. Events contain actor/target/purpose/status identifiers, never passwords, hashes, tokens, CSRF/session IDs, complete links or SMTP values. Rejected invitations are audited where an actual target is known.
+
+### Prepared API and Vue pages
+
+These six POST endpoints are source-ready and **not registered in the current runtime** because lifecycle activation remains false:
+
+| Endpoint under /api/v1 | Boundary |
+| --- | --- |
+| auth/activation | Purpose-bound activation proof; validated employee password; no automatic login |
+| auth/invitations/{invitation}/accept | Intended Sanctum identity plus invitation proof; no implicit agency selection |
+| auth/password/forgot | Generic response; account/IP rate limits; no existence disclosure |
+| auth/password/reset | Native broker plus explicit purpose/identity/transport proof |
+| auth/email/verification-notification | Generic verification request/resend with throttling |
+| auth/email/verify | Signed current-email proof plus hashed one-use nonce; no membership grant |
+
+All use existing web/session CSRF protection, bounded validation and safe JSON errors. Consumption is separately proof-gated; malformed tokens, privilege fields and internal database failures never produce usable context.
+
+[IdentityLifecyclePage](../../resources/js/features/auth/pages/IdentityLifecyclePage.vue) renders real forgot/reset/activation/acceptance/verification pages and success/expired-link states, backed by the [testable composable](../../resources/js/composables/useIdentityLifecycle.js). Existing shared monochrome components are reused without dependencies or a frontend redesign. Forms prevent duplicate submits, clear passwords after completion/failure/unmount and show success only after an actual successful API response.
+
+Proof stays in memory and is cleared on consumption/navigation. Nothing stores passwords or tokens in localStorage/sessionStorage. Existing-user sign-in and invitation acceptance are distinct explicit actions. Current server capability gates determine availability; the browser never authorizes tenant access.
+
+Prepared URLs are http://pixera.test/forgot-password, /reset-password, /activate, /accept-invitation and /verify-email. Without the separately approved schema/runtime/proof/sending prerequisites, these show truthful unavailable/invalid-link states. Password/verification links require their confidential email fragments; do not paste them into chat. Login exposes recovery/verification navigation only once the backend lifecycle runtime is available. Employee/invitation pages report the actual onboarding and delivery status.
+
+### Proposed schema, deliberately unexecuted
+
+[2026_12_03_160915_add_identity_lifecycle_support.php](../../database/migrations/2026_12_03_160915_add_identity_lifecycle_support.php) adds invitation purpose/authority/transport metadata, intended identity and transport metadata to the native password-reset table, the one-use verification ledger and nullable global audit agency attribution. Existing migrations were not modified. Down refuses automatic destructive rollback.
+
+Read-only preflight verified PostgreSQL 17.4, storix/public at 127.0.0.1:5432, one existing user/agency/membership, zero invitations and the previously applied administration migration. The connection remains privileged/non-TLS local, unchanged. The owner declined the new migration; no backup or schema/data mutation occurred. Existing records are preserved by this execution's absence of live writes. No PostgreSQL integration/concurrency test was run and the isolated testing approval remains no.
+
+For a later separately authorized operational execution only:
+~~~powershell
+php artisan migrate --database=pgsql --path=database/migrations/2026_12_03_160915_add_identity_lifecycle_support.php --no-interaction
+~~~
+Do not run it under the present decision. Verify target, pending migration and private recovery arrangements again before any later approval. Never use migrate:fresh, db:wipe, drops, truncation or an unreviewed rollback.
+
+### Exact future SMTP configuration and approvals
+
+Configure only in the ignored private local environment or approved deployment secret store; never paste passwords into chat. No provider is selected here.
+
+| Setting | Required future configuration |
+| --- | --- |
+| MAIL_HOST | Approved SMTP provider/server hostname |
+| MAIL_PORT | Provider-approved TLS port, typically 587 for required STARTTLS or 465 for implicit TLS |
+| MAIL_SCHEME | smtp for required STARTTLS, or smtps for implicit TLS |
+| MAIL_REQUIRE_TLS | true; do not disable certificate validation |
+| MAIL_USERNAME / MAIL_PASSWORD | Credentials configured privately |
+| MAIL_FROM_ADDRESS / MAIL_FROM_NAME | Approved sender identity and Pixera name |
+| MAIL_URL | Empty; credential-bearing DSN override is not supported by this boundary |
+| APP_URL | Canonical application origin; HTTPS outside local/testing |
+| QUEUE_CONNECTION | Approved durable worker connection; identity jobs are encrypted and dispatched after commit |
+
+The coordinator explicitly uses the named smtp mailer; it never uses the log mailer for identity messages. MAIL_MAILER can remain at its existing default for unrelated application messages unless separately reviewed. A running queue worker is required for asynchronous delivery; do not start one for this milestone or send a test email without operational authorization.
+
+Keep these defaults unchanged now:
+~~~dotenv
+PIXERA_IDENTITY_LIFECYCLE_ENABLED=false
+PIXERA_EMAIL_LINK_PROOF_APPROVED=false
+PIXERA_SMTP_SENDING_ENABLED=false
+PIXERA_IDENTITY_DELIVERY_MODE=simulated
+PIXERA_EMAIL_VERIFICATION_MINUTES=60
+~~~
+After a future approved/applied schema migration, separate proof-policy approval, approved SMTP/provider/sender/region/credential arrangements and external-sending authorization, a controlled execution may enable the appropriate flags and worker. Source tests that enable these flags with mail fakes are not owner approval. Native reset expiration/throttle remain the existing 60 minutes/60 seconds; verification 60 minutes and invitation 48 hours are configurable implementation defaults, not new business retention commitments.
+
+### Verification evidence, deferred work and review
+
+Final automated results and exact task file inventory are appended below. The opt-in existing SQLite guard verifies APP_ENV=testing, uncached configuration, :memory:, sqlite and no DB_URL before RefreshDatabase. Both profiles force new runtime/proof/sending flags off in server/env namespaces. Tests opt in only with isolated synthetic fixtures and mail/queue fakes. Actual encrypted queue storage is tested against isolated SQLite, not the live queue database.
+
+Manual browser acceptance is deferred by owner instruction, not required again during source implementation. Live activation, invitation acceptance, email verification, password-reset delivery, SMTP connectivity/recipient delivery and PostgreSQL concurrency are not claimed operational or verified. PHPStan remains deferred; no configuration recovery or bypass occurred.
+
+Antigravity should independently review the complete diff: purpose/identity/agency binding, authority snapshots, pending membership role changes, native broker locking/metadata, session/remember-token invalidation, signed nonce replay/resend, public request enumeration controls, global audit isolation, encrypted queues, after-commit delivery, strict TLS/origin checks, sanitized failures, stale jobs, fragment clearing and absence of browser credential persistence. Re-run isolated tests/build and perform approved PostgreSQL/SMTP/browser verification only after the separate gates are satisfied.
+
+This advances source for the applicable M01 P1-06/07/09/10/12/13/14 scope. Full Phase 1 acceptance, live employee onboarding, real delivery, hosted CI, independent review and other platform/module/release work remain incomplete. No commit, push, merge, branch change or source archive regeneration is authorized here.
+
+**PIXERA — EMPLOYEE ONBOARDING AND ACCOUNT RECOVERY IMPLEMENTED, ACTIVATION GATES REMAIN**
+
+### Final executed quality evidence — 2026-12-03
+
+All commands below were executed during this milestone. Laravel-booting commands used the established uncached testing environment, in-memory SQLite, array cache/session/mail, null logs and disabled operational flags; only explicit synthetic fixtures enable lifecycle behavior.
+
+| Command/check | Actual result | Exit code |
+| --- | --- | --- |
+| PHP syntax for every changed/new non-Blade PHP file | Passed | 0 |
+| php vendor/bin/pest tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleTest.php --configuration=phpunit.xml --compact | 54 passed, 368 assertions | 0 |
+| php vendor/bin/pest --configuration=phpunit.xml --compact | 404 passed, 1,277 assertions | 0 |
+| php vendor/bin/pint --test | Passed | 0 |
+| node --test tests/Frontend/*.test.js | 59 passed, zero failures | 0 |
+| npm run build | Passed; 43 modules transformed; production manifest/assets generated | 0 |
+| composer validate --strict | Passed | 0 |
+| composer check-platform-reqs | Passed with installed PHP 8.5.13 | 0 |
+| composer audit --locked --no-interaction | Zero known advisories at execution | 0 |
+| git diff --check | Passed | 0 |
+
+The full backend result increases from the executed 349-test/891-assertion baseline to 404/1,277; frontend coverage increases from 43 to 59 tests. New synthetic coverage includes token purpose/identity/tenant/authority binding, replay/resend/expiry/revocation, role changes, broker metadata and session invalidation, signed verification nonces, encrypted queue payloads, safe TLS failures and actual frontend request state. Four rendering regressions first demonstrated broken plaintext URL escaping and now verify exact trusted links in both mail formats. A cancellation regression first returned HTTP 200 instead of the expected 422; the corrected pending-membership deactivation revokes the outstanding invitation and the test now passes.
+
+Composer manifests/lockfiles and installed dependencies were not changed. Composer results remain valid for these unchanged inputs. PHPStan is explicitly deferred; the missing configuration was not recovered. No PostgreSQL integration/concurrency, real SMTP or browser acceptance result is claimed. Manual browser testing remains deferred by the owner.
+
+### Employee lifecycle file inventory
+
+This milestone modifies 32 tracked files and creates 28 source/test files, listed below. Generated production assets are ignored build output, not additional tracked source changes. No files are staged.
+
+
+**Modified**
+
+- [.env.example](../../.env.example)
+- [app/Modules/IdentityAndOrganizations/Actions/ManageEmployees.php](../../app/Modules/IdentityAndOrganizations/Actions/ManageEmployees.php)
+- [app/Modules/IdentityAndOrganizations/Actions/ManageInvitations.php](../../app/Modules/IdentityAndOrganizations/Actions/ManageInvitations.php)
+- [app/Modules/IdentityAndOrganizations/Http/Resources/InvitationResource.php](../../app/Modules/IdentityAndOrganizations/Http/Resources/InvitationResource.php)
+- [app/Modules/IdentityAndOrganizations/Models/AgencyInvitation.php](../../app/Modules/IdentityAndOrganizations/Models/AgencyInvitation.php)
+- [app/Modules/IdentityAndOrganizations/Providers/IdentityServiceProvider.php](../../app/Modules/IdentityAndOrganizations/Providers/IdentityServiceProvider.php)
+- [app/Modules/IdentityAndOrganizations/Routes/api.php](../../app/Modules/IdentityAndOrganizations/Routes/api.php)
+- [app/Modules/IdentityAndOrganizations/Services/AgencyAudit.php](../../app/Modules/IdentityAndOrganizations/Services/AgencyAudit.php)
+- [app/Modules/IdentityAndOrganizations/Services/MemberSessions.php](../../app/Modules/IdentityAndOrganizations/Services/MemberSessions.php)
+- [bootstrap/app.php](../../bootstrap/app.php)
+- [config/identity.php](../../config/identity.php)
+- [config/mail.php](../../config/mail.php)
+- [docs/development/agency-administration.md](../../docs/development/agency-administration.md)
+- [docs/development/foundation-approval.md](../../docs/development/foundation-approval.md)
+- [docs/development/identity-runtime-activation.md](../../docs/development/identity-runtime-activation.md)
+- [docs/development/phase-1-implementation-plan.md](../../docs/development/phase-1-implementation-plan.md)
+- [docs/development/phase-1-readiness-checklist.md](../../docs/development/phase-1-readiness-checklist.md)
+- [docs/development/quality-gates.md](../../docs/development/quality-gates.md)
+- [docs/requirements/decision-register.md](../../docs/requirements/decision-register.md)
+- [docs/testing/testing-strategy.md](../../docs/testing/testing-strategy.md)
+- [phpunit.pgsql.xml](../../phpunit.pgsql.xml)
+- [phpunit.xml](../../phpunit.xml)
+- [resources/js/App.vue](../../resources/js/App.vue)
+- [resources/js/composables/useIdentitySession.js](../../resources/js/composables/useIdentitySession.js)
+- [resources/js/features/administration/components/EmployeeForm.vue](../../resources/js/features/administration/components/EmployeeForm.vue)
+- [resources/js/features/administration/pages/AdministrationPage.vue](../../resources/js/features/administration/pages/AdministrationPage.vue)
+- [resources/js/features/auth/pages/LoginPage.vue](../../resources/js/features/auth/pages/LoginPage.vue)
+- [resources/js/features/auth/validateRegistration.js](../../resources/js/features/auth/validateRegistration.js)
+- [resources/js/services/identityApi.js](../../resources/js/services/identityApi.js)
+- [resources/views/app.blade.php](../../resources/views/app.blade.php)
+- [routes/web.php](../../routes/web.php)
+- [tests/Feature/ExampleTest.php](../../tests/Feature/ExampleTest.php)
+
+**Created**
+
+- [app/Modules/IdentityAndOrganizations/Actions/AcceptAgencyInvitation.php](../../app/Modules/IdentityAndOrganizations/Actions/AcceptAgencyInvitation.php)
+- [app/Modules/IdentityAndOrganizations/Actions/RecoverIdentityPassword.php](../../app/Modules/IdentityAndOrganizations/Actions/RecoverIdentityPassword.php)
+- [app/Modules/IdentityAndOrganizations/Actions/VerifyIdentityEmail.php](../../app/Modules/IdentityAndOrganizations/Actions/VerifyIdentityEmail.php)
+- [app/Modules/IdentityAndOrganizations/Http/Controllers/IdentityLifecycleController.php](../../app/Modules/IdentityAndOrganizations/Http/Controllers/IdentityLifecycleController.php)
+- [app/Modules/IdentityAndOrganizations/Http/Middleware/RequireIdentityProof.php](../../app/Modules/IdentityAndOrganizations/Http/Middleware/RequireIdentityProof.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/AcceptInvitationRequest.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/AcceptInvitationRequest.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/ActivateEmployeeRequest.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/ActivateEmployeeRequest.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/EstablishPasswordRules.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/EstablishPasswordRules.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/IdentityEmailRequest.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/IdentityEmailRequest.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/ResetIdentityPasswordRequest.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/ResetIdentityPasswordRequest.php)
+- [app/Modules/IdentityAndOrganizations/Http/Requests/VerifyIdentityEmailRequest.php](../../app/Modules/IdentityAndOrganizations/Http/Requests/VerifyIdentityEmailRequest.php)
+- [app/Modules/IdentityAndOrganizations/Jobs/DeliverIdentityMail.php](../../app/Modules/IdentityAndOrganizations/Jobs/DeliverIdentityMail.php)
+- [app/Modules/IdentityAndOrganizations/Mail/IdentityLifecycleMail.php](../../app/Modules/IdentityAndOrganizations/Mail/IdentityLifecycleMail.php)
+- [app/Modules/IdentityAndOrganizations/Services/IdentityLifecycleGate.php](../../app/Modules/IdentityAndOrganizations/Services/IdentityLifecycleGate.php)
+- [app/Modules/IdentityAndOrganizations/Services/InvitationAuthority.php](../../app/Modules/IdentityAndOrganizations/Services/InvitationAuthority.php)
+- [app/Modules/IdentityAndOrganizations/Services/IssueInvitationMessage.php](../../app/Modules/IdentityAndOrganizations/Services/IssueInvitationMessage.php)
+- [app/Modules/IdentityAndOrganizations/Services/LifecycleMailDelivery.php](../../app/Modules/IdentityAndOrganizations/Services/LifecycleMailDelivery.php)
+- [app/Modules/IdentityAndOrganizations/Services/RevokeIdentitySessions.php](../../app/Modules/IdentityAndOrganizations/Services/RevokeIdentitySessions.php)
+- [database/migrations/2026_12_03_160915_add_identity_lifecycle_support.php](../../database/migrations/2026_12_03_160915_add_identity_lifecycle_support.php)
+- [resources/js/composables/useIdentityLifecycle.js](../../resources/js/composables/useIdentityLifecycle.js)
+- [resources/js/features/auth/identityLifecycle.js](../../resources/js/features/auth/identityLifecycle.js)
+- [resources/js/features/auth/pages/IdentityLifecyclePage.vue](../../resources/js/features/auth/pages/IdentityLifecyclePage.vue)
+- [resources/js/features/auth/validatePassword.js](../../resources/js/features/auth/validatePassword.js)
+- [resources/views/mail/identity-lifecycle-text.blade.php](../../resources/views/mail/identity-lifecycle-text.blade.php)
+- [resources/views/mail/identity-lifecycle.blade.php](../../resources/views/mail/identity-lifecycle.blade.php)
+- [tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleReadinessTest.php](../../tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleReadinessTest.php)
+- [tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleTest.php](../../tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleTest.php)
+- [tests/Frontend/identityLifecycle.test.js](../../tests/Frontend/identityLifecycle.test.js)
+
+Final preservation/link review: 245 baseline files outside this authorized change set match their captured SHA-256 values, including private profiles, dependencies, original identity code and accepted ADRs. The original URS checksum matches the recorded authoritative value. PGSQL_TEST_APPROVED remains no. All 355 internal links and 35 referenced anchors in the changed Markdown documents resolve; all 60 changed/new text files pass whitespace checks. The complete tracked diff and untracked source inventory were reviewed; no changes are staged.

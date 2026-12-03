@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { isLifecyclePath } from '../features/auth/identityLifecycle.js';
 import { workspacePath } from '../features/administration/administration.js';
 
 // Server responses remain authoritative. Epochs prevent stale in-flight responses from restoring cleared views.
@@ -55,6 +56,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
     async function restore(path = page.value) {
         const ticket = ++epoch;
         page.value = path;
+        if (isLifecyclePath(path)) { clear(); checking.value = false; return; }
         if (!enabled) { checking.value = false; return; }
         checking.value = true;
         error.value = '';

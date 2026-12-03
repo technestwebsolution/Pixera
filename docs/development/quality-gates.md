@@ -280,3 +280,11 @@ Phase 0.4 remains pending joint approval and Phase 0.5 standards are provisional
 ## Agency administration milestone — 2026-12-03
 
 See [executed administration evidence](agency-administration.md#verification-and-limitations) for the current settings/employees/invitations/custom-role/permission coverage and operational approval. SQLite tests remain isolated, PostgreSQL testing remains approval=no, configured PHPStan remains deferred and Antigravity review remains pending. The approved live schema migration and metadata checks are not PostgreSQL concurrency-test evidence.
+
+## Employee onboarding and recovery source verification — 2026-12-03
+
+[Source and actual results](identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03) record native-broker, signed verification, activation/invitation, encrypted queue and frontend coverage. SMTP was exercised only with mail fakes, never an external connection. The owner declined schema changes; no live migration/lifecycle verification occurred. PHPStan remains deferred without recovery. Manual browser acceptance is owner-deferred; PostgreSQL concurrency, actual SMTP and independent Antigravity review remain gated.
+
+## P1-11 platform source verification — 2026-12-03
+
+The [platform implementation record](platform-administration.md#verification-and-remaining-gates) records executed local quality results, source inventory and deferred operations. Platform database tests use the existing in-memory isolation guard, both profiles force platform flags off, and guarded PostgreSQL source is not executed here. Passing SQLite/build checks do not authorize activation or certify production proof/MFA/PostgreSQL concurrency. PHPStan remains deferred without recovery.

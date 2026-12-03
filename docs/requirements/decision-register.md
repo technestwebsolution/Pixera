@@ -232,3 +232,13 @@ This controlled implementation amendment supplements Q-04/Q-21 and the current p
 No simulation establishes recipient proof. Existing users must explicitly accept as their intended identity under an approved proof flow; no silent email/phone linking. New identities remain pending until approved activation. Local usable-token exposure is separately pending. Forty-eight hours is a configurable implementation default, not a historical business approval. Currency preference does not convert financial records; numerical retention/provider/financial rules remain deferred.
 
 Specific operational approval covers the private backup, reviewed incremental migration, explicit initial-admin capability upgrade and single local activation flag. [Milestone evidence and limits](../development/agency-administration.md) records actual checks; PostgreSQL test approval remains no.
+
+## Employee onboarding and account recovery source milestone — 2026-12-03
+
+The owner approves implementation source, UI and automated security tests for activation/explicit invitation acceptance, native broker recovery, signed verification and provider-neutral SMTP integration. No additional decision ID or production proof policy is invented. Email-link proof is a proposed conditional implementation, pending actual owner approval; synthetic tests are not policy approval.
+
+The owner explicitly chose **Keep database schema unchanged**. Lifecycle runtime, proof and SMTP-sending flags remain off, with simulation preserved. Provider/sender/credential/external-sending approval, future migration authorization, PostgreSQL guarded testing and independent Antigravity review remain separate. Manual browser acceptance is deferred by the owner. [Source and evidence](../development/identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03) preserves historical decisions.
+
+## P1-11 bounded platform administration source — 2026-12-03
+
+Record the owner's explicit source approval for secure bootstrap, separately authorized platform agency/member operations, settings/audit and monochrome UI. Do not infer membership from platform authority or grant unrestricted tenant data, credentials, impersonation, media or biometric access. Source-only database boundary remains mandatory; platform proof/production policy, later operational activation and additional administrator lifecycle rules remain gated. No original decision ID/history is removed or automatically re-approved. [Source record](../development/platform-administration.md).

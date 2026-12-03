@@ -607,3 +607,17 @@ Existing registration/login, global identity separation, explicit agency selecti
 The owner reported all ten prior registration/login/dashboard/logout/refresh/mobile acceptance checks passed. Record as **owner-reported manual acceptance**, not independent browser verification.
 
 Operational approval applies only to storix/public on 127.0.0.1:5432: private backup, the incremental 2026_12_03_150000 migration, explicit initial-admin template upgrade for the existing agency and PIXERA_ADMINISTRATION_ENABLED=true. Credentials, APP_KEY and PGSQL_TEST_APPROVED=no are unchanged. See [implementation evidence](agency-administration.md). Current development connection remains privileged and non-TLS; production policy and guarded PostgreSQL test evidence remain separate.
+
+## Employee onboarding and recovery source authorization — 2026-12-03
+
+The owner authorizes complete source and synthetic testing for employee activation, explicit new/existing-user invitation acceptance, native password recovery/reset, signed verification, provider-neutral SMTP support and Vue pages. Richa implements; Antigravity independent review and actual runtime acceptance remain pending. Manual browser testing is explicitly deferred and does not block this source task.
+
+Specific operational answer: **Keep database schema unchanged**. No new backup/migration, private flag change or SMTP send is approved or performed. The source-only lifecycle migration and runtime routes remain gated. SMTP preference is not provider/credential/sending approval. The proposed email-link possession policy remains pending. Existing local unverified self-registration permission does not authorize employee activation.
+
+See [the source implementation and gate record](identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03). Original requirements, accepted ADRs, prior owner decisions and existing registration/administration approvals remain intact.
+
+## P1-11 platform source authorization — 2026-12-03
+
+The owner authorizes Richa to implement a distinct SaaS Super Admin platform: source-only incremental persistence, secure interactive first-admin bootstrap, platform sessions/capabilities, bounded agency/membership management, settings/audit, Vue and synthetic tests. This is explicit platform P authority, not a membership bypass or impersonation grant. Existing owner decisions and ADRs are preserved; this task does not authorize live schema/data changes, provisioning or runtime activation.
+
+Platform proof policy remains unselected; trusted operator creation does not verify email and the agency local exception does not apply. Additional platform-admin lifecycle/privilege workflows remain unavailable pending their approved authority model. Manual browser acceptance remains deferred. [Implementation and future activation runbook](platform-administration.md).

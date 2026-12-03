@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'lifecycle_enabled' => (bool) env('PIXERA_IDENTITY_LIFECYCLE_ENABLED', false),
+    'email_link_proof_approved' => (bool) env('PIXERA_EMAIL_LINK_PROOF_APPROVED', false),
+    'smtp_sending_enabled' => (bool) env('PIXERA_SMTP_SENDING_ENABLED', false),
+    'delivery_mode' => env('PIXERA_IDENTITY_DELIVERY_MODE', 'simulated'),
+    'verification_minutes' => (int) env('PIXERA_EMAIL_VERIFICATION_MINUTES', 60),
     'administration_enabled' => (bool) env('PIXERA_ADMINISTRATION_ENABLED', false),
     'local_onboarding_enabled' => (bool) env('PIXERA_LOCAL_ONBOARDING_ENABLED', false),
     'invitation_hours' => (int) env('PIXERA_INVITATION_HOURS', 48),

@@ -13,7 +13,7 @@ test('the public Pixera entry renders without a session or database query', func
 
     $response->assertOk()
         ->assertViewIs('app')
-        ->assertSee('<div id="app" data-runtime-enabled="false"></div>', false)
+        ->assertSee('<div id="app" data-runtime-enabled="false" data-platform-enabled="false" data-lifecycle-enabled="false" data-proof-approved="false" data-delivery-mode="simulated"></div>', false)
         ->assertSee('Pixera — Your studio, in focus')
         ->assertDontSee('localhost:5173')
         ->assertDontSee('laravel.com/docs');

@@ -15,6 +15,11 @@ final class RequestMemberContext
 
     public function current(Request $request): ?MemberContext
     {
+        if ($request->session()->has(PlatformSessions::KEY)) {
+            $request->session()->forget(MemberSessions::CONTEXT_KEY);
+
+            return null;
+        }
         $raw = $request->session()->get(MemberSessions::CONTEXT_KEY);
         if ($raw === null) {
             return null;
@@ -40,6 +45,9 @@ final class RequestMemberContext
     public function select(Request $request, string $agency): ?MemberContext
     {
         $request->session()->forget(MemberSessions::CONTEXT_KEY);
+        if ($request->session()->has(PlatformSessions::KEY)) {
+            return null;
+        }
         $decision = $this->resolver->execute($request->user()?->getAuthIdentifier(), $agency);
         if ($decision->context !== null) {
             $context = $decision->context;
