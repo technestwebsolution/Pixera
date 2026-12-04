@@ -196,3 +196,7 @@ Follow the owner-approved [Pixera global design standard](docs/development/front
 For every user-facing task, follow [the permanent delivery/performance standard](docs/development/frontend-standards.md#owner-approved-delivery-and-performance-standards): develop real backend and frontend together, obtain screenshots or explicit design approval, preserve approved screens, reuse shared Vue components and monochrome tokens, keep functions/controllers/pages focused, avoid redundant database/API work, measure performance, display no fabricated facts and test both sides. Review function size as a maintainability guide, not a rigid line limit. Never trade fresh authorization or tenant isolation for caching/performance.
 
 <!-- pixera-project-instructions:end -->
+
+### Settings configuration delivery
+
+Follow [the Settings source and activation record](docs/development/settings-module.md). Reuse existing employee, role, logo and audit APIs; keep personal preferences separate from agency configuration. New Settings schema and routes remain default-off pending operational authorization. The owner has deferred visual implementation until screenshots arrive; source helpers do not constitute completed UI. Preserve existing approved screens.

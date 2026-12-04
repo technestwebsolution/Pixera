@@ -8,12 +8,14 @@ use App\Modules\IdentityAndOrganizations\Contracts\AgencyDirectory;
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Contracts\MembershipAccess;
 use App\Modules\IdentityAndOrganizations\Contracts\PlatformDirectory;
+use App\Modules\IdentityAndOrganizations\Contracts\SettingsDirectory;
 use App\Modules\IdentityAndOrganizations\Contracts\SimulatedIdentityDelivery;
 use App\Modules\IdentityAndOrganizations\Policies\AgencyAccessPolicy;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyDirectory;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentMembershipAccess;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentPlatformDirectory;
+use App\Modules\IdentityAndOrganizations\Repositories\EloquentSettingsDirectory;
 use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\SimulateIdentityDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -28,7 +30,7 @@ final class IdentityServiceProvider extends ServiceProvider
     {
         $this->app->bind(MembershipAccess::class, EloquentMembershipAccess::class);
         $this->app->bind(AgencyDirectory::class, EloquentAgencyDirectory::class);
-        $this->app->bind(\App\Modules\IdentityAndOrganizations\Contracts\SettingsDirectory::class, \App\Modules\IdentityAndOrganizations\Repositories\EloquentSettingsDirectory::class);
+        $this->app->bind(SettingsDirectory::class, EloquentSettingsDirectory::class);
         $this->app->bind(SimulatedIdentityDelivery::class, SimulateIdentityDelivery::class);
         $this->app->bind(AgencyWorkspace::class, EloquentAgencyWorkspace::class);
         $this->app->bind(PlatformDirectory::class, EloquentPlatformDirectory::class);

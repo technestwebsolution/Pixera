@@ -199,12 +199,16 @@ test('failed cover audit rolls back reference and cleans only the new private fi
     Storage::fake('local');
     $this->postJson('/api/v1/settings/studio/cover', ['expected_revision' => 0, 'cover' => settingsPng()])->assertOk();
     $old = AgencySettings::findOrFail($this->settingsAgency)->cover_path;
-    IdentityAuditEvent::creating(function (): never { throw new RuntimeException('Synthetic audit failure'); });
+    IdentityAuditEvent::creating(function (): never {
+        throw new RuntimeException('Synthetic audit failure');
+    });
     try {
         $this->postJson('/api/v1/settings/studio/cover', ['expected_revision' => 1, 'cover' => settingsPng()])->assertServiceUnavailable();
         expect(AgencySettings::findOrFail($this->settingsAgency)->cover_path)->toBe($old);
         expect(Storage::disk('local')->allFiles())->toBe([$old]);
-    } finally { IdentityAuditEvent::flushEventListeners(); }
+    } finally {
+        IdentityAuditEvent::flushEventListeners();
+    }
 });
 
 test('unsupported cover formats cannot enter private storage', function () {

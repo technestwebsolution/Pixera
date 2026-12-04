@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Resources;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 final class WatermarkPreferencesResource extends JsonResource
 {
-    public function withResponse(Request $request, \Illuminate\Http\JsonResponse $response): void
+    public function withResponse(Request $request, JsonResponse $response): void
     {
         $response->setStatusCode(200);
     }

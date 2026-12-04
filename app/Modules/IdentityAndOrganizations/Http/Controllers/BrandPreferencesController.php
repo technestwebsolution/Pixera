@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Controllers;
 
-use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Actions\SaveBrandPreferences;
 use App\Modules\IdentityAndOrganizations\Contracts\SettingsDirectory;
-use App\Modules\IdentityAndOrganizations\Models\AgencySettings;
+use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Http\Requests\BrandPreferencesRequest;
 use App\Modules\IdentityAndOrganizations\Http\Resources\BrandPreferencesResource;
+use App\Modules\IdentityAndOrganizations\Models\AgencySettings;
 use Illuminate\Http\Request;
 
 final class BrandPreferencesController

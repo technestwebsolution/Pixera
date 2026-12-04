@@ -6,10 +6,12 @@ namespace App\Modules\IdentityAndOrganizations\Repositories;
 
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyDirectory;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyInvitation;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\IdentityAndOrganizations\Models\IdentityAuditEvent;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 final class EloquentAgencyDirectory implements AgencyDirectory
@@ -65,12 +67,12 @@ final class EloquentAgencyDirectory implements AgencyDirectory
     {
         $query = IdentityAuditEvent::where('agency_id', $context->agencyReference);
         if (! empty($filters['date_from']) || ! empty($filters['date_to'])) {
-            $timezone = \App\Modules\IdentityAndOrganizations\Models\Agency::whereKey($context->agencyReference)->value('timezone');
+            $timezone = Agency::whereKey($context->agencyReference)->value('timezone');
             if (! empty($filters['date_from'])) {
-                $query->where('created_at', '>=', \Carbon\CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_from'], $timezone)->utc());
+                $query->where('created_at', '>=', CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_from'], $timezone)->utc());
             }
             if (! empty($filters['date_to'])) {
-                $query->where('created_at', '<', \Carbon\CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_to'], $timezone)->addDay()->utc());
+                $query->where('created_at', '<', CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_to'], $timezone)->addDay()->utc());
             }
         }
         foreach (['actor_user_id', 'event'] as $key) {
@@ -84,6 +86,7 @@ final class EloquentAgencyDirectory implements AgencyDirectory
 
         return $query->orderByDesc('created_at')->orderByDesc('id')->paginate($filters['per_page'] ?? 20);
     }
+
     public function peopleSummary(MemberContext $context): array
     {
         $localException = app()->environment('local') && config('identity.allow_unverified_local') === true;

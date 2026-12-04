@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Controllers;
 
-use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Contracts\SettingsDirectory;
+use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Http\Requests\CoverPhotoRequest;
 use App\Modules\IdentityAndOrganizations\Http\Resources\BrandPreferencesResource;
 use App\Modules\IdentityAndOrganizations\Services\AgencyCovers;

@@ -66,7 +66,7 @@ export function useSettingsForm({ agency, load: read, save: write, editableField
         if (!loaded.value || loading.value || stale.value || !dirty.value || !agency()) return Promise.resolve(false);
         const scope = agency();
         const current = generation;
-        const input = copy(draft.value);
+        const input = Object.fromEntries(editableFields.filter(key => Object.hasOwn(draft.value, key)).map(key => [key, copy(draft.value[key])]));
         saving.value = true;
         fields.value = {};
         error.value = '';

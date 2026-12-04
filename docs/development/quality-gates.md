@@ -313,3 +313,34 @@ See [the focused implementation and security record](identity-runtime-activation
 Automatic approval review rejected broad dirty-file formatting because it could affect unrelated work. Formatting was instead applied to an explicit list of task-owned PHP files; the final project check passes. No source-security waiver, analyzer suppression, dependency update or application-cache clearing was used. The current High [Laravel advisory](https://github.com/advisories/GHSA-c25c-x5r7-2v5m) requires a separately authorized compatible patch; a successful test suite does not close it.
 
 Production, PostgreSQL, lifecycle/proof/SMTP activation and hosted CI remain separate operational gates. No runtime/private environment, APP_KEY, database target, approval flag or queue infrastructure was changed.
+
+## Settings source continuation — 2026-12-04
+
+Resumed on richa at b97b96f after the owner requested a retry. That commit already contains the prior Settings source and unrelated developer changes; no commit was made by this continuation. See [Settings source/API/activation documentation](settings-module.md). Visual implementation remains explicitly deferred until owner screenshots arrive.
+
+| Check | Fresh result |
+| --- | --- |
+| Full isolated SQLite Pest suite | PASS, exit 0: 490 tests, 1,784 assertions |
+| Focused Settings file, preceding interruption | PASS, exit 0: 28 tests, 209 assertions |
+| Frontend suite | PASS, exit 0: 106 tests, including 16 Settings helper/state tests |
+| Production build | PASS, exit 0: 64 modules; entry JS 52.34 kB / 18.57 kB gzip, CSS 50.82 kB / 10.97 kB gzip |
+| Pint check-only after explicitly scoped formatting | PASS, exit 0 |
+| Composer validation | PASS, exit 0 |
+| Fresh uncached locked Composer audit | PASS, exit 0: zero advisories/abandoned packages |
+| Composer platform requirements | FAIL, exit 2: Horizon requires missing pcntl and posix extensions on Windows |
+| Current and tracked source security, before final documentation | PASS, 399 files each |
+| PHPStan | DEFERRED by the existing task restriction; no configuration recovery |
+| Browser / responsive Settings acceptance | NOT EXECUTED: screenshot-dependent UI is explicitly deferred |
+| PostgreSQL migration/constraint/concurrency verification | NOT EXECUTED; no live connection or migration, approval unchanged |
+
+The prior High Laravel advisory result is historical; the current workspace has an independently changed Laravel constraint ^13.44.1 and now returns a clean Composer audit. No dependency change was made by this Settings continuation. Horizon's Windows platform mismatch remains a separate blocker for running Horizon here; dependencies were not removed or bypassed.
+
+Performance scope: People totals use one SQL aggregate, bounded eager loading and server pagination; audit actor names use one bounded batch lookup, not one per row. Headless tests confirm zero eager Settings requests, one explicitly requested tab read, duplicate-submit suppression and stale-response rejection. Browser API counts, actual query-count budgets for new endpoints, preview responsiveness and Settings lazy chunks remain unmeasured/pending UI integration. The existing dashboard regression suite passes; no new dashboard query behavior was introduced.
+
+No user-facing Settings operational completion is claimed. New API activation requires the reviewed incremental migration and separate authorization. Working-hours, public publication, commercial plans/referrals, Drive, imports, push and AI retain their explicit decision gates.
+
+Final Settings continuation checks: export regressions PASS (exit 0), 410 synthetic checks; parent-link coverage passed, Windows file-symlink execution unavailable under host privileges. Affected documentation validation PASS: 85 links and 20 anchors, no failures. git diff --check passed. No source archive was regenerated.
+
+### Settings API/form composition continuation
+
+Fresh verification: isolated SQLite Pest PASS (490 tests / 1,784 assertions); frontend PASS (111 tests, including five new composition/transport regressions); production build PASS (64 modules, entry 52.34 kB / 18.57 kB gzip); Pint PASS; Composer validation PASS; locked Composer audit PASS (zero advisories); current-source security PASS (402 files). Existing PHP source is unchanged in this continuation, so prior PHP syntax evidence remains applicable. PHPStan remains deferred. The ten referenced screenshot files were not accessible in the attached text-only directory or project asset search; reference paths have been requested. Actual Settings pages, screenshot matching, new route-level chunks and browser acceptance are not completed by the composable integration. Prior application designs, database restrictions and existing changes are preserved.

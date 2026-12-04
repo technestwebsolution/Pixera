@@ -193,3 +193,7 @@ tests/Frontend/dashboardComponents.test.js
 ### Authentication verification follow-up (2026-12-04)
 
 The [subsequent focused checkpoint](identity-runtime-activation.md#authentication-verification-checkpoint-2026-12-04) corrects the five source-security categories reported above and records fresh application/scanner evidence. The earlier dashboard verification remains historical. No dashboard, login, registration, agency-selector or token/theme source was redesigned in this follow-up; the committed design remains intact. Fresh frontend tests and production compilation pass. Browser startup still fails with error 267, and reference-image paths remain unavailable, so screenshot fidelity and live responsive/keyboard acceptance are not claimed. The current Laravel advisory, PostgreSQL/SMTP/CI gates and independent patch review remain outstanding.
+
+### Settings implementation conventions
+
+See [Settings architecture and API inventory](settings-module.md). Reuse shared components and monochrome tokens; do not duplicate employee, invitation, role or logo workflows. Load only the active authorized tab, capture its agency scope, deduplicate submissions and ignore stale responses. Project explicitly editable fields into drafts and preserve recoverable edits. Navigation visibility never grants server authority. Never display fabricated commercial or integration state. Settings visual implementation is currently deferred by the owner until screenshots are supplied; the headless helpers are not visual acceptance.

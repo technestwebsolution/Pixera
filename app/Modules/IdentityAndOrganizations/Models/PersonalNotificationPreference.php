@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Models;
 
+use App\Modules\IdentityAndOrganizations\Services\SettingsCatalog;
 use Illuminate\Database\Eloquent\Model;
 
 class PersonalNotificationPreference extends Model
@@ -16,6 +17,6 @@ class PersonalNotificationPreference extends Model
 
     protected function casts(): array
     {
-        return array_merge(array_fill_keys(\App\Modules\IdentityAndOrganizations\Services\SettingsCatalog::NOTIFICATION_TOPICS, 'boolean'), ['revision' => 'integer', 'quiet_hours_enabled' => 'boolean']);
+        return array_merge(array_fill_keys(SettingsCatalog::NOTIFICATION_TOPICS, 'boolean'), ['revision' => 'integer', 'quiet_hours_enabled' => 'boolean']);
     }
 }

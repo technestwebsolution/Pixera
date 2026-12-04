@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Requests;
 
-
 final class CoverPhotoRequest extends AdministrationRequest
 {
     public function rules(): array

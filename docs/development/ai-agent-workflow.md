@@ -88,3 +88,7 @@ Apply [the canonical design/delivery/performance standard](frontend-standards.md
 Use reusable Vue components and centralized monochrome tokens; keep functions, controllers and pages focused without arbitrary fragmentation. Avoid repeated queries/API requests, N+1 loading and expensive request-time external work. Measure relevant performance and test backend/frontend security and behavior together. Cache only justified scoped data with appropriate invalidation; never cache authority across required checks or bypass tenant isolation.
 
 A redesign does not close independent security findings, authorize future modules, install dependencies or enable gated runtime features. Inspect and preserve pending developer corrections and report unresolved security/operational and browser-verification limitations separately.
+
+### Settings configuration work
+
+Follow [the Settings source/activation record](settings-module.md). Keep tenant configuration and personal preferences distinct; use existing capabilities, scoped APIs and bounded queries. Pair actual backend/frontend behavior and tests, use shared components/tokens, load only active tabs and preserve approved designs. When design references are explicitly pending, continue independently authorized source work without presenting it as a completed interface. Do not activate source-only migrations or dependent commercial/integration features.
