@@ -60,6 +60,20 @@ test('public registration atomically provisions an unverified global identity an
     $this->assertGuest('web');
 });
 
+test('registration starts the gated email verification workflow without authenticating the new identity', function () {
+    config(['identity.lifecycle_enabled' => true]);
+
+    $this->postJson('/api/v1/auth/register', studioRegistration())->assertCreated();
+
+    $user = User::where('email', 'owner@example.test')->firstOrFail();
+    $verification = DB::table('identity_email_verifications')->where('user_id', $user->id)->first();
+
+    expect($verification)->not->toBeNull()
+        ->and($verification->delivery_status)->toBe('simulated')
+        ->and($user->email_verified_at)->toBeNull();
+    $this->assertGuest('web');
+});
+
 test('registration rejects unsupported privilege inputs', function (string $key) {
     $this->postJson('/api/v1/auth/register', studioRegistration([$key => 'synthetic-forged-value']))->assertUnprocessable()->assertJsonValidationErrors('request');
     expect(User::count())->toBe(0);
