@@ -41,7 +41,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         try {
             if (workspace) {
                 path = workspacePath(path, workspace.capabilities || []);
-                if (path !== '/dashboard') {
+                if (path !== '/dashboard' || workspace.onboarding) {
                     if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); if (path === '/agencies') await fetchAgencies(ticket); }
                     return;
                 }

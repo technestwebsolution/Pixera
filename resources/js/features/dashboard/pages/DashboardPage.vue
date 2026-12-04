@@ -1,7 +1,50 @@
 <script setup>
-import UiCard from '../../../components/ui/UiCard.vue';
-import EmptyState from '../../../components/ui/EmptyState.vue';
-defineProps({ preview: { type: Boolean, default: true }, roles: { type: Array, default: () => [] } });
-</script>
+import { ref, computed } from 'vue';
+import { onboardingSteps, onboardingProgress } from '../dashboardPresentation.js';
+import DashboardGreeting from '../../../components/dashboard/DashboardGreeting.vue';
+import GettingStartedCard from '../../../components/dashboard/GettingStartedCard.vue';
+import StudioSummary from '../../../components/dashboard/StudioSummary.vue';
+import TodayShoots from '../../../components/dashboard/TodayShoots.vue';
+import QuickActions from '../../../components/dashboard/QuickActions.vue';
 
-<template><div class="dashboard-heading"><p class="eyebrow text-brand">A CLEARER PICTURE</p><h2>Room for your next chapter.</h2><p class="muted">Your studio overview will come together here.</p><p v-if="!preview && roles.length" class="role-badges">Your agency role: {{ roles.join(', ') }}</p></div><UiCard><EmptyState icon="camera" title="A fresh canvas for your studio" :description="preview ? 'Bookings, clients and creative work will appear here when their modules are connected. No studio data is available in this visual preview.' : 'Your studio is ready. Bookings, clients and creative work will appear here as their modules become available.'" /></UiCard><div class="overview-notes"><UiCard><span class="section-label">THOUGHTFULLY CONNECTED</span><h3>From first enquiry to final frame.</h3><p class="muted">A shared workspace for your team, without losing sight of the details.</p></UiCard><UiCard><span class="section-label">BUILT AROUND YOUR STUDIO</span><h3>A place for every part of your work.</h3><p class="muted">Planned tools are shown in the sidebar. They are not available yet.</p></UiCard></div></template>
+const props = defineProps({
+    preview: { type: Boolean, default: true },
+    userName: String,
+    timezone: { type: String, default: 'UTC' },
+    onboarding: { type: Object, default: () => ({ studio_created: false }) },
+    capabilities: { type: Array, default: () => [] },
+    working: Boolean,
+    roles: { type: Array, default: () => [] },
+});
+defineEmits(['navigate']);
+
+let initialHidden = false;
+try {
+    initialHidden = localStorage.getItem('pixera.ui.checklist.hidden') === 'true';
+} catch { /* Appearance only. */ }
+
+const hidden = ref(initialHidden);
+const setupProgress = computed(() => props.preview
+    ? null
+    : onboardingProgress(onboardingSteps(props.onboarding.studio_created === true)).percent,
+);
+
+function toggleChecklist() {
+    hidden.value = !hidden.value;
+    try {
+        localStorage.setItem('pixera.ui.checklist.hidden', String(hidden.value));
+    } catch { /* Appearance only. */ }
+}
+</script>
+<template>
+    <div class="studio-dashboard">
+        <DashboardGreeting :name="userName" :timezone="timezone" :setup-progress="setupProgress"/>
+        <button v-if="hidden" type="button" class="studio-reopen-checklist" @click="toggleChecklist">Show Getting Started checklist</button>
+        <GettingStartedCard v-else :studio-created="!preview&&onboarding.studio_created===true" @hide="toggleChecklist"/>
+        <StudioSummary/>
+        <div class="studio-dashboard-bottom">
+            <TodayShoots/>
+            <QuickActions :capabilities="preview?[]:capabilities" :working="working" @navigate="$emit('navigate',$event)"/>
+        </div>
+    </div>
+</template>

@@ -7,6 +7,9 @@ namespace App\Modules\IdentityAndOrganizations\Repositories;
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
+use App\Modules\IdentityAndOrganizations\Services\AgencyLogos;
+use App\Modules\IdentityAndOrganizations\Services\PermissionCatalog;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class EloquentAgencyWorkspace implements AgencyWorkspace
@@ -24,6 +27,19 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
 
     public function allows(MemberContext $context, string $permission): bool
     {
+        return $this->permissionQuery($context)->where('rp.permission_key', $permission)->exists();
+    }
+
+    /** Fresh evidence for presentation only; mutation boundaries still authorize independently. */
+    public function capabilities(MemberContext $context): array
+    {
+        $keys = $this->permissionQuery($context)->distinct()->pluck('rp.permission_key')->all();
+
+        return array_values(array_intersect(array_keys(PermissionCatalog::all()), $keys));
+    }
+
+    private function permissionQuery(MemberContext $context): Builder
+    {
         return DB::table('agency_memberships as m')
             ->join('agencies as a', 'a.id', '=', 'm.agency_id')
             ->when(config('identity.administration_enabled') === true, fn ($q) => $q->join('users as u', 'u.id', '=', 'm.user_id')->where('u.identity_status', 'active')->where('m.onboarding_status', 'ready'))
@@ -38,17 +54,32 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
             })
             ->where('m.id', $context->membershipReference)->where('m.user_id', $context->principalReference)
             ->where('m.agency_id', $context->agencyReference)->where('m.status', 'active')->where('a.status', 'active')
-            ->where('r.status', 'active')->where('rp.permission_key', $permission)->exists();
+            ->where('r.status', 'active');
     }
 
-    /** @return array{agency: array{id: string, name: string}, roles: list<string>} */
     public function dashboard(MemberContext $context): array
     {
-        $membership = AgencyMembership::query()->with(['agency', 'roles'])->where('id', $context->membershipReference)
-            ->where('agency_id', $context->agencyReference)->where('user_id', $context->principalReference)->where('status', 'active')
-            ->whereHas('agency', fn ($query) => $query->where('status', 'active'))->firstOrFail();
+        $administration = config('identity.administration_enabled') === true;
+        $columns = ['id', 'name', 'created_at'];
+        if ($administration) {
+            $columns = [...$columns, 'timezone', 'logo_path'];
+        }
+        $membership = AgencyMembership::query()
+            ->select(['id', 'agency_id', 'user_id', 'status'])
+            ->with(['agency' => fn ($q) => $q->select($columns), 'roles' => fn ($q) => $q->select(['agency_roles.id', 'agency_roles.agency_id', 'agency_roles.name', 'agency_roles.status'])])
+            ->where('id', $context->membershipReference)->where('agency_id', $context->agencyReference)->where('user_id', $context->principalReference)->where('status', 'active')
+            ->whereHas('agency', fn ($q) => $q->where('status', 'active'))
+            ->when($administration, fn ($q) => $q->where('onboarding_status', 'ready')->whereHas('user', fn ($u) => $u->where('identity_status', 'active')))
+            ->firstOrFail();
+        $capabilities = $administration ? $this->capabilities($context) : ['dashboard.view'];
+        $agency = $membership->agency;
 
-        return ['agency' => ['id' => $membership->agency_id, 'name' => $membership->agency->name],
-            'roles' => $membership->roles->where('agency_id', $context->agencyReference)->where('status', 'active')->pluck('name')->values()->all()];
+        return [
+            'agency' => ['id' => $agency->id, 'name' => $agency->name, 'timezone' => $agency->timezone ?? 'UTC',
+                'logo_url' => in_array('agency.settings.view', $capabilities, true) ? AgencyLogos::url($agency) : null],
+            'roles' => $membership->roles->where('agency_id', $context->agencyReference)->where('status', 'active')->pluck('name')->values()->all(),
+            'capabilities' => $capabilities,
+            'onboarding' => ['studio_created' => $agency->exists && $agency->created_at !== null],
+        ];
     }
 }

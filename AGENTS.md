@@ -190,4 +190,9 @@ Verified on 2026-11-27: local CLI PHP 8.5.13, installed Laravel 13.43.0, Boost 2
 Preserve the generated Boost block. Maintain the regeneration reference in [.ai/guidelines/storix.md](.ai/guidelines/storix.md); after authorized regeneration verify that the shared workflow reference survives. Do not reinstall Boost to refresh instructions.
 Follow the owner-approved [Pixera global design standard](docs/development/frontend-standards.md#pixera-global-design-standard): black, white and neutral grey, centralized theme tokens and reusable components across all existing and future frontend modules. Decorative colored accents require explicit owner approval.
 
+
+### Owner-approved full-stack design and performance rules
+
+For every user-facing task, follow [the permanent delivery/performance standard](docs/development/frontend-standards.md#owner-approved-delivery-and-performance-standards): develop real backend and frontend together, obtain screenshots or explicit design approval, preserve approved screens, reuse shared Vue components and monochrome tokens, keep functions/controllers/pages focused, avoid redundant database/API work, measure performance, display no fabricated facts and test both sides. Review function size as a maintainability guide, not a rigid line limit. Never trade fresh authorization or tenant isolation for caching/performance.
+
 <!-- pixera-project-instructions:end -->

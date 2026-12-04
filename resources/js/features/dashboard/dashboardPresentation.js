@@ -1,0 +1,84 @@
+export const summaryMetrics = [
+    { key: 'shoots', title: 'Total Shoots', icon: 'camera' },
+    { key: 'clients', title: 'Total Clients', icon: 'people' },
+    { key: 'revenue', title: 'Total Revenue', icon: 'wallet' },
+    { key: 'pending', title: 'Total Pending Amount', icon: 'coins' },
+];
+
+export const summaryPeriods = ['Weekly', 'Monthly', 'Yearly'];
+
+export function dashboardGreeting(name, timezone = 'UTC', instant = new Date()) {
+    let zone = timezone;
+    try { new Intl.DateTimeFormat('en', { timeZone: zone }).format(instant); } catch { zone = 'UTC'; }
+
+    const hour = Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone, hour: '2-digit', hourCycle: 'h23',
+    }).format(instant));
+    const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    }).formatToParts(instant);
+    const part = key => parts.find(item => item.type === key)?.value;
+
+    return {
+        date: (part('weekday') + ', ' + part('day') + ' ' + part('month') + ', ' + part('year')).toUpperCase(),
+        greeting: name ? greeting + ', ' + name : greeting,
+        timezone: zone,
+    };
+}
+
+export function onboardingSteps(studioCreated = false) {
+    return [
+        {
+            key: 'studio', title: 'Create your studio',
+            description: 'Set up your studio profile and basic details.',
+            state: studioCreated ? 'completed' : 'unavailable', icon: 'settings',
+        },
+        {
+            key: 'shoot', title: 'Add your next shoot',
+            description: 'Create your next booking with event details and dates.',
+            action: 'Add a Shoot', state: 'unavailable', icon: 'camera',
+        },
+        {
+            key: 'photos', title: 'Photos of event',
+            description: 'Upload and organize photos from your event.',
+            action: 'Upload Photos', state: 'unavailable', icon: 'image',
+        },
+        {
+            key: 'memories', title: 'Send your client their memories',
+            description: 'Share beautiful event memories with your client.',
+            action: 'Create Gallery', state: 'unavailable', icon: 'folder',
+        },
+    ];
+}
+
+export function onboardingProgress(steps) {
+    const completed = steps.filter(step => step.state === 'completed').length;
+    return {
+        completed,
+        total: steps.length,
+        percent: steps.length ? Math.round(completed / steps.length * 100) : 0,
+    };
+}
+
+export function quickActions(capabilities = []) {
+    return [
+        { label: 'Add Shoot', icon: 'camera' },
+        { label: 'Upload Photos', icon: 'upload' },
+        { label: 'Add Client', icon: 'people' },
+        { label: 'Invite Member', icon: 'mail', path: '/employees/invitations', permission: 'employees.invite' },
+        { label: 'Roles & Permissions', icon: 'shield', path: '/roles', permission: 'roles.view' },
+        { label: 'Studio Settings', icon: 'settings', path: '/settings/agency', permission: 'agency.settings.view' },
+    ].map(item => ({
+        ...item,
+        available: !!item.path && capabilities.includes(item.permission),
+    }));
+}
+
+export function displayStatistic(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return new Intl.NumberFormat('en-IN').format(value);
+    }
+
+    return typeof value === 'string' && value.trim() ? value : '—';
+}

@@ -46,6 +46,7 @@ final class AgencySettingsController
     public function logo(Request $request, AgencyLogos $logos): StreamedResponse
     {
         $agency = Agency::findOrFail($request->attributes->get(MemberContext::class)->agencyReference);
+        abort_if($request->query->has('agency') && $request->query('agency') !== $agency->id, 404);
         abort_unless($logos->safePath($agency->id, $agency->logo_path), 404);
         $disk = Storage::disk(config('identity.logo_disk', 'local'));
         abort_unless($disk->exists($agency->logo_path), 404);
