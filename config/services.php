@@ -35,4 +35,20 @@ return [
         ],
     ],
 
+    'sightradar' => [
+        'api_key' => env('SIGHTRADAR_API_KEY'),
+        'base_url' => rtrim((string) env('SIGHTRADAR_BASE_URL', 'https://api.sightradar.com'), '/'),
+        'connect_timeout' => (int) env('SIGHTRADAR_CONNECT_TIMEOUT', 5),
+        'timeout' => (int) env('SIGHTRADAR_TIMEOUT', 30),
+        'test_collection' => env('SIGHTRADAR_TEST_COLLECTION'),
+        'webhook_secret' => env('SIGHTRADAR_WEBHOOK_SECRET'),
+    ],
+
+    'google_drive' => [
+        'client_id' => env('GOOGLE_DRIVE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_DRIVE_CLIENT_SECRET'),
+        'redirect_uri' => env('GOOGLE_DRIVE_REDIRECT_URI'),
+        'picker_api_key' => env('GOOGLE_DRIVE_PICKER_API_KEY'),
+    ],
+
 ];

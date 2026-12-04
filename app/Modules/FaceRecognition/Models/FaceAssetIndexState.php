@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\FaceRecognition\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+final class FaceAssetIndexState extends Model
+{
+    use HasUuids;
+
+    protected $table = 'face_asset_index_states';
+
+    /** @var list<string> */
+    protected $fillable = [
+        'agency_id',
+        'gallery_id',
+        'collection_id',
+        'gallery_asset_id',
+        'asset_version',
+        'provider',
+        'provider_account_namespace',
+        'index_generation',
+        'provider_photo_id',
+        'status',
+        'faces_detected_count',
+        'last_error_code',
+        'indexed_at',
+    ];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'asset_version' => 'integer',
+            'index_generation' => 'integer',
+            'faces_detected_count' => 'integer',
+            'indexed_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function collection(): BelongsTo
+    {
+        return $this->belongsTo(FaceCollection::class, 'collection_id');
+    }
+
+    public function providerReferences(): HasMany
+    {
+        return $this->hasMany(FaceProviderReference::class, 'index_state_id');
+    }
+}

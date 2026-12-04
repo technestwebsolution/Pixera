@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\MediaAndGalleries\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+final class Gallery extends Model
+{
+    use HasUuids;
+
+    protected $table = 'galleries';
+
+    /** @var list<string> */
+    protected $fillable = [
+        'agency_id',
+        'event_id',
+        'storage_connection_id',
+        'linked_folder_id',
+        'title',
+        'slug',
+        'status',
+        'access_policy',
+        'full_gallery_enabled',
+        'face_recognition_enabled',
+        'download_allowed_default',
+        'watermark_required_default',
+        'lifecycle_generation',
+        'published_at',
+    ];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'full_gallery_enabled' => 'boolean',
+            'face_recognition_enabled' => 'boolean',
+            'download_allowed_default' => 'boolean',
+            'watermark_required_default' => 'boolean',
+            'lifecycle_generation' => 'integer',
+            'published_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function storageConnection(): BelongsTo
+    {
+        return $this->belongsTo(AgencyStorageConnection::class, 'storage_connection_id');
+    }
+
+    public function linkedFolder(): BelongsTo
+    {
+        return $this->belongsTo(StorageLinkedFolder::class, 'linked_folder_id');
+    }
+
+    public function assets(): HasMany
+    {
+        return $this->hasMany(GalleryAsset::class, 'gallery_id');
+    }
+
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(GallerySubject::class, 'gallery_id');
+    }
+
+    public function grants(): HasMany
+    {
+        return $this->hasMany(GalleryGrant::class, 'gallery_id');
+    }
+}

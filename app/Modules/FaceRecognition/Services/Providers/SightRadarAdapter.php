@@ -1,0 +1,572 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\FaceRecognition\Services\Providers;
+
+use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
+use App\Modules\FaceRecognition\DTOs\DeletionAck;
+use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
+use App\Modules\FaceRecognition\DTOs\DeletionWorkflowAck;
+use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
+use App\Modules\FaceRecognition\DTOs\FaceSearchProviderResult;
+use App\Modules\FaceRecognition\DTOs\IndexPhotoResult;
+use App\Modules\FaceRecognition\DTOs\PrivateSelfieInput;
+use App\Modules\FaceRecognition\DTOs\ProviderCollectionKey;
+use App\Modules\FaceRecognition\DTOs\ProviderCollectionRef;
+use App\Modules\FaceRecognition\DTOs\ProviderPhotoInput;
+use App\Modules\FaceRecognition\DTOs\ProviderUsageSnapshot;
+use App\Modules\FaceRecognition\Enums\DeletionMode;
+use App\Modules\FaceRecognition\Enums\DeletionPhase;
+use App\Modules\FaceRecognition\Enums\FaceSearchReason;
+use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use InvalidArgumentException;
+use SensitiveParameter;
+use SensitiveParameterValue;
+
+/**
+ * SightRadar API v1 adapter aligned with https://api.sightradar.com/openapi.json.
+ * Never logs or exposes API keys; disables redirects; sends private image bytes via multipart/form-data.
+ *
+ * Deletion granularity note (verified from SightRadar /trust & OpenAPI):
+ * - Photo deletion (`DELETE /v1/collections/{id}/photos/{photoId}`) removes ALL faces indexed from that photo.
+ *   SightRadar does NOT support deleting a single faceprint from a multi-face group photo individually.
+ * - Collection deletion (`DELETE /v1/collections/{id}`) is asynchronous (202); confirm completion by polling
+ *   `GET /v1/collections/{id}/deletion` until `phase === "completed"` and `verified_zero === true`.
+ */
+final class SightRadarAdapter implements FaceRecognitionProvider
+{
+    private readonly SensitiveParameterValue $protectedCredential;
+
+    private readonly string $validatedBaseUrl;
+
+    public function __construct(
+        private readonly HttpFactory $http,
+        string $baseUrl,
+        #[SensitiveParameter] ?string $credential,
+        private readonly int $connectTimeout = 5,
+        private readonly int $timeout = 30,
+        private readonly int $maxImageBytes = 31457280,
+    ) {
+        $this->validatedBaseUrl = $this->validateBaseUrl($baseUrl);
+        $this->protectedCredential = new SensitiveParameterValue($credential ?? '');
+    }
+
+    public function providerName(): string
+    {
+        return 'sightradar';
+    }
+
+    public function healthCheck(): bool
+    {
+        try {
+            $response = $this->http
+                ->baseUrl($this->validatedBaseUrl)
+                ->withOptions(['allow_redirects' => false])
+                ->connectTimeout($this->connectTimeout)
+                ->timeout($this->timeout)
+                ->acceptJson()
+                ->get('/readyz');
+
+            return $response->successful();
+        } catch (ConnectionException) {
+            return false;
+        }
+    }
+
+    public function ensureCollection(ProviderCollectionKey $key): ProviderCollectionRef
+    {
+        $existing = $this->getCollection($key);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $response = $this->execute(
+            fn (): Response => $this->client()->post('/v1/collections', [
+                'collection_id' => $key->externalCollectionId,
+            ]),
+        );
+
+        if ($response->status() === 409) {
+            $raced = $this->getCollection($key);
+            if ($raced !== null) {
+                return $raced;
+            }
+        }
+
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'ensureCollection');
+        $returnedId = $this->requireString($data, 'collection_id', 'ensureCollection');
+        $this->assertCollectionMatches($key->externalCollectionId, $returnedId);
+
+        return new ProviderCollectionRef(
+            provider: $this->providerName(),
+            externalCollectionId: $returnedId,
+            status: (string) ($data['status'] ?? 'active'),
+            faceCount: isset($data['face_count']) ? max(0, (int) $data['face_count']) : null,
+            photoCount: isset($data['photo_count']) ? max(0, (int) $data['photo_count']) : null,
+            agencyId: $key->agencyId,
+            galleryId: $key->galleryId,
+            indexGeneration: $key->indexGeneration,
+        );
+    }
+
+    public function getCollection(ProviderCollectionKey $key): ?ProviderCollectionRef
+    {
+        $path = '/v1/collections/'.rawurlencode($key->externalCollectionId);
+        $response = $this->execute(fn (): Response => $this->client()->get($path));
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'getCollection');
+        $returnedId = $this->requireString($data, 'collection_id', 'getCollection');
+        $this->assertCollectionMatches($key->externalCollectionId, $returnedId);
+
+        return new ProviderCollectionRef(
+            provider: $this->providerName(),
+            externalCollectionId: $returnedId,
+            status: (string) ($data['status'] ?? 'active'),
+            faceCount: isset($data['face_count']) ? max(0, (int) $data['face_count']) : null,
+            photoCount: isset($data['photo_count']) ? max(0, (int) $data['photo_count']) : null,
+            agencyId: $key->agencyId,
+            galleryId: $key->galleryId,
+            indexGeneration: $key->indexGeneration,
+        );
+    }
+
+    public function indexPhoto(ProviderCollectionRef $collection, ProviderPhotoInput $photo, string $idempotencyKey): IndexPhotoResult
+    {
+        if (trim($idempotencyKey) === '') {
+            throw new InvalidArgumentException('Idempotency key cannot be empty.');
+        }
+        if ($photo->externalCollectionId !== $collection->externalCollectionId) {
+            throw FaceProviderException::contextMismatch('Photo input collection scope does not match target collection.');
+        }
+
+        $path = sprintf(
+            '/v1/collections/%s/index?photoId=%s',
+            rawurlencode($collection->externalCollectionId),
+            rawurlencode($photo->providerPhotoId),
+        );
+
+        $response = $this->sendMultipartWithFile(
+            path: $path,
+            filePath: $photo->localFilePath,
+            filename: basename($photo->localFilePath),
+            fields: [],
+            idempotencyKey: $idempotencyKey,
+            expectedByteSize: $photo->byteSize,
+        );
+
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'indexPhoto');
+
+        $returnedCollectionId = $this->requireString($data, 'collection_id', 'indexPhoto');
+        $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
+
+        $returnedPhotoId = $this->requireString($data, 'photo_id', 'indexPhoto');
+        if ($returnedPhotoId !== $photo->providerPhotoId) {
+            throw FaceProviderException::contextMismatch('Provider returned an unexpected photo identifier.');
+        }
+
+        if (! isset($data['indexed']) || ! is_int($data['indexed']) || $data['indexed'] < 0
+            || ! isset($data['detected_face_count']) || ! is_int($data['detected_face_count']) || $data['detected_face_count'] < 0
+            || ! isset($data['rejected_face_count']) || ! is_int($data['rejected_face_count']) || $data['rejected_face_count'] < 0
+            || ! isset($data['faces']) || ! is_array($data['faces'])) {
+            throw FaceProviderException::malformedResponse('SightRadar index response has missing or negative face counts.');
+        }
+
+        $faces = [];
+        foreach ($data['faces'] as $face) {
+            if (! is_array($face)
+                || ! isset($face['face_index'], $face['point_id'])
+                || ! is_int($face['face_index']) || $face['face_index'] < 0
+                || ! is_string($face['point_id']) || $face['point_id'] === '') {
+                throw FaceProviderException::malformedResponse('SightRadar index response contains an invalid face item.');
+            }
+
+            $detScore = null;
+            if (array_key_exists('det_score', $face) && $face['det_score'] !== null) {
+                $detScore = $this->requireFiniteUnitScore($face['det_score'], 'det_score');
+            }
+
+            $faces[] = [
+                'faceIndex' => $face['face_index'],
+                'pointId' => $face['point_id'],
+                'detScore' => $detScore,
+            ];
+        }
+
+        return new IndexPhotoResult(
+            providerCollectionId: $returnedCollectionId,
+            providerPhotoId: $returnedPhotoId,
+            detectedFaceCount: $data['detected_face_count'],
+            indexedFaceCount: $data['indexed'],
+            rejectedFaceCount: $data['rejected_face_count'],
+            faces: $faces,
+            modelVersion: isset($data['model_version']) && is_string($data['model_version']) ? $data['model_version'] : null,
+            creditsRemaining: $this->extractCreditsRemaining($response),
+        );
+    }
+
+    public function searchBySelfie(
+        ProviderCollectionRef $collection,
+        PrivateSelfieInput $selfie,
+        float $threshold,
+        int $limit,
+        string $idempotencyKey,
+    ): FaceSearchProviderResult {
+        if (! is_finite($threshold) || $threshold < 0.0 || $threshold > 1.0 || $limit <= 0 || trim($idempotencyKey) === '') {
+            throw new InvalidArgumentException('Invalid search threshold, limit, or idempotency key.');
+        }
+
+        $path = sprintf('/v1/collections/%s/search', rawurlencode($collection->externalCollectionId));
+
+        $response = $this->sendMultipartWithFile(
+            path: $path,
+            filePath: $selfie->localFilePath(),
+            filename: 'selfie',
+            fields: [
+                'threshold' => (string) $threshold,
+                'limit' => (string) $limit,
+            ],
+            idempotencyKey: $idempotencyKey,
+            expectedByteSize: $selfie->byteSize,
+        );
+
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'searchBySelfie');
+
+        $returnedCollectionId = $this->requireString($data, 'collection_id', 'searchBySelfie');
+        $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
+
+        if (! isset($data['matches']) || ! is_array($data['matches'])) {
+            throw FaceProviderException::malformedResponse('SightRadar search response is missing matches array.');
+        }
+
+        $matches = [];
+        foreach ($data['matches'] as $match) {
+            if (! is_array($match)
+                || ! isset($match['photo_id']) || ! is_string($match['photo_id']) || trim($match['photo_id']) === ''
+                || preg_match('/\p{Cc}/u', $match['photo_id']) === 1
+                || ! array_key_exists('score', $match)) {
+                throw FaceProviderException::malformedResponse('SightRadar search response contains a malformed match item.');
+            }
+
+            $score = $this->requireFiniteUnitScore($match['score'], 'score');
+
+            $faceIndex = null;
+            if (array_key_exists('face_index', $match) && $match['face_index'] !== null) {
+                if (! is_int($match['face_index']) || $match['face_index'] < 0) {
+                    throw FaceProviderException::malformedResponse('SightRadar match contains an invalid face_index.');
+                }
+                $faceIndex = $match['face_index'];
+            }
+
+            $matches[] = new FaceMatchCandidate(
+                providerPhotoId: $match['photo_id'],
+                similarityScore: $score,
+                faceIndex: $faceIndex,
+            );
+        }
+
+        $rawReason = isset($data['reason']) && is_string($data['reason']) ? $data['reason'] : null;
+        $reason = match ($rawReason) {
+            'no_face' => FaceSearchReason::NoFace,
+            'low_quality_selfie' => FaceSearchReason::LowQualitySelfie,
+            'point_not_found' => FaceSearchReason::PointNotFound,
+            default => $matches === [] ? FaceSearchReason::NoMatch : FaceSearchReason::Matched,
+        };
+
+        return new FaceSearchProviderResult(
+            providerCollectionId: $returnedCollectionId,
+            matches: $matches,
+            reason: $reason,
+            modelVersion: isset($data['model_version']) && is_string($data['model_version']) ? $data['model_version'] : null,
+            creditsRemaining: $this->extractCreditsRemaining($response),
+            truncated: count($matches) >= $limit,
+        );
+    }
+
+    public function deletePhoto(ProviderCollectionRef $collection, string $providerPhotoId, DeletionMode $mode = DeletionMode::Compliance): DeletionAck
+    {
+        $query = $this->deletionQuery($mode);
+        $path = sprintf(
+            '/v1/collections/%s/photos/%s%s',
+            rawurlencode($collection->externalCollectionId),
+            rawurlencode($providerPhotoId),
+            $query,
+        );
+
+        $response = $this->execute(fn (): Response => $this->client()->delete($path));
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'deletePhoto');
+
+        $returnedCollectionId = $this->requireString($data, 'collection_id', 'deletePhoto');
+        $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
+
+        $returnedPhotoId = $this->requireString($data, 'photo_id', 'deletePhoto');
+        if ($returnedPhotoId !== $providerPhotoId) {
+            throw FaceProviderException::contextMismatch('SightRadar photo deletion response mismatched photo_id.');
+        }
+
+        return new DeletionAck(
+            deleted: (bool) ($data['deleted'] ?? false),
+            providerCollectionId: $returnedCollectionId,
+            providerPhotoId: $returnedPhotoId,
+            mode: (string) ($data['mode'] ?? ($mode === DeletionMode::Soft ? 'soft' : 'immediate')),
+            restorable: (bool) ($data['restorable'] ?? ($mode === DeletionMode::Soft)),
+            found: isset($data['found']) && is_bool($data['found']) ? $data['found'] : null,
+        );
+    }
+
+    public function deleteCollection(ProviderCollectionRef $collection, DeletionMode $mode = DeletionMode::Compliance): DeletionWorkflowAck
+    {
+        $query = $this->deletionQuery($mode);
+        $path = sprintf('/v1/collections/%s%s', rawurlencode($collection->externalCollectionId), $query);
+
+        $response = $this->execute(fn (): Response => $this->client()->delete($path));
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'deleteCollection');
+
+        if (! isset($data['status'], $data['mode'], $data['restorable'])
+            || ! is_string($data['status']) || ! is_string($data['mode']) || ! is_bool($data['restorable'])) {
+            throw FaceProviderException::malformedResponse('SightRadar collection deletion response is malformed.');
+        }
+
+        return new DeletionWorkflowAck(
+            providerCollectionId: $collection->externalCollectionId,
+            status: $data['status'],
+            mode: $data['mode'],
+            restorable: $data['restorable'],
+            workflowId: isset($data['workflow_id']) && is_string($data['workflow_id']) ? $data['workflow_id'] : null,
+        );
+    }
+
+    public function collectionDeletionStatus(ProviderCollectionRef $collection): DeletionStatusResult
+    {
+        $path = sprintf('/v1/collections/%s/deletion', rawurlencode($collection->externalCollectionId));
+        $response = $this->execute(fn (): Response => $this->client()->get($path));
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'collectionDeletionStatus');
+
+        $returnedCollectionId = $this->requireString($data, 'collection_id', 'collectionDeletionStatus');
+        $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
+
+        if (! isset($data['phase'], $data['collection_status'], $data['verified_zero'], $data['attempts'])
+            || ! is_string($data['phase']) || ! is_string($data['collection_status'])
+            || ! is_bool($data['verified_zero']) || ! is_int($data['attempts']) || $data['attempts'] < 0) {
+            throw FaceProviderException::malformedResponse('SightRadar deletion status response is malformed.');
+        }
+
+        $phase = DeletionPhase::tryFrom($data['phase']);
+        if ($phase === null) {
+            throw FaceProviderException::malformedResponse('SightRadar returned an unknown deletion phase.');
+        }
+
+        return new DeletionStatusResult(
+            providerCollectionId: $returnedCollectionId,
+            phase: $phase,
+            collectionStatus: $data['collection_status'],
+            verifiedZero: $data['verified_zero'],
+            attempts: $data['attempts'],
+            deletionClass: isset($data['deletion_class']) && is_string($data['deletion_class']) ? $data['deletion_class'] : null,
+            workflowId: isset($data['workflow_id']) && is_string($data['workflow_id']) ? $data['workflow_id'] : null,
+            workflowStatus: isset($data['workflow_status']) && is_string($data['workflow_status']) ? $data['workflow_status'] : null,
+        );
+    }
+
+    public function usageAndBalance(): ProviderUsageSnapshot
+    {
+        $response = $this->execute(fn (): Response => $this->client()->get('/v1/wallet'));
+        $this->throwIfUnsuccessful($response);
+        $data = $this->requireJsonArray($response, 'usageAndBalance');
+
+        if (! isset($data['balance_credits']) || ! is_int($data['balance_credits']) || $data['balance_credits'] < 0) {
+            throw FaceProviderException::malformedResponse('SightRadar wallet response is missing balance_credits.');
+        }
+
+        return new ProviderUsageSnapshot(
+            provider: $this->providerName(),
+            creditsRemaining: $data['balance_credits'],
+            currency: 'USD',
+        );
+    }
+
+    private function validateBaseUrl(string $baseUrl): string
+    {
+        $trimmed = rtrim(trim($baseUrl), '/');
+        $parts = parse_url($trimmed);
+
+        if (! is_array($parts)
+            || ($parts['scheme'] ?? '') !== 'https'
+            || empty($parts['host'])
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new InvalidArgumentException('SightRadar base URL must be a valid HTTPS origin without credentials.');
+        }
+
+        return $trimmed;
+    }
+
+    private function deletionQuery(DeletionMode $mode): string
+    {
+        return match ($mode) {
+            DeletionMode::Soft => '',
+            DeletionMode::Immediate => '?immediate=true',
+            DeletionMode::Compliance => '?compliance=true',
+        };
+    }
+
+    private function client(): PendingRequest
+    {
+        $credential = (string) $this->protectedCredential->getValue();
+        if (trim($credential) === '') {
+            throw FaceProviderException::unauthorized();
+        }
+
+        return $this->http
+            ->baseUrl($this->validatedBaseUrl)
+            ->withToken($credential)
+            ->withOptions(['allow_redirects' => false])
+            ->connectTimeout($this->connectTimeout)
+            ->timeout($this->timeout)
+            ->acceptJson();
+    }
+
+    /** @param  array<string, string>  $fields */
+    private function sendMultipartWithFile(
+        string $path,
+        string $filePath,
+        string $filename,
+        array $fields,
+        string $idempotencyKey,
+        int $expectedByteSize,
+    ): Response {
+        if ($filePath === ''
+            || str_contains($filePath, "\0")
+            || preg_match('/\A[a-zA-Z][a-zA-Z0-9+.-]*:\/\//', $filePath) === 1
+            || is_link($filePath)
+            || ! is_file($filePath)
+            || ! is_readable($filePath)) {
+            throw FaceProviderException::invalidInput('Local private image file reference is invalid or unreadable.');
+        }
+
+        $actualSize = filesize($filePath);
+        if (! is_int($actualSize) || $actualSize <= 0 || $actualSize !== $expectedByteSize) {
+            throw FaceProviderException::invalidInput('Local private image size does not match declared input.');
+        }
+        if ($actualSize > $this->maxImageBytes) {
+            throw FaceProviderException::payloadTooLarge();
+        }
+
+        $stream = fopen($filePath, 'rb');
+        if ($stream === false) {
+            throw FaceProviderException::invalidInput('Failed opening local image stream.');
+        }
+
+        try {
+            return $this->execute(function () use ($path, $stream, $filename, $fields, $idempotencyKey): Response {
+                $request = $this->client()
+                    ->withHeaders(['Idempotency-Key' => $idempotencyKey])
+                    ->attach('file', $stream, $filename);
+
+                return $fields === [] ? $request->post($path) : $request->post($path, $fields);
+            });
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    /** @param  callable(): Response  $callback */
+    private function execute(callable $callback): Response
+    {
+        try {
+            return $callback();
+        } catch (ConnectionException) {
+            throw FaceProviderException::ambiguousTimeout('SightRadar request timed out or connection dropped; outcome may be ambiguous.');
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function requireJsonArray(Response $response, string $operation): array
+    {
+        $data = $response->json();
+        if (! is_array($data)) {
+            throw FaceProviderException::malformedResponse(sprintf('SightRadar %s returned a malformed response body.', $operation));
+        }
+
+        return $data;
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function requireString(array $data, string $key, string $operation): string
+    {
+        if (! isset($data[$key]) || ! is_string($data[$key]) || $data[$key] === '') {
+            throw FaceProviderException::malformedResponse(sprintf('SightRadar %s response is missing [%s].', $operation, $key));
+        }
+
+        return $data[$key];
+    }
+
+    private function requireFiniteUnitScore(mixed $rawScore, string $field): float
+    {
+        if (! is_numeric($rawScore)) {
+            throw FaceProviderException::malformedResponse(sprintf('SightRadar %s must be numeric.', $field));
+        }
+        $score = (float) $rawScore;
+        if (! is_finite($score) || $score < 0.0 || $score > 1.0) {
+            throw FaceProviderException::malformedResponse(sprintf('SightRadar %s must be finite and within [0, 1].', $field));
+        }
+
+        return $score;
+    }
+
+    private function assertCollectionMatches(string $expectedCollectionId, string $returnedCollectionId): void
+    {
+        if ($expectedCollectionId !== $returnedCollectionId) {
+            throw FaceProviderException::contextMismatch('Provider returned a collection identifier outside the expected scope.');
+        }
+    }
+
+    private function throwIfUnsuccessful(Response $response): void
+    {
+        if ($response->successful()) {
+            return;
+        }
+
+        if ($response->status() >= 300 && $response->status() < 400) {
+            throw FaceProviderException::upstream('SightRadar returned an unexpected redirect.', $response->status());
+        }
+
+        $data = $response->json();
+        $errorCode = is_array($data) ? ($data['error_code'] ?? ($data['error_detail']['code'] ?? null)) : null;
+        $providerCode = is_string($errorCode) ? $errorCode : null;
+
+        throw match ($response->status()) {
+            400 => FaceProviderException::invalidInput('SightRadar rejected the request payload.', $providerCode),
+            401 => FaceProviderException::unauthorized($providerCode),
+            402 => FaceProviderException::insufficientCredits($providerCode),
+            404 => FaceProviderException::notFound('SightRadar resource was not found.'),
+            409 => FaceProviderException::conflict('SightRadar reported a conflict.', $providerCode),
+            413 => FaceProviderException::payloadTooLarge($providerCode),
+            429 => FaceProviderException::rateLimited($providerCode),
+            default => FaceProviderException::upstream('SightRadar returned an upstream error.', $response->status()),
+        };
+    }
+
+    private function extractCreditsRemaining(Response $response): ?int
+    {
+        $header = $response->header('X-Credits-Remaining');
+
+        return is_numeric($header) ? (int) $header : null;
+    }
+}
