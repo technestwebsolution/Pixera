@@ -11,13 +11,14 @@ use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\IdentityAndOrganizations\Services\PlatformAccess;
+use App\Modules\IdentityAndOrganizations\Services\PlatformAudit;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class EloquentPlatformDirectory implements PlatformDirectory
 {
-    public function __construct(private readonly PlatformAccess $access) {}
+    public function __construct(private readonly PlatformAccess $access, private readonly PlatformAudit $audit) {}
 
     public function dashboard(PlatformContext $actor): array
     {
@@ -70,14 +71,20 @@ final class EloquentPlatformDirectory implements PlatformDirectory
         $this->access->authorize($actor, 'platform.memberships.view');
         Agency::findOrFail($agency);
 
-        return AgencyMembership::with(['user', 'roles', 'latestInvitation'])->where('agency_id', $agency)->orderBy('id')->paginate($filters['per_page'] ?? 20);
+        $members = AgencyMembership::with(['user', 'roles', 'latestInvitation'])->where('agency_id', $agency)->orderBy('id')->paginate($filters['per_page'] ?? 20);
+        $this->audit->record($actor, 'platform.memberships.viewed', 'agency', $agency, $agency, ['page' => $members->currentPage(), 'returned' => $members->count()]);
+
+        return $members;
     }
 
     public function membership(PlatformContext $actor, string $agency, string $id): AgencyMembership
     {
         $this->access->authorize($actor, 'platform.memberships.view');
 
-        return AgencyMembership::with(['user', 'roles', 'latestInvitation'])->where('agency_id', $agency)->whereKey($id)->firstOrFail();
+        $member = AgencyMembership::with(['user', 'roles', 'latestInvitation'])->where('agency_id', $agency)->whereKey($id)->firstOrFail();
+        $this->audit->record($actor, 'platform.membership.viewed', 'membership', $id, $agency);
+
+        return $member;
     }
 
     public function audit(PlatformContext $actor, array $filters): LengthAwarePaginator

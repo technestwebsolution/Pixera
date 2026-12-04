@@ -12,6 +12,7 @@ use App\Modules\IdentityAndOrganizations\Models\AgencyInvitation;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAdministration;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
+use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\IssueInvitationMessage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -25,7 +26,8 @@ final class ManageInvitations
         return $this->administration->mutate($actor, $direct ? 'employees.create' : 'employees.invite', function () use ($actor, $input): AgencyInvitation {
             $this->administration->authorize($actor, 'employees.invite');
             $roles = $this->administration->assignableRoles($actor, $input['role_ids']);
-            $user = User::where('email', $input['email'])->lockForUpdate()->first();
+            $user = IdentityEmails::find($input['email'], true);
+            $input['email'] = $user->email ?? IdentityEmails::canonical($input['email']);
             $pending = $user === null ? null : AgencyMembership::where('agency_id', $actor->agencyReference)->where('user_id', $user->id)->lockForUpdate()->first();
             $reissue = config('identity.lifecycle_enabled') === true && $pending !== null && $pending->status === 'suspended' && $pending->onboarding_status === 'pending_activation' && $user->identity_status === 'pending_activation';
             if ($pending !== null && ! $reissue) {

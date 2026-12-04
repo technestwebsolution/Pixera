@@ -10,9 +10,11 @@ use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\IdentityAndOrganizations\Models\IdentityAuditEvent;
 use App\Modules\IdentityAndOrganizations\Models\Permission;
+use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\PermissionCatalog;
 use App\Modules\IdentityAndOrganizations\Services\ProvisionRoleTemplates;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class RegisterAgency
 {
@@ -21,7 +23,11 @@ final class RegisterAgency
     /** @param array{full_name: string, agency_name: string, email: string, password: string, phone?: ?string} $input */
     public function execute(#[\SensitiveParameter] array $input): void
     {
+        $input['email'] = IdentityEmails::canonical($input['email']);
         DB::transaction(function () use ($input): void {
+            if (IdentityEmails::matching($input['email'])->exists()) {
+                throw ValidationException::withMessages(['email' => 'Registration could not be completed with these details.']);
+            }
             $user = User::create(['name' => $input['full_name'], 'email' => $input['email'], 'password' => $input['password']]);
             $defaults = config('platform.enabled') === true ? (array) DB::table('platform_controls')->where('id', 1)->firstOrFail(['default_timezone', 'default_currency']) : [];
             $agency = Agency::create(['name' => $input['agency_name'], 'phone' => $input['phone'] ?? null, 'status' => 'active'] + ($defaults === [] ? [] : ['timezone' => $defaults['default_timezone'], 'currency' => $defaults['default_currency']]));

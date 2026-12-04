@@ -1,5 +1,9 @@
 # Pixera identity runtime activation and acceptance
 
+Latest security-update and release evidence: [2026-12-04 consolidated release-readiness report](release-readiness-2026-12-04.md). It supersedes this document's historical Laravel-advisory and deferred-PHPStan status, and contains the current Linux verification, exact production settings, migration and rollback procedure. It does not authorize deployment or activation.
+
+Current source-correction status: see [the 2026-12-04 checkpoint](#authentication-verification-checkpoint-2026-12-04). It explicitly supersedes the older email-casing observation below; historical operational approvals and observations retain their original scope.
+
 ## Current milestone and authority
 
 The owner-approved [registration amendment](foundation-approval.md#consolidated-registrationlogin-milestone--owner-amendment-2026-12-03) assigns all fourteen Phase 1 tasks to Richa and subsequent independent review to Antigravity. This milestone implements the registration/login/explicit-selection/dashboard/logout slice, not all fourteen work items. Original URS and accepted ADRs remain unchanged. This document contains no passwords, private profile contents or credentials.
@@ -431,3 +435,119 @@ This milestone modifies 32 tracked files and creates 28 source/test files, liste
 - [tests/Frontend/identityLifecycle.test.js](../../tests/Frontend/identityLifecycle.test.js)
 
 Final preservation/link review: 245 baseline files outside this authorized change set match their captured SHA-256 values, including private profiles, dependencies, original identity code and accepted ADRs. The original URS checksum matches the recorded authoritative value. PGSQL_TEST_APPROVED remains no. All 355 internal links and 35 referenced anchors in the changed Markdown documents resolve; all 60 changed/new text files pass whitespace checks. The complete tracked diff and untracked source inventory were reviewed; no changes are staged.
+
+## Authentication verification checkpoint (2026-12-04)
+
+**Scope and baseline.** The actual repository is D:/Technest web solution/Pixera, branch `richa`, HEAD `32e98fe` (current UI changes), with a clean working tree at entry. The reported `integration/pixera-auth-runtime` branch was not checked out, compared as though active, or merged. Existing committed dashboard, registration-verification and platform source was preserved. This is a focused implementation/verification checkpoint, not another foundation audit or independent acceptance of this patch.
+
+### PHPUnit bootstrap evidence
+
+The reported missing vendor/autoload.php failure is **not reproducible in this checkout**. The file is present (748 bytes), readable, and directly loads successfully. Its inspected ACL grants read/execute and contains no observed denying entry. Pest and PHPUnit proxy executables are readable. CLI PHP is 8.5.13 from Herd, Composer 2.11.2, Pest 5.3.7 and PHPUnit 13.4.7. Installed metadata matches all 136 locked packages; Composer's safe install preview reports nothing to install/update/remove. No Composer installation, autoload regeneration or dependency change was necessary.
+
+The unchanged phpunit.xml bootstrap is vendor/autoload.php. Installed PHPUnit's XML loader resolves that relative to the XML file directory, not blindly to the shell working directory. Both the normal configuration invocation and an absolute configuration/test-path invocation execute successfully. The desktop-provided old Storix workspace directory does not exist, while explicit commands in Pixera work. That is evidence of stale workspace metadata, **not proof of the historical PHPUnit invocation's cause**; its original command/runner location is unavailable. No bootstrap/XML, vendor or filesystem permission correction was invented. Use the verified Pixera working directory and established process-only test isolation.
+
+### Authentication behavior verified
+
+Registration retains native password hashing and transactional global user/agency/first-admin/role/audit creation. It returns a success response without authenticating the new identity, setting email verification, selecting an agency or claiming delivery. Its post-registration verification request runs only when the lifecycle gate is enabled; a processing failure is sanitized and does not pretend verification succeeded. Disabled SMTP and simulated delivery never establish ownership or send external mail in the verified tests.
+
+Existing tests cover signed identity/email/nonce/expiry binding, one-use verification, changed-address/tampered/expired/simulated rejection, safe unknown/incorrect login failures, session regeneration, logout/CSRF rotation, explicit selection even for one agency, foreign/inactive/revoked context and repository failure. The local unverified-login exception remains restricted to the actual local environment; setting its flag in production/testing is insufficient. No private activation flags were changed.
+
+### Five targeted security corrections
+
+| Confirmed source gap | Implemented correction and evidence |
+| --- | --- |
+| Inactive role reactivation could restore permissions the editor cannot delegate | Revalidate the role's retained permissions when status transitions to active without replacement permission keys. An isolated API probe returned 200 before correction; it now returns 403 and leaves the role inactive. Existing authorized role-management tests pass. |
+| Last-admin continuity counted a user barred from signing in | Share the existing native-login identity eligibility rule with administrator continuity. Unverified backups no longer count outside the approved local exception. Two negative cases previously returned 200; both now reject and roll back. The older successful platform-edit fixture explicitly verifies its administrator so it still represents a legitimate editable agency. |
+| Inconsistent global email casing could duplicate identities or fail legitimate lookups | The new [IdentityEmails](../../app/Modules/IdentityAndOrganizations/Services/IdentityEmails.php) boundary canonicalizes new registration/invitation/provisioning writes, resolves unchanged legacy addresses consistently, and rejects ambiguous matches. Registration rejects case variants without merging; native member/platform login still verifies passwords through Laravel. Recovery, verification and invitations retain the stored identity/recipient email and require their existing proof gates. Tests cover mixed-case registration/login, legacy preservation, ambiguous login rejection and correct lifecycle recipient attribution. |
+| Platform membership list/detail reads released records without audit evidence | Record the actual platform actor, agency and list/detail target before returning data. Audit persistence failure produces 503 with no data response. Both endpoints and their failure cases have API regressions; permission and tenant predicates remain unchanged. |
+| Scanner treated legitimate expressions/declarations as hardcoded secrets | Correct complete-key boundaries and bounded validation-array parsing; classify dynamic references, public validation text, redaction and narrowly identified source metadata. Explicit synthetic test vectors retain a scoped convention with known-private-value checks taking precedence. Actual source checkers and the expanded regression suite pass; see [scanner scope and limitations](source-export-security.md#phase-1-source-declaration-corrections-2026-12-04). |
+
+**Email compatibility clarification.** This explicitly supersedes the earlier milestone note that new email values were not lowercased. New writes at the implemented identity entry points use trimmed, case-folded email. Existing stored email, user IDs, agency relationships, password hashes and historical records are not rewritten or merged. Multiple legacy case variants fail closed; they require a separately controlled data review rather than automatic ownership selection. Current queries use LOWER(email) and retrieve at most two matching identities. The registration Action repeats the uniqueness invariant inside its transaction, including trusted callers that do not use HTTP validation. An interim numeric fallback introduced during this correction was caught with an invalid-ID fixture (200 before correction); no-match credentials now use Laravel's empty ID selection, and non-positive identity references fail closed. The negative regression now returns 401 without retaining authentication. PostgreSQL collation/Unicode behavior, expression indexing and any legacy-data/index migration remain unverified and require their normal database gate. Passing SQLite tests does not certify those PostgreSQL behaviors.
+
+### Final local evidence and dashboard preservation
+
+The final default SQLite run passes **458 tests / 1,540 assertions**, up from the inspected 447/1,474 baseline; eleven new regression cases account for the increase. The focused new cases pass eleven tests / 66 assertions. The full native Node suite passes **90 tests**. Production build passes with Vite 8.3.8 and 64 transformed modules. All 17 task-owned PHP files pass syntax checks; Pint check-only passes after explicit-file formatting. Composer validation/platform/install-preview pass; installed/locked packages match 136/136.
+
+Both source checkers pass (354 current files; 353 tracked files). Export/security checks pass **408**, retaining the original 330 and adding policy/real-entry-point tests. The temporary fixture suite verifies current/tracked checker and exporter exit codes without regenerating the project's archive. Directory-junction coverage passes; Windows file-symlink creation remains unavailable due to host privileges. No privilege change was attempted.
+
+The dashboard redesign already exists in this baseline: floating monochrome sidebar, actual agency branding/role, responsive navigation, checklist, common period filter, four unknown-value summaries and honest unavailable scheduling/actions. It was preserved and build/regression tested, rather than redesigned again. Existing query-budget tests enforce at most two permission queries even with additional roles; client tests verify reuse of the complete workspace response without an extra dashboard request. Current bundle output is entry JavaScript 51.86 kB plus shared Vue runtime 62.01 kB; deferred dashboard page/layout chunks are 11.69/12.02 kB and application CSS is 50.82 kB. No live latency measurement is claimed.
+
+A fresh browser-helper attempt failed before opening a page with OS error 267. Screenshots, live desktop/mobile interaction and console checks are **NOT VERIFIED**. The approved reference image files were not available; their local paths were requested. No replacement design or screenshot-fidelity claim was invented. Permanent full-stack/design/component/performance rules already exist in AGENTS.md, its maintained guideline and [frontend standards](frontend-standards.md#owner-approved-delivery-and-performance-standards); they remain unchanged.
+
+### Remaining gates
+
+- Composer still reports one High Laravel advisory, PKSA-7567-ypy7-f3yn / CVE-2026-142610, affecting locked Laravel 13.43.0. A separately authorized dependency patch is required; this request prohibited version changes.
+- PHPStan remains deferred because the verified configuration is absent; no recovery or bypass was attempted.
+- Live PostgreSQL verification, pending lifecycle schema/activation, approved proof/SMTP delivery, hosted CI and independent review of this patch remain separate gates. PGSQL_TEST_APPROVED remains no. No development/PostgreSQL connection, live migration, real identity, email or session was created here.
+- No production readiness, complete Phase 1 acceptance or independent Antigravity approval follows from these local results.
+
+Manual routes, using only the existing approved local runtime and accounts: /register, /login, /agencies and /dashboard. Production activation, pending schema changes and real delivery remain separate operations. Existing owner-reported browser evidence remains historical, not a newly executed browser test.
+
+### Checkpoint file inventory
+
+One file created and 24 existing files modified. All files outside this authorized set retain their baseline hashes; this includes private environments, vhost.txt, existing UI/theme source, accepted ADRs, dependency manifests/locks, migrations, test safeguards and permanent instruction files. Nothing is staged, committed, pushed, merged or switched.
+
+~~~text
+app/Modules/IdentityAndOrganizations/Actions/ManageAgencyRoles.php
+app/Modules/IdentityAndOrganizations/Actions/ManageInvitations.php
+app/Modules/IdentityAndOrganizations/Actions/RecoverIdentityPassword.php
+app/Modules/IdentityAndOrganizations/Actions/RegisterAgency.php
+app/Modules/IdentityAndOrganizations/Actions/VerifyIdentityEmail.php
+app/Modules/IdentityAndOrganizations/Http/Requests/RegisterAgencyRequest.php
+app/Modules/IdentityAndOrganizations/Providers/IdentityServiceProvider.php
+app/Modules/IdentityAndOrganizations/Repositories/EloquentPlatformDirectory.php
+app/Modules/IdentityAndOrganizations/Services/AgencyAdministration.php
+app/Modules/IdentityAndOrganizations/Services/MemberSessions.php
+app/Modules/IdentityAndOrganizations/Services/PlatformSessions.php
+app/Modules/IdentityAndOrganizations/Services/ProvisionPlatformAdministrator.php
+docs/development/frontend-standards.md
+docs/development/identity-runtime-activation.md
+docs/development/quality-gates.md
+docs/development/source-export-security.md
+docs/testing/testing-strategy.md
+scripts/source-export-policy.ps1
+scripts/test-source-export.ps1
+tests/Feature/Modules/IdentityAndOrganizations/AgencyAdministrationTest.php
+tests/Feature/Modules/IdentityAndOrganizations/IdentityLifecycleTest.php
+tests/Feature/Modules/IdentityAndOrganizations/IdentityWorkflowTest.php
+tests/Feature/Modules/IdentityAndOrganizations/PlatformAdministrationTest.php
+tests/Frontend/identityLifecycle.test.js
+app/Modules/IdentityAndOrganizations/Services/IdentityEmails.php
+~~~
+
+Read-only branch follow-up: integration/pixera-auth-runtime points to 9f1fd3c and is an ancestor of the active HEAD. Its five reviewed baseline security paths are identical to active HEAD before this task's working-tree corrections. The reported fixes therefore were not present on that inactive branch either. This task's patch remains unstaged on richa; no integration, branch switch or separate-worktree modification was performed.
+
+## Redis/Horizon and SMTP integration — 2026-12-04
+
+Work continues on `richa`, preserving the pending development corrections. The authentication integration branch is already an ancestor of `richa`; its registration verification initiation is retained. Registration now tells the user to verify before signing in. SMTP transport exceptions persist a failed delivery status and throw a sanitized queue exception, allowing the existing three attempts/backoff to run. Retries still recheck current token, invitation authority, agency, recipient and expiry; already accepted deliveries remain idempotent.
+
+Horizon 5.52.0 and its two additional dependencies are taken from the existing Horizon integration work. Existing package versions, including the patched Symfony packages, are preserved. Redis enqueueing waits for transaction commit, polling blocks for at most five seconds, identity jobs time out at 30 seconds, Horizon at 60 seconds and Redis reservations at 90 seconds. The production supervisor handles the configured `REDIS_QUEUE` with at most two workers. Snapshot scheduling runs only in production with the Redis queue connection.
+
+The Horizon web dashboard and APIs deny all users in every environment, including local. Queue inspection can reveal sensitive operational data; an operator authorization policy must be reviewed before opening these routes. CLI workers operate independently of dashboard access.
+
+The owner reports Resend SMTP configured on Hostinger for the verified `pixera.in` domain and `info@pixera.in` sender. The existing named SMTP mailer supports this without a Resend SDK. Resend documents `smtp.resend.com`, username `resend`, implicit TLS on port 465 (`MAIL_SCHEME=smtps`) or STARTTLS on 587 (`MAIL_SCHEME=smtp`). Keep TLS required, MAIL_URL empty and credentials private. See [Resend SMTP](https://resend.com/docs/send-with-smtp). No private environment, credentials, APP_KEY, Vhost or production settings were changed or inspected by this integration task.
+
+### Hostinger operator handoff (commands not executed)
+
+Run from the reviewed release directory on Linux with `redis`, `pcntl` and `posix` PHP extensions. Production dependency installation must pass normal platform checks; the two extension exclusions used for Windows-only local tests must never be used for deployment.
+
+```bash
+composer install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts
+composer check-platform-reqs --no-dev
+php artisan package:discover --no-interaction
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+php artisan horizon:terminate
+php artisan horizon:status
+```
+
+Configure the process manager to keep `php artisan horizon` running as the application user from that release directory; graceful deployment termination relies on that manager restarting it. Run `php artisan schedule:run` every minute for snapshots. Do not run a second default-queue worker alongside Horizon. No new schema changes are introduced here; verify the existing identity lifecycle migrations against the intended production ledger before activation and do not reset or roll back populated tables.
+
+Required operational settings are the existing identity runtime/lifecycle/proof/SMTP flags enabled, delivery mode `smtp`, both local bypass/onboarding flags disabled, `QUEUE_CONNECTION=redis`, `REDIS_CLIENT=phpredis`, matching Redis queue/Horizon connection and environment-specific prefixes. Preserve configured Redis credentials and database separation. Use HTTPS APP_URL, production environment, debug off and secure HTTP-only session cookies. These are review instructions, not an authorization to edit production ENV.
+
+Live SMTP receipt, Redis push/pop and Linux Horizon supervisor execution remain unverified here: tests fake mail and use isolated in-memory SQLite, and this Windows host has neither a loopback Redis listener nor Linux process-control extensions. Review the current Composer audit High Laravel advisory (PKSA-7567-ypy7-f3yn / CVE-2026-142610) before production release; this task does not silently update the framework. Configured PHPStan remains unavailable because the previously deferred configuration file is absent.
+
+Executed verification for this integration: complete isolated SQLite Pest suite passed **462 tests / 1,575 assertions**; focused identity/Horizon suite passed **60 tests / 418 assertions**. The native frontend suite passed **90 tests**, with its nine session tests rerun after the registration-copy correction. Production Vite build, explicit-file Pint, Composer strict validation, PHP syntax and whitespace checks passed. Existing locked package versions were compared with HEAD: zero changes; only the three Horizon integration packages were added. Source-security scanning passed 357 current tracked/non-ignored files. Mail tests do not claim real Resend delivery or mailbox receipt. No commit, push, branch switch or release was performed.
+
+Synthetic source-export/security regressions passed **408 checks** outside the sandbox after its link-fixture creation was denied inside the sandbox. Parent-link rejection passed; file-symlink coverage remains unavailable under host privileges. No production data or real credentials were used in those fixtures.

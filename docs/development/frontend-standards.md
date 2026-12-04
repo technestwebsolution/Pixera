@@ -189,3 +189,7 @@ tests/Feature/Modules/IdentityAndOrganizations/DashboardPresentationTest.php
 tests/Frontend/dashboard.test.js
 tests/Frontend/dashboardComponents.test.js
 ~~~
+
+### Authentication verification follow-up (2026-12-04)
+
+The [subsequent focused checkpoint](identity-runtime-activation.md#authentication-verification-checkpoint-2026-12-04) corrects the five source-security categories reported above and records fresh application/scanner evidence. The earlier dashboard verification remains historical. No dashboard, login, registration, agency-selector or token/theme source was redesigned in this follow-up; the committed design remains intact. Fresh frontend tests and production compilation pass. Browser startup still fails with error 267, and reference-image paths remain unavailable, so screenshot fidelity and live responsive/keyboard acceptance are not claimed. The current Laravel advisory, PostgreSQL/SMTP/CI gates and independent patch review remain outstanding.

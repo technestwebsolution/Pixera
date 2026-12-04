@@ -23,13 +23,13 @@ final class ProvisionPlatformAdministrator
         if (! Schema::hasTable('platform_controls')) {
             throw new \RuntimeException('Platform schema is not available.');
         }
-        $email = mb_strtolower(trim($email));
+        $email = IdentityEmails::canonical($email);
         Validator::make(['name' => $name, 'email' => $email, 'password' => $password, 'password_confirmation' => $confirmation],
             ['name' => ['required', 'string', 'max:160'], 'email' => ['required', 'string', 'email:rfc', 'max:254'], 'password' => EstablishPasswordRules::rules()])->validate();
 
         return DB::transaction(function () use ($name, $email, $password) {
             $control = DB::table('platform_controls')->where('id', 1)->lockForUpdate()->firstOrFail();
-            if ($control->bootstrap_completed || PlatformAdministrator::exists() || User::where('email', $email)->exists()) {
+            if ($control->bootstrap_completed || PlatformAdministrator::exists() || IdentityEmails::matching($email)->exists()) {
                 throw ValidationException::withMessages(['bootstrap' => 'Initial provisioning is unavailable for this request.']);
             }
             $user = User::create(['name' => $name, 'email' => $email, 'password' => $password]);

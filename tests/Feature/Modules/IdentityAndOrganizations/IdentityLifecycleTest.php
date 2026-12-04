@@ -18,6 +18,7 @@ use App\Modules\IdentityAndOrganizations\Services\IdentityLifecycleGate;
 use App\Modules\IdentityAndOrganizations\Services\MemberSessions;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Database\QueryException;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -67,7 +68,7 @@ function lifecycleGuest(): void
 }
 function activationBody(string $id, string $token): array
 {
-    return ['invitation_id' => $id, 'token' => $token, 'password' => 'employee-chosen-password', 'password_confirmation' => 'employee-chosen-password'];
+    return ['invitation_id' => $id, 'token' => $token, 'password' => 'synthetic-employee-chosen-password', 'password_confirmation' => 'synthetic-employee-chosen-password'];
 }
 test('activation consumes a purpose-bound invitation with employee-controlled password and explicit selection still required', function () {
     $id = lifecycleInvitation($this);
@@ -82,11 +83,11 @@ test('activation consumes a purpose-bound invitation with employee-controlled pa
     $user->refresh();
     expect($user->identity_status)->toBe('active');
     expect($user->email_verified_at)->not->toBeNull();
-    expect(Hash::check('employee-chosen-password', $user->password))->toBeTrue();
+    expect(Hash::check('synthetic-employee-chosen-password', $user->password))->toBeTrue();
     expect(AgencyInvitation::find($id)->status)->toBe('accepted');
     expect(AgencyMembership::where('user_id', $user->id)->firstOrFail()->onboarding_status)->toBe('ready');
     $this->assertGuest('web');
-    $this->postJson('/api/v1/auth/session', ['email' => $user->email, 'password' => 'employee-chosen-password'])->assertOk();
+    $this->postJson('/api/v1/auth/session', ['email' => $user->email, 'password' => 'synthetic-employee-chosen-password'])->assertOk();
     $this->getJson('/api/v1/dashboard')->assertForbidden();
     $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agency])->assertOk();
     $this->getJson('/api/v1/dashboard')->assertOk();
@@ -203,9 +204,9 @@ test('native password reset consumes its hash rotates remember credentials and d
     $row = DB::table('password_reset_tokens')->where('email', $user->email)->first();
     expect($row->token)->not->toBe($proof['token']);
     expect(Hash::check($proof['token'], $row->token))->toBeTrue();
-    $input = ['email' => $proof['email'], 'token' => $proof['token'], 'password' => 'employee-chosen-password', 'password_confirmation' => 'employee-chosen-password'];
+    $input = ['email' => $proof['email'], 'token' => $proof['token'], 'password' => 'synthetic-employee-chosen-password', 'password_confirmation' => 'synthetic-employee-chosen-password'];
     $this->postJson('/api/v1/auth/password/reset', $input)->assertOk();
-    expect(Hash::check('employee-chosen-password', $user->fresh()->password))->toBeTrue();
+    expect(Hash::check('synthetic-employee-chosen-password', $user->fresh()->password))->toBeTrue();
     expect($user->fresh()->remember_token)->not->toBe($beforeRemember);
     expect($user->fresh()->email_verified_at)->toBeNull();
     expect($member->fresh()->status)->toBe('active');
@@ -223,7 +224,7 @@ test('reset tokens cannot substitute for activation or expire into a successful 
         DB::table('password_reset_tokens')->where('email', $this->owner->email)->update(['purpose' => 'activation']);
     }
     $before = $this->owner->fresh()->password;
-    $this->postJson('/api/v1/auth/password/reset', ['email' => $proof['email'], 'token' => $proof['token'], 'password' => 'employee-chosen-password', 'password_confirmation' => 'employee-chosen-password'])->assertUnprocessable();
+    $this->postJson('/api/v1/auth/password/reset', ['email' => $proof['email'], 'token' => $proof['token'], 'password' => 'synthetic-employee-chosen-password', 'password_confirmation' => 'synthetic-employee-chosen-password'])->assertUnprocessable();
     expect($this->owner->fresh()->password)->toBe($before);
 })->with(['expired', 'purpose']);
 test('password reset rate limits requests without emitting usable tokens', function () {
@@ -238,7 +239,7 @@ test('native session password markers are established at login and stale session
     lifecycleGuest();
     $this->postJson('/api/v1/auth/session', ['email' => $this->owner->email, 'password' => 'synthetic-long-password'])->assertOk();
     expect(app('session.store')->has('password_hash_web'))->toBeTrue();
-    $this->owner->forceFill(['password' => 'changed-synthetic-password'])->save();
+    $this->owner->forceFill(['password' => 'synthetic-changed-password'])->save();
     app('auth')->forgetGuards();
     $this->getJson('/api/v1/me')->assertUnauthorized();
 });
@@ -249,7 +250,7 @@ test('database session revocation deletes only the reset identity sessions', fun
     app(RecoverIdentityPassword::class)->request($user->email);
     [$proof] = lifecycleMailProof($this);
     config(['session.driver' => 'database']);
-    app(RecoverIdentityPassword::class)->reset(['email' => $user->email, 'token' => $proof['token'], 'password' => 'employee-chosen-password', 'password_confirmation' => 'employee-chosen-password']);
+    app(RecoverIdentityPassword::class)->reset(['email' => $user->email, 'token' => $proof['token'], 'password' => 'synthetic-employee-chosen-password', 'password_confirmation' => 'synthetic-employee-chosen-password']);
     expect(DB::table('sessions')->where('id', 'synthetic-reset')->exists())->toBeFalse();
     expect(DB::table('sessions')->where('id', 'synthetic-other')->exists())->toBeTrue();
 });
@@ -372,7 +373,7 @@ test('password reset rejects substituted identity metadata and rolls back on aud
         });
     }
     try {
-        $this->postJson('/api/v1/auth/password/reset', ['email' => $this->owner->email, 'token' => $proof['token'], 'password' => 'employee-chosen-password', 'password_confirmation' => 'employee-chosen-password'])->assertStatus($case === 'identity' ? 422 : 503);
+        $this->postJson('/api/v1/auth/password/reset', ['email' => $this->owner->email, 'token' => $proof['token'], 'password' => 'synthetic-employee-chosen-password', 'password_confirmation' => 'synthetic-employee-chosen-password'])->assertStatus($case === 'identity' ? 422 : 503);
         expect($this->owner->fresh()->password)->toBe($before);
         expect(DB::table('password_reset_tokens')->where('email', $this->owner->email)->exists())->toBeTrue();
     } finally {
@@ -417,10 +418,42 @@ test('SMTP exceptions become safe failed status rather than delivery or proof', 
     $id = lifecycleInvitation($this);
     $job = Queue::pushed(DeliverIdentityMail::class)->last();
     Mail::shouldReceive('mailer')->once()->with('smtp')->andThrow(new RuntimeException('Synthetic transport failure'));
-    $this->app->call([$job, 'handle']);
+    expect(fn () => $this->app->call([$job, 'handle']))->toThrow(RuntimeException::class, 'Identity mail processing failed.');
     expect(AgencyInvitation::find($id)->delivery_status)->toBe('failed');
     expect(AgencyInvitation::find($id)->transport_accepted_at)->toBeNull();
     expect(IdentityAuditEvent::where('event', 'identity.delivery_failed')->count())->toBe(1);
+    Mail::swap(new MailManager($this->app));
+    Mail::fake();
+    $this->app->call([$job, 'handle']);
+    expect(AgencyInvitation::find($id)->delivery_status)->toBe('transport_accepted');
+    $this->app->call([$job, 'handle']);
+    Mail::assertSent(IdentityLifecycleMail::class, 1);
+});
+
+test('registration sends verification before login and recovery replaces the password without changing tenant authority', function () {
+    lifecycleGuest();
+    $input = ['full_name' => 'Synthetic New Owner', 'agency_name' => 'Synthetic New Studio', 'email' => 'new-owner@example.test',
+        'password' => 'synthetic-original-password', 'password_confirmation' => 'synthetic-original-password'];
+    $this->postJson('/api/v1/auth/register', $input)->assertCreated();
+    $user = User::where('email', $input['email'])->firstOrFail();
+    $membership = AgencyMembership::where('user_id', $user->id)->firstOrFail();
+    $this->postJson('/api/v1/auth/session', ['email' => $input['email'], 'password' => $input['password']])->assertUnauthorized();
+    [$verification] = lifecycleMailProof($this);
+    $this->postJson('/api/v1/auth/email/verify', ['verification_url' => $verification['verification']])->assertOk();
+    $this->postJson('/api/v1/auth/session', ['email' => $input['email'], 'password' => $input['password']])->assertOk();
+    $this->getJson('/api/v1/dashboard')->assertForbidden();
+    $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $membership->agency_id])->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $membership->agency_id])->getJson('/api/v1/dashboard')->assertOk();
+    $this->deleteJson('/api/v1/auth/session')->assertOk();
+    lifecycleGuest();
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => $user->email])->assertAccepted();
+    [$reset] = lifecycleMailProof($this);
+    $this->postJson('/api/v1/auth/password/reset', ['email' => $user->email, 'token' => $reset['token'],
+        'password' => 'synthetic-replacement-password', 'password_confirmation' => 'synthetic-replacement-password'])->assertOk();
+    $this->postJson('/api/v1/auth/session', ['email' => $user->email, 'password' => $input['password']])->assertUnauthorized();
+    $this->postJson('/api/v1/auth/session', ['email' => $user->email, 'password' => 'synthetic-replacement-password'])->assertOk();
+    expect(AgencyMembership::where('user_id', $user->id)->count())->toBe(1);
+    expect($membership->fresh()->agency_id)->toBe($membership->agency_id);
 });
 test('unexpected delivery failures are sanitized and recorded without exposing transport details', function () {
     $id = lifecycleInvitation($this);
@@ -486,4 +519,27 @@ test('administrator deactivation of pending membership revokes outstanding activ
     $this->postJson('/api/v1/auth/activation', activationBody($id, $proof['token']))->assertUnprocessable();
     expect($invitation->fresh()->status)->toBe('revoked');
     expect(User::find($invitation->intended_user_id)->identity_status)->toBe('pending_activation');
+});
+
+test('case-insensitive recovery and verification remain bound to the stored legacy identity', function () {
+    $user = User::factory()->create(['email' => 'LegacyLifecycle@Example.Test', 'email_verified_at' => null]);
+    lifecycleGuest();
+
+    $this->postJson('/api/v1/auth/email/verification-notification', ['email' => 'LEGACYLIFECYCLE@example.test'])->assertAccepted();
+    expect(DB::table('identity_email_verifications')->where('user_id', $user->id)->exists())->toBeTrue();
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => 'legacylifecycle@EXAMPLE.TEST'])->assertAccepted();
+    expect(DB::table('password_reset_tokens')->where('email', $user->email)->value('user_id'))->toBe($user->id);
+    expect($user->fresh()->email_verified_at)->toBeNull()->and($user->fresh()->email)->toBe('LegacyLifecycle@Example.Test');
+    Mail::assertNothingSent();
+});
+
+test('case-insensitive invitations preserve explicit recipient identity without granting membership', function () {
+    $legacy = User::factory()->create(['email' => 'LegacyRecipient@Example.Test']);
+    $id = lifecycleInvitation($this, 'LEGACYRECIPIENT@example.test');
+    $invitation = AgencyInvitation::findOrFail($id);
+
+    expect($invitation->intended_user_id)->toBe($legacy->id)
+        ->and($invitation->recipient_email)->toBe('LegacyRecipient@Example.Test')
+        ->and($invitation->onboarding_kind)->toBe('existing_identity');
+    expect(AgencyMembership::where('agency_id', $this->agency)->where('user_id', $legacy->id)->exists())->toBeFalse();
 });

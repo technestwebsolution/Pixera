@@ -16,12 +16,16 @@ class AgencyInvitation extends Model
 
     protected $hidden = ['token_hash', 'authority_hash', 'permission_snapshot', 'local_proof_authorized_at'];
 
+    /**
+     * @return array{permission_snapshot: 'array', expires_at: 'immutable_datetime', accepted_at: 'immutable_datetime', transport_accepted_at: 'immutable_datetime', revoked_at: 'immutable_datetime', local_proof_authorized_at: 'immutable_datetime'}
+     */
     protected function casts(): array
     {
         return ['permission_snapshot' => 'array', 'expires_at' => 'immutable_datetime', 'accepted_at' => 'immutable_datetime',
             'transport_accepted_at' => 'immutable_datetime', 'revoked_at' => 'immutable_datetime', 'local_proof_authorized_at' => 'immutable_datetime'];
     }
 
+    /** @return BelongsToMany<AgencyRole, $this> */
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(AgencyRole::class, 'agency_invitation_roles', 'invitation_id', 'role_id')->withPivot('agency_id');

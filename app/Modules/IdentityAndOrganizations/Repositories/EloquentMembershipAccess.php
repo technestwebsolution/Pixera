@@ -25,7 +25,7 @@ final class EloquentMembershipAccess implements MembershipAccess
                 }
 
                 return new MemberCandidate($principalReference, $membership->agency_id, $membership->id,
-                    $membership->status === 'active' && $membership->agency->status === 'active' && ($membership->onboarding_status ?? 'ready') === 'ready' && ($membership->user?->identity_status ?? 'active') === 'active');
+                    $membership->status === 'active' && $membership->agency->status === 'active' && $membership->onboarding_status === 'ready' && $membership->user->identity_status === 'active');
             })->all();
     }
 }

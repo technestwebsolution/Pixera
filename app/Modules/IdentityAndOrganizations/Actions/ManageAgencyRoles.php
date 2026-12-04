@@ -24,6 +24,9 @@ final class ManageAgencyRoles
                 throw ValidationException::withMessages(['name' => 'A role with this name already exists in the agency.']);
             }
             $keys = $input['permission_keys'] ?? null;
+            if ($keys === null && ($input['status'] ?? null) === 'active' && $role->status !== 'active') {
+                $keys = $role->permissions()->pluck('key')->all();
+            }
             if ($keys !== null) {
                 $this->administration->validatePermissions($actor, $keys);
             }

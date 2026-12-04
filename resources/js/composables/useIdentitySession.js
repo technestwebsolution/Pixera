@@ -121,7 +121,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         } finally { if (ticket === epoch) busy.value = false; }
     }
     function navigate(path) { if (Object.hasOwn({ '/dashboard':1, '/employees':1, '/employees/create':1, '/employees/invitations':1, '/roles':1, '/roles/create':1, '/settings/agency':1 },path) && user.value) { restore(path); return; } epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path); }
-    function registered() { navigate('/login'); notice.value = 'Your studio account was created. Sign in to continue.'; }
+    function registered() { navigate('/login'); notice.value = 'Your studio account was created. Verify your email before signing in. Use Verify email to request another link if needed.'; }
     function dispose() { epoch++; }
     return { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
         restore, authenticated, selectAgency, switchAgency, logout, navigate, registered, dispose };

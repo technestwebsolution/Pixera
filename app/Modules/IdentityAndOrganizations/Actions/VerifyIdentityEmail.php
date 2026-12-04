@@ -7,6 +7,7 @@ namespace App\Modules\IdentityAndOrganizations\Actions;
 use App\Models\User;
 use App\Modules\IdentityAndOrganizations\Jobs\DeliverIdentityMail;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
+use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\IdentityLifecycleGate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -24,8 +25,8 @@ final class VerifyIdentityEmail
         $this->gate->requireEnabled();
         (new Timebox)->call(function () use ($email): void {
             DB::transaction(function () use ($email): void {
-                $user = User::where('email', $email)->where('identity_status', 'active')->lockForUpdate()->first();
-                if ($user === null || $user->hasVerifiedEmail()) {
+                $user = IdentityEmails::find($email, true);
+                if ($user === null || $user->identity_status !== 'active' || $user->hasVerifiedEmail()) {
                     return;
                 }
                 $existing = DB::table('identity_email_verifications')->where('user_id', $user->id)->first();

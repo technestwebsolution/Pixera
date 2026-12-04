@@ -19,11 +19,9 @@ final class PlatformOverviewController
     public function audit(PlatformRequest $r, PlatformDirectory $repo): mixed
     {
         $page = $repo->audit($r->attributes->get(PlatformContext::class), $r->validated());
-        $page->through(function ($row) {
+        foreach ($page->items() as $row) {
             $row->changes = json_decode($row->changes, true, 512, JSON_THROW_ON_ERROR);
-
-            return $row;
-        });
+        }
 
         return response()->json($page);
     }

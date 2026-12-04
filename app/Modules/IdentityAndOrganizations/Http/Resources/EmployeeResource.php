@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Resources;
 
+use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin AgencyMembership */
 final class EmployeeResource extends JsonResource
 {
     public function toArray(Request $request): array

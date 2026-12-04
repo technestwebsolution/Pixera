@@ -29,6 +29,6 @@ final class RegistrationController
             }
         }
 
-        return response()->json(['message' => 'Your studio account was created. Sign in to continue.'], 201);
+        return response()->json(['message' => 'Your studio account was created. Verify your email before signing in.'], 201);
     }
 }

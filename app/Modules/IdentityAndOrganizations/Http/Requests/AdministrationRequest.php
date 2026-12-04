@@ -9,6 +9,8 @@ use Illuminate\Validation\Validator;
 
 abstract class AdministrationRequest extends FormRequest
 {
+    abstract public function rules(): array;
+
     public function authorize(): bool
     {
         return true;

@@ -27,10 +27,10 @@ test('verification accepts only expected relative signed-link shapes in memory',
  assert.equal(invalid.valid,false);
 });
 test('password establishment applies confirmation and existing byte limits without transforming contents',()=>{
- assert.deepEqual(validateEstablishedPassword(' employee-password ',' employee-password '),{});
+ assert.deepEqual(validateEstablishedPassword(' synthetic-employee-password ',' synthetic-employee-password '),{});
  assert.ok(validateEstablishedPassword('short','short').password);
  assert.ok(validateEstablishedPassword('a'.repeat(73),'a'.repeat(73)).password);
- assert.ok(validateEstablishedPassword('employee-password','different').password_confirmation);
+ assert.ok(validateEstablishedPassword('synthetic-employee-password','different').password_confirmation);
 });
 test('delivery language never equates simulation or SMTP acceptance with identity proof',()=>{
  assert.match(deliveryDescription('simulated'),/no email or identity proof/);
@@ -41,14 +41,14 @@ test('disabled operational or proof gates prevent credential submission',async()
  let calls=0;
  for(const flags of [{enabled:false},{proofApproved:false}]) {
   const flow=useIdentityLifecycle(props({...flags,api:{activateEmployee:async()=>{calls++;}}}));
-  flow.form.password='employee-password';flow.form.password_confirmation='employee-password';await flow.submit();
+  flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';await flow.submit();
  }
  assert.equal(calls,0);
 });
 test('actual activation success is shown only after the backend completes and passwords are cleared',async()=>{
  let finish;const pending=new Promise(resolve=>{finish=resolve;});
  const flow=useIdentityLifecycle(props({api:{activateEmployee:async()=>pending}}));
- flow.form.password='employee-password';flow.form.password_confirmation='employee-password';
+ flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';
  const request=flow.submit();assert.equal(flow.busy.value,true);assert.equal(flow.success.value,false);
  finish({message:'Activated.'});await request;
  assert.equal(flow.success.value,true);assert.equal(flow.busy.value,false);assert.equal(flow.form.password,'');assert.equal(flow.form.password_confirmation,'');
@@ -56,18 +56,18 @@ test('actual activation success is shown only after the backend completes and pa
 test('duplicate activation submits do not create duplicate requests',async()=>{
  let finish,calls=0;const pending=new Promise(resolve=>{finish=resolve;});
  const flow=useIdentityLifecycle(props({api:{activateEmployee:async()=>{calls++;return pending;}}}));
- flow.form.password='employee-password';flow.form.password_confirmation='employee-password';
+ flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';
  const first=flow.submit();await flow.submit();assert.equal(calls,1);finish({message:'Activated.'});await first;
 });
 test('backend validation and invalid-link failures never create success',async()=>{
  const flow=useIdentityLifecycle(props({api:{activateEmployee:async()=>{throw new IdentityApiError(422,'Invalid',{token:['Unavailable.']});}}}));
- flow.form.password='employee-password';flow.form.password_confirmation='employee-password';await flow.submit();
+ flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';await flow.submit();
  assert.equal(flow.success.value,false);assert.match(flow.message.value,/invalid, expired/);assert.equal(flow.form.password,'');
 });
 test('late completions cannot restore a disposed activation page',async()=>{
  let finish;const pending=new Promise(resolve=>{finish=resolve;});
  const flow=useIdentityLifecycle(props({api:{activateEmployee:async()=>pending}}));
- flow.form.password='employee-password';flow.form.password_confirmation='employee-password';
+ flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';
  const request=flow.submit();flow.dispose();finish({message:'Activated.'});await request;
  assert.equal(flow.success.value,false);assert.equal(flow.form.password,'');
 });
@@ -75,7 +75,7 @@ test('invitation acceptance requires sign-in and a separate explicit acceptance'
  let accepted=0,logins=0;
  const flow=useIdentityLifecycle(props({page:'/accept-invitation',api:{login:async()=>{logins++;return {data:{user:{id:7,email:'employee@example.test'}}};},acceptInvitation:async()=>{accepted++;return {message:'Accepted.'};}}}));
  await flow.submit();assert.equal(accepted,0);
- flow.form.email='employee@example.test';flow.signInPassword.value='existing-short';
+ flow.form.email='employee@example.test';flow.signInPassword.value='synthetic-existing-short';
  await flow.signIn();assert.equal(logins,1);assert.equal(accepted,0);assert.equal(flow.signInPassword.value,'');
  await flow.submit();assert.equal(accepted,1);assert.equal(flow.success.value,true);
 });
@@ -103,7 +103,7 @@ test('reset and verification API requests use CSRF body fields rather than token
 
 test('unexpected successful HTTP payloads do not produce a false activation confirmation',async()=>{
  const flow=useIdentityLifecycle(props({api:{activateEmployee:async()=>({})}}));
- flow.form.password='employee-password';flow.form.password_confirmation='employee-password';
+ flow.form.password='synthetic-employee-password';flow.form.password_confirmation='synthetic-employee-password';
  await flow.submit();
  assert.equal(flow.success.value,false);assert.match(flow.message.value,/unexpected response/);assert.equal(flow.form.password,'');
 });

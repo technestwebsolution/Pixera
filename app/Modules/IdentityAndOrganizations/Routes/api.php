@@ -48,6 +48,7 @@ if (config('identity.administration_enabled') === true) {
             Route::$method($path, [$controller, $action])->middleware($guard.':'.$permission)->whereUuid(['membership', 'role', 'invitation']);
         }
         Route::get('agency/audit', AgencyAuditController::class)->middleware($guard.':audit.view');
+        require __DIR__.'/settings.php';
     });
 }
 

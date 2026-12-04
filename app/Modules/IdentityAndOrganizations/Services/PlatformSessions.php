@@ -22,7 +22,7 @@ final class PlatformSessions
     {
         $this->sessions->logout($session);
         $guard = Auth::guard('web');
-        $accepted = $guard->attemptWhen(['email' => $input->email(), 'password' => $input->password()], fn ($user) => $user instanceof User && $this->access->eligible($user) !== null);
+        $accepted = $guard->attemptWhen(['id' => ($principal = IdentityEmails::principal($input->email())) === null ? [] : [$principal], 'password' => $input->password()], fn ($user) => $user instanceof User && $this->access->eligible($user) !== null);
         if (! $accepted) {
             throw new AuthenticationException;
         }

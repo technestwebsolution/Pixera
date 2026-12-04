@@ -14,6 +14,7 @@ use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyDirectory;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentAgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentMembershipAccess;
 use App\Modules\IdentityAndOrganizations\Repositories\EloquentPlatformDirectory;
+use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\SimulateIdentityDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ final class IdentityServiceProvider extends ServiceProvider
     {
         $this->app->bind(MembershipAccess::class, EloquentMembershipAccess::class);
         $this->app->bind(AgencyDirectory::class, EloquentAgencyDirectory::class);
+        $this->app->bind(\App\Modules\IdentityAndOrganizations\Contracts\SettingsDirectory::class, \App\Modules\IdentityAndOrganizations\Repositories\EloquentSettingsDirectory::class);
         $this->app->bind(SimulatedIdentityDelivery::class, SimulateIdentityDelivery::class);
         $this->app->bind(AgencyWorkspace::class, EloquentAgencyWorkspace::class);
         $this->app->bind(PlatformDirectory::class, EloquentPlatformDirectory::class);
@@ -51,7 +53,7 @@ final class IdentityServiceProvider extends ServiceProvider
         RateLimiter::for('identity-registration', fn (Request $request) => Limit::perMinute(3)->by('register:'.$request->ip()));
         RateLimiter::for('identity-login', function (Request $request): array {
             $email = $request->input('email');
-            $key = hash('sha256', is_string($email) ? $email : '');
+            $key = hash('sha256', is_string($email) ? IdentityEmails::canonical($email) : '');
 
             return [Limit::perMinute(20)->by('login-ip:'.$request->ip()), Limit::perMinute(5)->by('login-account:'.$key.':'.$request->ip())];
         });

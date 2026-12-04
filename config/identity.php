@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'settings_configuration_enabled' => (bool) env('PIXERA_SETTINGS_CONFIGURATION_ENABLED', false),
     'lifecycle_enabled' => (bool) env('PIXERA_IDENTITY_LIFECYCLE_ENABLED', false),
     'email_link_proof_approved' => (bool) env('PIXERA_EMAIL_LINK_PROOF_APPROVED', false),
     'smtp_sending_enabled' => (bool) env('PIXERA_SMTP_SENDING_ENABLED', false),

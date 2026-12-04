@@ -195,6 +195,7 @@ test('authorized membership edits affect only the target membership and audit th
     $u = platformOperator($this);
     $a = platformAgency();
     $member = $a->memberships()->first();
+    $member->user->forceFill(['email_verified_at' => now()])->save();
     $global = $member->user->name;
     $this->withHeader('X-Pixera-Platform-Agency', $a->id)->patchJson('/api/v1/platform/agencies/'.$a->id.'/memberships/'.$member->id, ['display_name' => 'Studio Alias', 'reason' => 'Approved correction'])->assertOk();
     expect($member->fresh()->display_name)->toBe('Studio Alias')->and($member->user->fresh()->name)->toBe($global);
@@ -295,4 +296,32 @@ test('dual-authority operator reauthenticates explicitly before returning to age
     $this->getJson('/api/v1/platform/me')->assertForbidden();
     $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $a->id])->assertOk();
     $this->getJson('/api/v1/dashboard')->assertOk();
+});
+
+test('platform membership list and detail reads record scoped actor audit evidence', function () {
+    $operator = platformOperator($this);
+    $agency = platformAgency();
+    $member = AgencyMembership::where('agency_id', $agency->id)->firstOrFail();
+
+    $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships')->assertOk();
+    $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships/'.$member->id)->assertOk();
+
+    $events = DB::table('platform_audit_events')->whereIn('event', ['platform.memberships.viewed', 'platform.membership.viewed'])->get();
+    expect($events)->toHaveCount(2);
+    foreach ($events as $event) {
+        expect($event->actor_user_id)->toBe($operator->id)
+            ->and($event->agency_id)->toBe($agency->id)
+            ->and($event->actor_context)->toBe('platform');
+    }
+    expect($events->firstWhere('event', 'platform.membership.viewed')->target_reference)->toBe($member->id);
+});
+
+test('platform membership reads release no data when mandatory audit persistence fails', function () {
+    platformOperator($this);
+    $agency = platformAgency();
+    $member = AgencyMembership::where('agency_id', $agency->id)->firstOrFail();
+    DB::statement('DROP TABLE platform_audit_events');
+
+    $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships')->assertServiceUnavailable()->assertJsonMissingPath('data');
+    $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships/'.$member->id)->assertServiceUnavailable()->assertJsonMissingPath('data');
 });

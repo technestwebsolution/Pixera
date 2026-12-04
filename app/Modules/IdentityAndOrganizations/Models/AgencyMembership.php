@@ -17,6 +17,7 @@ class AgencyMembership extends Model
 
     protected $fillable = ['agency_id', 'user_id', 'status', 'display_name', 'contact_phone', 'onboarding_status'];
 
+    /** @return HasOne<AgencyInvitation, $this> */
     public function latestInvitation(): HasOne
     {
         return $this->hasOne(AgencyInvitation::class, 'membership_id')->latest('created_at');

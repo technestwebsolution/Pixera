@@ -288,3 +288,28 @@ See [executed administration evidence](agency-administration.md#verification-and
 ## P1-11 platform source verification — 2026-12-03
 
 The [platform implementation record](platform-administration.md#verification-and-remaining-gates) records executed local quality results, source inventory and deferred operations. Platform database tests use the existing in-memory isolation guard, both profiles force platform flags off, and guarded PostgreSQL source is not executed here. Passing SQLite/build checks do not authorize activation or certify production proof/MFA/PostgreSQL concurrency. PHPStan remains deferred without recovery.
+
+## Authentication and dashboard checkpoint (2026-12-04)
+
+See [the focused implementation and security record](identity-runtime-activation.md#authentication-verification-checkpoint-2026-12-04). Actual baseline: richa / 32e98fe, clean at entry. The reported bootstrap error was not reproduced: the existing autoloader and PHPUnit/Pest executables work, and all 136 installed packages match composer.lock. No dependency restoration was needed.
+
+| Check | Actual result |
+| --- | --- |
+| Full isolated SQLite Pest | Exit 0; 458 tests, 1,540 assertions |
+| Eleven new application security regressions | Exit 0; eleven tests, 66 assertions |
+| Absolute PHPUnit configuration / unit test path | Exit 0; one test, one assertion |
+| Native frontend suite | Exit 0; 90 tests |
+| Production build | Exit 0; 64 transformed modules |
+| Changed PHP syntax | Exit 0; 17 files |
+| Pint check-only | Exit 0 |
+| Composer strict validation / platform requirements / no-scripts install preview | Exit 0; no install/update/removal |
+| Installed-versus-locked metadata | 136/136; no mismatches or extras |
+| Current / tracked source security | Exit 0; 354 / 353 files |
+| Synthetic export/security regressions | Exit 0; 408 checks; file-symlink execution unavailable |
+| Composer advisory audit | Exit 1; one High Laravel advisory, PKSA-7567-ypy7-f3yn / CVE-2026-142610 |
+| Configured PHPStan | Deferred; original configuration absent; no recovery attempted |
+| Browser screenshots / live responsive acceptance | Unavailable; helper startup error 267 |
+
+Automatic approval review rejected broad dirty-file formatting because it could affect unrelated work. Formatting was instead applied to an explicit list of task-owned PHP files; the final project check passes. No source-security waiver, analyzer suppression, dependency update or application-cache clearing was used. The current High [Laravel advisory](https://github.com/advisories/GHSA-c25c-x5r7-2v5m) requires a separately authorized compatible patch; a successful test suite does not close it.
+
+Production, PostgreSQL, lifecycle/proof/SMTP activation and hosted CI remain separate operational gates. No runtime/private environment, APP_KEY, database target, approval flag or queue infrastructure was changed.
