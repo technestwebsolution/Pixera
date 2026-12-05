@@ -1,0 +1,13 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    # Proposed initial quality standard; raise through reviewed changes.
+    level: 5
+    # Source allow-list intentionally omits vendor, storage and bootstrap/cache.
+    paths:
+        - app
+        - routes
+        - config
+        - bootstrap/app.php
+        - bootstrap/providers.php

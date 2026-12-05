@@ -10,6 +10,7 @@
         </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
+            <exclude>tests/Feature/Postgres</exclude>
         </testsuite>
     </testsuites>
     <source>
@@ -18,17 +19,48 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <server name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false"/>
+        <env name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_PLATFORM_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_IDENTITY_POLICY" value=""/>
+        <env name="PIXERA_PLATFORM_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_IDENTITY_POLICY" value="" force="true"/>
+        <server name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false"/>
+        <server name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false"/>
+        <server name="PIXERA_SMTP_SENDING_ENABLED" value="false"/>
+        <server name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated"/>
+        <env name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false" force="true"/>
+        <env name="PIXERA_SMTP_SENDING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated" force="true"/>
+ <server name="PIXERA_ADMINISTRATION_ENABLED" value="false"/>
+ <server name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false"/>
+ <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
+ <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
+        <server name="APP_ENV" value="testing"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
+        <server name="DB_DATABASE" value=":memory:"/>
+        <server name="DB_URL" value=""/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="SESSION_DRIVER" value="array"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
+        <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="sqlite"/>
-        <env name="DB_DATABASE" value=":memory:"/>
-        <env name="DB_URL" value=""/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
-        <env name="SESSION_DRIVER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

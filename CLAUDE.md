@@ -1,47 +1,9 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Pixera shared agent entry point
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Read [AGENTS.md](AGENTS.md) and follow [the shared AI development workflow](docs/development/ai-agent-workflow.md) before working in this repository. They contain the shared Laravel Boost and Pixera rules; keep rules there rather than duplicating them here.
 
-## Prerequisites
+This is an existing Laravel project with Boost installed. The old first-install bootstrap is obsolete. Do not run installer scripts, reinstall Boost, install dependencies, or change runtime requirements without approval.
 
-Verify that PHP and Composer are available:
+Verify PHP and installed package versions when relevant. On 2026-11-27 local CLI PHP was 8.5.13, Laravel 13.43.0, and Boost 2.10.4. These observations do not establish deployment policy; consult current Composer constraints and the target environment.
 
-```sh
-php -v
-composer -V
-```
-
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+Phase 0.4 reconciliation is complete but pending joint approval. Follow the [shared workflow](docs/development/ai-agent-workflow.md), current [decision register](docs/requirements/decision-register.md) and [provisional Phase 0.5 standards](docs/development/coding-standards.md). Original URS provenance is recorded; the repository placeholder remains empty. Directions do not approve unresolved details or implementation. Preserve accepted ADRs, source wording and phase/security gates.

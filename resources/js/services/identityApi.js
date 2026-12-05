@@ -1,0 +1,66 @@
+export class IdentityApiError extends Error {
+    constructor(status, message, fields = {}) {
+        super(message);
+        this.status = status;
+        this.fields = fields;
+    }
+}
+
+export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
+    let agencyReference = null;
+    async function request(path, method = 'GET', body, extraHeaders = {}, responseType = 'json') {
+        if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
+        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
+        try {
+            if (method !== 'GET') {
+                if (agencyReference && !headers['X-Pixera-Agency']) headers['X-Pixera-Agency'] = agencyReference;
+                const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
+                if (!csrf.ok) throw new IdentityApiError(csrf.status, 'Session initialization failed. Please try again.');
+                const token = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
+                if (!token) throw new IdentityApiError(419, 'Session initialization failed. Refresh the page and try again.');
+                headers['X-XSRF-TOKEN'] = decodeURIComponent(token.slice('XSRF-TOKEN='.length));
+                if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
+            if (response.ok && responseType === 'blob') return response.blob();
+            const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
+            if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
+            return payload;
+        } catch (error) {
+            if (error instanceof IdentityApiError) throw error;
+            throw new IdentityApiError(0, 'Unable to reach Pixera. Check your connection and try again.');
+        }
+    }
+    return {
+        settingsRequest: (path, method = 'GET', body, agency, responseType = 'json') => {
+            if (typeof agency !== 'string' || !agency || !/^(studio(?:\/cover)?|notifications|watermark|lists\/(lead_sources|teams|crew_roles|deliverable_types|leave_types)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) throw new IdentityApiError(400, 'Invalid settings request.');
+            return request('/api/v1/settings/' + path, method, body, { 'X-Pixera-Agency': agency }, responseType);
+        },
+        platformRequest: (path,method='GET',body,agency=null) => request('/api/v1/platform' + path,method,body,agency ? {'X-Pixera-Platform-Agency':agency} : {}),
+        requestPasswordReset: email => request('/api/v1/auth/password/forgot','POST',{email}),
+        resetPassword: input => request('/api/v1/auth/password/reset','POST',input),
+        requestEmailVerification: email => request('/api/v1/auth/email/verification-notification','POST',{email}),
+        verifyEmail: verificationUrl => request('/api/v1/auth/email/verify','POST',{verification_url:verificationUrl}),
+        activateEmployee: input => request('/api/v1/auth/activation','POST',input),
+        acceptInvitation: (id,token) => request('/api/v1/auth/invitations/' + encodeURIComponent(id) + '/accept','POST',{token}),
+        register: data => request('/api/v1/auth/register', 'POST', data),
+        login: (email, password) => request('/api/v1/auth/session', 'POST', { email, password }),
+        me: async () => { const result = await request('/api/v1/me'); agencyReference = result.data?.context?.agency_id || null; return result; },
+        agencies: () => request('/api/v1/agencies'),
+        selectAgency: agencyId => request('/api/v1/auth/agency-context', 'PUT', { agency_id: agencyId }),
+        dashboard: () => request('/api/v1/dashboard'),
+        logout: () => { agencyReference = null; return request('/api/v1/auth/session', 'DELETE'); },
+        settings: () => request('/api/v1/agency/settings'),
+        updateSettings: input => request('/api/v1/agency/settings','PATCH',input),
+        uploadLogo: file => { const form = new FormData(); form.append('logo',file); return request('/api/v1/agency/logo','POST',form); },
+        removeLogo: () => request('/api/v1/agency/logo','DELETE'),
+        list: (kind, filters = {}) => request('/api/v1/' + kind + '?' + new URLSearchParams(Object.entries(filters).filter(([,value]) => value !== '' && value != null))),
+        permissions: () => request('/api/v1/permissions'),
+        createEmployee: (input, invitation = false) => request(invitation ? '/api/v1/invitations' : '/api/v1/employees','POST',input),
+        updateEmployee: (id,input) => request('/api/v1/employees/' + encodeURIComponent(id),'PATCH',input),
+        setEmployeeStatus: (id,active) => request('/api/v1/employees/' + encodeURIComponent(id) + (active ? '/activate' : '/deactivate'),'POST'),
+        invitationAction: (id,action) => { if (!['resend','revoke'].includes(action)) throw new IdentityApiError(400,'Unsupported invitation action.'); return request('/api/v1/invitations/' + encodeURIComponent(id) + '/' + action,'POST'); },
+        saveRole: (input,id) => request('/api/v1/roles' + (id ? '/' + encodeURIComponent(id) : ''),id ? 'PATCH' : 'POST',input),
+        deleteRole: id => request('/api/v1/roles/' + encodeURIComponent(id),'DELETE'),
+    };
+}

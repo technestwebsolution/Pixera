@@ -5,11 +5,11 @@
 
 ## Context
 
-Storix must support users who may belong to multiple agencies. The current Laravel skeleton has no organization, membership, tenant, or tenant-owned business tables yet. The architecture therefore needs to establish the isolation model before those modules and migrations are created.
+Pixera must support users who may belong to multiple agencies. The current Laravel skeleton has no organization, membership, tenant, or tenant-owned business tables yet. The architecture therefore needs to establish the isolation model before those modules and migrations are created.
 
 ## Decision
 
-Storix will use shared-database multi-tenancy. Agencies are the tenant boundary. A user may have memberships in multiple agencies, with membership attributes defining whether and how the user may act for each agency. Each authenticated request that accesses tenant-scoped functionality must resolve one active agency context from the authenticated user's valid memberships.
+Pixera will use shared-database multi-tenancy. Agencies are the tenant boundary. A user may have memberships in multiple agencies, with membership attributes defining whether and how the user may act for each agency. Each authenticated request that accesses tenant-scoped functionality must resolve one active agency context from the authenticated user's valid memberships.
 
 Tenant-owned records will carry an explicit agency/tenant key and will be queried through scoped application boundaries. Global records must be identified deliberately; they must not be treated as tenant-owned by accident. Authorization will combine user identity, membership, role or permission, active tenant, and resource ownership or policy rules.
 
