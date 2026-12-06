@@ -10,6 +10,7 @@ use App\Modules\MediaAndGalleries\DTOs\AuthorizedGalleryPage;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\DTOs\IndexableAssetDescriptor;
 use App\Modules\MediaAndGalleries\DTOs\PrivateAssetHandle;
+use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use RuntimeException;
 
 final class InMemoryAuthorizedAssetSource implements AuthorizedAssetSource
@@ -80,5 +81,20 @@ final class InMemoryAuthorizedAssetSource implements AuthorizedAssetSource
         }
 
         return $authorized;
+    }
+
+    public function assertAssetEligibleForBiometricIndexing(
+        string $agencyId,
+        string $galleryId,
+        string $assetId,
+        int $assetVersion,
+    ): void {
+        foreach ($this->indexable[$agencyId.'|'.$galleryId] ?? [] as $asset) {
+            if ($asset->assetId === $assetId && $asset->assetVersion === $assetVersion) {
+                return;
+            }
+        }
+
+        throw new MediaAccessException('Synthetic asset version is not eligible for biometric indexing.');
     }
 }

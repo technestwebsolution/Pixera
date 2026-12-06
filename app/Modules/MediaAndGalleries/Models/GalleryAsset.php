@@ -22,9 +22,13 @@ final class GalleryAsset extends Model
         'current_version',
         'source_kind',
         'publication_status',
+        'last_intentional_publication_status',
+        'biometric_excluded',
+        'biometric_excluded_at',
         'sort_order',
         'captured_at',
         'published_at',
+        'last_synced_at',
     ];
 
     /** @return array<string, string> */
@@ -32,9 +36,12 @@ final class GalleryAsset extends Model
     {
         return [
             'current_version' => 'integer',
+            'biometric_excluded' => 'boolean',
+            'biometric_excluded_at' => 'immutable_datetime',
             'sort_order' => 'integer',
             'captured_at' => 'immutable_datetime',
             'published_at' => 'immutable_datetime',
+            'last_synced_at' => 'immutable_datetime',
         ];
     }
 

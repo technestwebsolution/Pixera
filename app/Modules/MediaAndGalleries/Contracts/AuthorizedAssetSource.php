@@ -24,4 +24,11 @@ interface AuthorizedAssetSource
      * @return list<AuthorizedGalleryAsset>
      */
     public function filterAuthorizedPublishedAssets(GalleryAccessContext $context, array $assetIds): array;
+
+    public function assertAssetEligibleForBiometricIndexing(
+        string $agencyId,
+        string $galleryId,
+        string $assetId,
+        int $assetVersion,
+    ): void;
 }

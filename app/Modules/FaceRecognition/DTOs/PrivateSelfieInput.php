@@ -20,6 +20,7 @@ final class PrivateSelfieInput implements JsonSerializable
         public readonly string $mimeType,
         public readonly int $byteSize,
         int $maxSelfieBytes = 10485760,
+        public readonly ?string $sourceContentChecksum = null,
     ) {
         foreach ([$agencyId, $galleryId, $subjectId, $localFilePath, $mimeType] as $field) {
             if (trim($field) === '') {

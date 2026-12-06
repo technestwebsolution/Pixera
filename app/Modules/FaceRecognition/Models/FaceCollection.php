@@ -27,6 +27,7 @@ final class FaceCollection extends Model
         'deletion_mode',
         'indexed_photo_count',
         'last_verified_zero_at',
+        'provider_verified_at',
     ];
 
     /** @return array<string, string> */
@@ -36,6 +37,7 @@ final class FaceCollection extends Model
             'index_generation' => 'integer',
             'indexed_photo_count' => 'integer',
             'last_verified_zero_at' => 'immutable_datetime',
+            'provider_verified_at' => 'immutable_datetime',
         ];
     }
 

@@ -22,8 +22,14 @@ final class FaceProviderUsageLog extends Model
         'operation_type',
         'idempotency_key',
         'credits_used',
+        'credits_reserved',
         'estimated_micro_usd',
         'http_status_band',
+        'usage_state',
+        'operation_phase',
+        'billing_period',
+        'pricing_version',
+        'provider_credits_remaining',
         'attempts',
         'recorded_at',
     ];
@@ -33,7 +39,9 @@ final class FaceProviderUsageLog extends Model
     {
         return [
             'credits_used' => 'integer',
+            'credits_reserved' => 'integer',
             'estimated_micro_usd' => 'integer',
+            'provider_credits_remaining' => 'integer',
             'attempts' => 'integer',
             'recorded_at' => 'immutable_datetime',
         ];

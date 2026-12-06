@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
+use App\Modules\MediaAndGalleries\Http\Controllers\FaceIndexingController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveGalleryController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveOAuthController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveSyncController;
+use App\Modules\MediaAndGalleries\Http\Controllers\PrivateMediaDeliveryController;
+use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
+
+if (config('media.google_drive.enabled') === true) {
+    Route::middleware(['auth:sanctum', AuthenticateSession::class])->group(function (): void {
+        Route::get('integrations/google-drive/callback', [GoogleDriveOAuthController::class, 'callback'])
+            ->middleware('throttle:30,1');
+    });
+
+    Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, 'throttle:120,1'])->group(function (): void {
+        $oauth = GoogleDriveOAuthController::class;
+        $gallery = GoogleDriveGalleryController::class;
+        $sync = GoogleDriveSyncController::class;
+        $guard = RequireAgencyPermission::class;
+
+        Route::get('integrations/google-drive/status', [$oauth, 'status'])
+            ->middleware($guard.':agency.settings.view');
+        Route::get('integrations/google-drive/sync-status', [$sync, 'agencyStatus'])
+            ->middleware($guard.':agency.settings.view');
+        Route::post('integrations/google-drive/connect', [$oauth, 'connect'])
+            ->middleware($guard.':agency.settings.update');
+        Route::delete('integrations/google-drive/connection', [$oauth, 'disconnect'])
+            ->middleware($guard.':agency.settings.update');
+
+        Route::get('integrations/google-drive/folders', [$gallery, 'folders'])
+            ->middleware($guard.':agency.settings.view');
+
+        Route::post('galleries/{gallery}/drive-folder/link', [$gallery, 'linkFolder'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/drive-folder/import', [$gallery, 'importFolder'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/upload-intents', [$gallery, 'createUploadIntent'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/upload-intents/{intent}/file', [$gallery, 'uploadFile'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid(['gallery', 'intent']);
+
+        Route::get('galleries/{gallery}/drive-sync/status', [$sync, 'status'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/drive-sync/run', [$sync, 'trigger'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::get('galleries/{gallery}/assets/{asset}/thumbnail', [$sync, 'studioThumbnail'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid(['gallery', 'asset']);
+    });
+
+    Route::middleware('throttle:120,1')->group(function (): void {
+        Route::get('gallery-access/{gallery}/full', [PrivateMediaDeliveryController::class, 'showFullGallery'])
+            ->whereUuid('gallery');
+        Route::get('gallery-access/{gallery}/assets/{asset}/media', [PrivateMediaDeliveryController::class, 'streamAsset'])
+            ->whereUuid(['gallery', 'asset']);
+        Route::get('gallery-access/{gallery}/assets/{asset}/thumbnail', [PrivateMediaDeliveryController::class, 'streamThumbnail'])
+            ->whereUuid(['gallery', 'asset']);
+    });
+}
+
+if (config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
+    if (config('media.google_drive.enabled') !== true) {
+        Route::middleware('throttle:120,1')->group(function (): void {
+            Route::get('gallery-access/{gallery}/full', [PrivateMediaDeliveryController::class, 'showFullGallery'])
+                ->whereUuid('gallery');
+            Route::get('gallery-access/{gallery}/assets/{asset}/media', [PrivateMediaDeliveryController::class, 'streamAsset'])
+                ->whereUuid(['gallery', 'asset']);
+            Route::get('gallery-access/{gallery}/assets/{asset}/thumbnail', [PrivateMediaDeliveryController::class, 'streamThumbnail'])
+                ->whereUuid(['gallery', 'asset']);
+        });
+    }
+    Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, 'throttle:120,1'])->group(function (): void {
+        $guard = RequireAgencyPermission::class;
+        $face = FaceIndexingController::class;
+
+        Route::get('galleries/{gallery}/face-indexing/status', [$face, 'status'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/face-indexing/request', [$face, 'requestIndexing'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/face-indexing/pause', [$face, 'pause'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/face-indexing/resume', [$face, 'resume'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/face-indexing/retry-failed', [$face, 'retryFailed'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+    });
+}

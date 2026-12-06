@@ -37,6 +37,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
         ?string $externalRevisionId = null,
         ?string $privateStoragePath = null,
         string $publicationStatus = 'published',
+        ?string $externalParentFolderId = null,
     ): GalleryAsset {
         return DB::transaction(function () use (
             $agencyId,
@@ -53,6 +54,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
             $externalRevisionId,
             $privateStoragePath,
             $publicationStatus,
+            $externalParentFolderId,
         ): GalleryAsset {
             $gallery = $this->requireGallery($agencyId, $galleryId);
 
@@ -63,11 +65,44 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
                 ->first();
 
             if ($object === null) {
-                $object = $this->createObjectWithInitialVersion(
-                    agencyId: $agencyId,
-                    storageConnectionId: $storageConnectionId,
-                    sourceKind: $sourceKind,
-                    externalFileId: $externalFileId,
+                try {
+                    $object = DB::transaction(fn (): StorageObject => $this->createObjectWithInitialVersion(
+                        agencyId: $agencyId,
+                        storageConnectionId: $storageConnectionId,
+                        sourceKind: $sourceKind,
+                        externalFileId: $externalFileId,
+                        externalParentFolderId: $externalParentFolderId,
+                        originalFilename: $originalFilename,
+                        mimeType: $mimeType,
+                        byteSize: $byteSize,
+                        contentChecksum: $contentChecksum,
+                        width: $width,
+                        height: $height,
+                        externalRevisionId: $externalRevisionId,
+                        privateStoragePath: $privateStoragePath,
+                    ));
+                } catch (QueryException) {
+                    $object = StorageObject::query()
+                        ->where('agency_id', $agencyId)
+                        ->where('storage_connection_id', $storageConnectionId)
+                        ->where('external_file_id', $externalFileId)
+                        ->firstOrFail();
+                    $object = $this->syncObjectVersion(
+                        object: $object,
+                        originalFilename: $originalFilename,
+                        mimeType: $mimeType,
+                        byteSize: $byteSize,
+                        contentChecksum: $contentChecksum,
+                        width: $width,
+                        height: $height,
+                        externalRevisionId: $externalRevisionId,
+                        privateStoragePath: $privateStoragePath,
+                        externalParentFolderId: $externalParentFolderId,
+                    );
+                }
+            } else {
+                $object = $this->syncObjectVersion(
+                    object: $object,
                     originalFilename: $originalFilename,
                     mimeType: $mimeType,
                     byteSize: $byteSize,
@@ -76,17 +111,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
                     height: $height,
                     externalRevisionId: $externalRevisionId,
                     privateStoragePath: $privateStoragePath,
-                );
-            } else {
-                $object = $this->syncObjectVersion(
-                    object: $object,
-                    mimeType: $mimeType,
-                    byteSize: $byteSize,
-                    contentChecksum: $contentChecksum,
-                    width: $width,
-                    height: $height,
-                    externalRevisionId: $externalRevisionId,
-                    privateStoragePath: $privateStoragePath,
+                    externalParentFolderId: $externalParentFolderId,
                 );
             }
 
@@ -124,7 +149,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
         }
 
         try {
-            return MediaUploadIntent::query()->create([
+            return DB::transaction(static fn (): MediaUploadIntent => MediaUploadIntent::query()->create([
                 'agency_id' => $agencyId,
                 'gallery_id' => $galleryId,
                 'idempotency_key' => $idempotencyKey,
@@ -135,7 +160,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
                 'status' => 'pending',
                 'initiated_by_user_id' => $initiatedByUserId,
                 'expires_at' => $expiresAt ?? now()->addHour(),
-            ]);
+            ]));
         } catch (QueryException) {
             return MediaUploadIntent::query()
                 ->where('agency_id', $agencyId)
@@ -202,6 +227,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
                 storageConnectionId: null,
                 sourceKind: 'direct_upload',
                 externalFileId: null,
+                externalParentFolderId: null,
                 originalFilename: (string) $intent->original_filename,
                 mimeType: $validated['mime_type'],
                 byteSize: $validated['byte_size'],
@@ -249,6 +275,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
         ?string $storageConnectionId,
         string $sourceKind,
         ?string $externalFileId,
+        ?string $externalParentFolderId,
         string $originalFilename,
         string $mimeType,
         int $byteSize,
@@ -263,6 +290,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
             'storage_connection_id' => $storageConnectionId,
             'source_kind' => $sourceKind,
             'external_file_id' => $externalFileId,
+            'external_parent_folder_id' => $externalParentFolderId,
             'current_version' => 1,
             'original_filename' => $originalFilename,
             'mime_type' => $mimeType,
@@ -293,6 +321,7 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
 
     private function syncObjectVersion(
         StorageObject $object,
+        string $originalFilename,
         string $mimeType,
         int $byteSize,
         string $contentChecksum,
@@ -300,8 +329,21 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
         ?int $height,
         ?string $externalRevisionId,
         ?string $privateStoragePath,
+        ?string $externalParentFolderId,
     ): StorageObject {
+        $parentChanged = $externalParentFolderId !== null && $object->external_parent_folder_id !== $externalParentFolderId;
+        $nameChanged = $object->original_filename !== $originalFilename;
+        $statusChanged = $object->status !== 'active';
+
         if ((string) $object->content_checksum === $contentChecksum) {
+            if ($parentChanged || $nameChanged || $statusChanged) {
+                $object->forceFill([
+                    'original_filename' => $originalFilename,
+                    'external_parent_folder_id' => $externalParentFolderId ?? $object->external_parent_folder_id,
+                    'status' => 'active',
+                ])->save();
+            }
+
             return $object;
         }
 
@@ -323,12 +365,15 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
 
         $object->forceFill([
             'current_version' => $nextVersion,
+            'original_filename' => $originalFilename,
+            'external_parent_folder_id' => $externalParentFolderId ?? $object->external_parent_folder_id,
             'mime_type' => $mimeType,
             'byte_size' => $byteSize,
             'width' => $width,
             'height' => $height,
             'content_checksum' => $contentChecksum,
             'private_storage_path' => $privateStoragePath ?? $object->private_storage_path,
+            'status' => 'active',
         ])->save();
 
         return $object;
@@ -347,13 +392,27 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
             ->where('storage_object_id', $object->id)
             ->first();
 
-        $publishedAt = $publicationStatus === 'published' ? now() : null;
+        $now = now();
+        $intentionalDefault = in_array($publicationStatus, ['draft', 'published', 'hidden'], true)
+            ? $publicationStatus
+            : 'published';
 
         if ($existing !== null) {
+            $currentStatus = (string) $existing->publication_status;
+            $restoredStatus = $currentStatus === 'unavailable'
+                ? ((string) ($existing->last_intentional_publication_status ?? $intentionalDefault))
+                : $currentStatus;
+
+            $preservedIntentional = in_array($restoredStatus, ['draft', 'published', 'hidden'], true)
+                ? $restoredStatus
+                : $existing->last_intentional_publication_status;
+
             $existing->forceFill([
                 'current_version' => (int) $object->current_version,
-                'publication_status' => $publicationStatus,
-                'published_at' => $existing->published_at ?? $publishedAt,
+                'publication_status' => $restoredStatus,
+                'last_intentional_publication_status' => $preservedIntentional,
+                'published_at' => $existing->published_at ?? ($restoredStatus === 'published' ? $now : null),
+                'last_synced_at' => $now,
             ])->save();
 
             return $existing;
@@ -365,9 +424,11 @@ final class EloquentAssetRegistrationRepository implements AssetRegistrationRepo
             'storage_object_id' => $object->id,
             'current_version' => (int) $object->current_version,
             'source_kind' => $sourceKind,
-            'publication_status' => $publicationStatus,
+            'publication_status' => $intentionalDefault,
+            'last_intentional_publication_status' => $intentionalDefault,
             'sort_order' => 0,
-            'published_at' => $publishedAt,
+            'published_at' => $intentionalDefault === 'published' ? $now : null,
+            'last_synced_at' => $now,
         ]);
     }
 }

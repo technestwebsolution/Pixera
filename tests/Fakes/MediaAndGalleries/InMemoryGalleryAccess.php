@@ -8,6 +8,8 @@ use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessRequest;
+use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
+use App\Modules\MediaAndGalleries\Enums\GalleryAuthorizationKind;
 
 final class InMemoryGalleryAccess implements GalleryAccess
 {
@@ -60,6 +62,37 @@ final class InMemoryGalleryAccess implements GalleryAccess
             watermarkRequired: true,
             principalId: $request->principalId,
         );
+    }
+
+    public function authorizeByCapabilityToken(
+        string $agencyId,
+        string $galleryId,
+        string $rawCapability,
+        GalleryAccessMode $requestedMode,
+    ): GalleryAccessContext {
+        if (trim($rawCapability) === '') {
+            throw new BiometricAuthorizationException('Gallery grant is missing or revoked.');
+        }
+
+        return $this->authorize(new GalleryAccessRequest(
+            agencyId: $agencyId,
+            galleryId: $galleryId,
+            subjectId: 'guest-'.$rawCapability,
+            authorizationKind: GalleryAuthorizationKind::Guest,
+            authorizationId: 'grant-'.$rawCapability,
+            requestedMode: $requestedMode,
+        ));
+    }
+
+    public function authorizedGalleryMetadata(string $agencyId, string $galleryId): ?array
+    {
+        return [
+            'title' => 'Synthetic Gallery',
+            'full_gallery_enabled' => true,
+            'face_recognition_enabled' => true,
+            'biometric_indexing_authorized' => true,
+            'expires_at' => null,
+        ];
     }
 
     public function assertSubjectEligible(GalleryAccessContext $context): void

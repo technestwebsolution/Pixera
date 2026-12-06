@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Repositories;
 
+use App\Modules\FaceRecognition\Contracts\BiometricTempCleanup;
 use App\Modules\FaceRecognition\Contracts\ConsentLifecycle;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Models\BiometricConsent;
+use App\Modules\FaceRecognition\Models\FaceSearchSession;
 use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
@@ -19,6 +21,7 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
 {
     public function __construct(
         private readonly GalleryAccess $galleryAccess,
+        private readonly ?BiometricTempCleanup $cleanup = null,
     ) {}
 
     public function grantConsent(
@@ -95,10 +98,33 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
                 ->whereIn('status', ['staged', 'consumed'])
                 ->update([
                     'status' => 'purged',
+                    'physical_cleanup_status' => 'deletion_requested',
                     'purged_at' => $now,
                     'updated_at' => $now,
                 ]);
+
+            FaceSearchSession::query()
+                ->where('agency_id', $context->agencyId)
+                ->where('gallery_id', $context->galleryId)
+                ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
+                ->whereIn('status', ['queued', 'running', 'succeeded', 'no_face', 'low_quality_selfie', 'multi_face', 'no_match', 'low_confidence'])
+                ->update([
+                    'status' => 'cancelled',
+                    'execution_phase' => 'cancelled',
+                    'execution_claim_token' => null,
+                    'execution_lease_expires_at' => null,
+                    'selfie_digest' => null,
+                    'cancelled_at' => $now,
+                    'updated_at' => $now,
+                ]);
         });
+
+        try {
+            $this->cleanup?->purgeSubjectSelfies($context->agencyId, $context->galleryId, $context->subjectId);
+        } catch (\Throwable) {
+            // Consent withdrawal already committed fail-closed; retryable cleanup job reconciles failed unlinks.
+        }
     }
 
     public function hasActiveConsent(GalleryAccessContext $context): bool

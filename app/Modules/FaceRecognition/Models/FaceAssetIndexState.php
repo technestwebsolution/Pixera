@@ -26,10 +26,22 @@ final class FaceAssetIndexState extends Model
         'provider_account_namespace',
         'index_generation',
         'provider_photo_id',
+        'operation_id',
+        'idempotency_key',
         'status',
         'faces_detected_count',
+        'indexed_face_count',
+        'rejected_face_count',
+        'model_version',
         'last_error_code',
+        'attempts',
+        'claimed_by',
+        'claim_token',
+        'claim_generation',
+        'lease_expires_at',
+        'last_attempted_at',
         'indexed_at',
+        'reconciled_at',
     ];
 
     /** @return array<string, string> */
@@ -39,7 +51,14 @@ final class FaceAssetIndexState extends Model
             'asset_version' => 'integer',
             'index_generation' => 'integer',
             'faces_detected_count' => 'integer',
+            'indexed_face_count' => 'integer',
+            'rejected_face_count' => 'integer',
+            'attempts' => 'integer',
+            'claim_generation' => 'integer',
+            'lease_expires_at' => 'immutable_datetime',
+            'last_attempted_at' => 'immutable_datetime',
             'indexed_at' => 'immutable_datetime',
+            'reconciled_at' => 'immutable_datetime',
         ];
     }
 

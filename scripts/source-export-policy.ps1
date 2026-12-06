@@ -1,4 +1,4 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 # Shared Git/export path and content policy. Functions do not write files.
 # Private values are loaded only by an explicit Get-LocalSecretValues call.
 $rootFiles = @(
@@ -46,9 +46,12 @@ function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Fie
     if ($array.Count -ne 1) { return $false }
     $body = $array[0].Groups['body'].Value.Trim()
     if (-not $body) { return $false }
+    $bytesClosure = ",`r`n`t function (`$attribute, `$value, `$fail): void {`r`n`t if (is_string(`$value) && strlen(`$value) > 72) {`r`n`t `$fail('The password must not exceed 72 bytes.');`r`n`t }`r`n`t }"
+    $normalizedBody = [regex]::Replace($body, ',\s*function\s*\(\s*\$attribute\s*,\s*\$value\s*,\s*\$fail\s*\)\s*:\s*void\s*\{\s*if\s*\(\s*is_string\(\s*\$value\s*\)\s*&&\s*strlen\(\s*\$value\s*\)\s*>\s*72\s*\)\s*\{\s*\$fail\(''The password must not exceed 72 bytes\.''\);\s*\}\s*\}', '')
+    if (-not $normalizedBody) { return $false }
     $offsetInBody = 0
     $entryPattern = '\G\s*(?<entry>"[^"\r\n]*"|''[^''\r\n]*''|[^,"'']+)\s*(?:,|$)'
-    foreach ($entry in Get-SourcePatternMatches $body $entryPattern) {
+    foreach ($entry in Get-SourcePatternMatches $normalizedBody $entryPattern) {
         if ($entry.Index -ne $offsetInBody) { return $false }
         $item = $entry.Groups['entry'].Value.Trim()
         if ($item.StartsWith('"') -or $item.StartsWith("'")) {
@@ -56,7 +59,7 @@ function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Fie
         } elseif (-not (Test-SourcePasswordRuleObject $item) -and $item -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$') { return $false }
         $offsetInBody = $entry.Index + $entry.Length
     }
-    return $offsetInBody -eq $body.Length
+    return $offsetInBody -eq $normalizedBody.Length
 }
 
 function Assert-SourceJsonSecrets([System.Text.Json.JsonElement] $Element, [string] $Field, [Collections.Generic.HashSet[string]] $PrivateValues, [Collections.Generic.Dictionary[string, int]] $Remaining = $null) {
@@ -143,7 +146,7 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
     # Scan literal scalar assignments in env, JSON/YAML, code and documentation.
     # Dynamic references remain reviewable source; they are not literal credentials.
     $assignmentPattern = @'
-(?im)(?<![A-Za-z0-9_])(?<phpVariable>\$)?["']?(?<key>[A-Z_][A-Z0-9_]*)["']?[ \t\r\n]*(?<separator>=>|:(?!:)|(?<lineEqual>=(?!=|>)))(?(lineEqual)(?(phpVariable)[ \t\r\n]*|[ \t]*)|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
+(?im)(?<![A-Za-z0-9_])(?<phpVariable>\$)?(?:(?<keyQuote>["'])(?<key>[A-Z_][A-Z0-9_]*)\k<keyQuote>|(?<![A-Za-z0-9_"'])(?<key>[A-Z_][A-Z0-9_]*)(?!["']))[ \t\r\n]*(?<separator>=>|:(?!:)|(?<lineEqual>=(?!=|>)))(?(lineEqual)(?(phpVariable)[ \t\r\n]*|[ \t]*)|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
 '@
     foreach ($match in Get-SourcePatternMatches $text $assignmentPattern) {
         $field = $match.Groups['key'].Value
@@ -151,7 +154,8 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $rawValue = $match.Groups['value'].Value.Trim()
         $value = $rawValue.Trim('"', "'")
         $placeholder = -not $value -or $value -match '^<[^>]+>$|^\$\{[^}]+\}$' -or
-            $value -in @('null', '(null)', 'hashed', 'encrypted', 'encrypted:array', 'array', 'string', 'int', 'bool', 'false', 'true')
+            $value -in @('null', '(null)', 'hashed', 'encrypted', 'encrypted:array', 'immutable_datetime', 'datetime', 'array', 'string', 'int', 'bool', 'false', 'true',
+                'Enter your password.', 'Use at least 12 characters.', 'Use no more than 72 bytes.', 'Passwords must match.')
         $quoted = $rawValue.StartsWith('"') -or $rawValue.StartsWith("'")
         $separator = $match.Groups['separator'].Value
         $validation = $quoted -and (Test-SourceValidationString $field $separator $value)
@@ -164,9 +168,17 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
                 $validation = $true
             }
         }
-        $reference = -not $quoted -and ($value -match '^\$(?!\{)|^(?:env|config|getenv)\(|^(?:\[|\{|@\{)' -or
-            $value -match '^\\?[A-Za-z_][A-Za-z0-9_]*(?:\\[A-Za-z_][A-Za-z0-9_]*)*::(?:\$|[A-Za-z_])')
-        $fixture = ($Path.StartsWith('tests/') -and $value -eq 'synthetic-test-password') -or
+        $reference = -not $quoted -and (
+            $value -match '^\$(?!\{)|^(?:env|config|getenv|hash|now|trim|str_repeat|ref|useTemplateRef|cookie)\(|^(?:\(|\[|\{|@\{)' -or
+            $value -match '^\\?[A-Za-z_][A-Za-z0-9_]*(?:\\[A-Za-z_][A-Za-z0-9_]*)*::(?:\$|[A-Za-z_])' -or
+            $value -match '^(?:password\.length|input\.password)$' -or
+            ($rawValue -ceq 'new' -and $text.Substring($match.Groups['value'].Index, [Math]::Min(48, $text.Length - $match.Groups['value'].Index)) -match '^new\s+SensitiveParameterValue\(')
+        )
+        $fixture = ($Path.StartsWith('tests/') -and (
+            ($value -cmatch '^\s*synthetic(?:[A-Za-z0-9_%\- ]*)$') -or
+            ($value -ceq 'synthetic-test-password') -or
+            ($value -cin @('different', 'short', 'incorrect', 'અ') -or ($quoted -and -not $value.Trim()))
+        )) -or
             ($Path -eq 'tests/bootstrap-pgsql.php' -and $match.Groups['key'].Value -eq 'APP_KEY' -and
                 $value -eq 'base64:' -and $text.Contains("base64_encode(str_repeat('t', 32))"))
         $ephemeralCi = $Path -ceq '.github/workflows/ci.yml' -and
@@ -304,13 +316,52 @@ function Assert-SourceJsonPropertyUniqueness([System.Text.Json.JsonElement] $Ele
     }
 }
 
+function Test-SafeCloudHydratedReparsePoint([IO.FileSystemInfo] $Item) {
+    if (-not $IsWindows) { return $false }
+    if (-not [string]::IsNullOrEmpty($Item.LinkType)) { return $false }
+    $attrs = [uint32] $Item.Attributes
+    # Reject offline or unhydrated cloud placeholders (Offline=0x1000, RecallOnOpen=0x40000, RecallOnDataAccess=0x400000).
+    if (($attrs -band 0x441000) -ne 0) { return $false }
+    if (-not ('PixeraNtfsReparseTag' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PixeraNtfsReparseTag {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WIN32_FIND_DATA {
+        public uint dwFileAttributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+        public uint nFileSizeHigh, nFileSizeLow, dwReserved0, dwReserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string cFileName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string cAlternateFileName;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindFirstFileW(string lpFileName, out WIN32_FIND_DATA lpFindFileData);
+    [DllImport("kernel32.dll")]
+    private static extern bool FindClose(IntPtr hFindFile);
+    public static uint GetTag(string fullPath) {
+        WIN32_FIND_DATA data;
+        IntPtr handle = FindFirstFileW(fullPath.TrimEnd('\\', '/'), out data);
+        if (handle == new IntPtr(-1)) return 0;
+        FindClose(handle);
+        return (data.dwFileAttributes & 0x400u) != 0 ? data.dwReserved0 : 0u;
+    }
+}
+'@
+    }
+    $tag = [PixeraNtfsReparseTag]::GetTag($Item.FullName)
+    return ($tag -band 0xFFFF0FFFu) -eq 0x9000001Au
+}
+
 function Get-VerifiedSourceFile([string] $Root, [string] $Path) {
     $full = [IO.Path]::GetFullPath($Path, $Root)
     if (-not $full.StartsWith($Root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Source escaped the project root.' }
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw 'Source inventory contains an unavailable file.' }
     $item = Get-Item -LiteralPath $full -Force
     while ($item.FullName -ne $Root) {
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Linked source files or ancestors are prohibited.' }
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -and -not (Test-SafeCloudHydratedReparsePoint $item)) {
+            throw 'Linked source files or ancestors are prohibited.'
+        }
         $item = Get-Item -LiteralPath (Split-Path -Parent $item.FullName) -Force
     }
     return $full

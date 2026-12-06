@@ -10,6 +10,7 @@ final readonly class FaceSearchProviderResult
 {
     /**
      * @param  list<FaceMatchCandidate>  $matches
+     * @param  array<string, mixed>  $httpTelemetry
      */
     public function __construct(
         public string $providerCollectionId,
@@ -18,5 +19,6 @@ final readonly class FaceSearchProviderResult
         public ?string $modelVersion = null,
         public ?int $creditsRemaining = null,
         public bool $truncated = false,
+        public array $httpTelemetry = [],
     ) {}
 }

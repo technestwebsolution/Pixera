@@ -20,11 +20,17 @@ use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Enums\FaceSearchReason;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
+use App\Modules\FaceRecognition\Services\FaceProviderConcurrencyGovernor;
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\TransferStats;
+use GuzzleHttp\TransportSharing;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Collection;
 use InvalidArgumentException;
+use ReflectionProperty;
 use SensitiveParameter;
 use SensitiveParameterValue;
 
@@ -44,6 +50,11 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
     private readonly string $validatedBaseUrl;
 
+    private ?CurlHandler $persistentHandler = null;
+
+    /** @var array<string, mixed> */
+    private array $lastHttpTelemetry = [];
+
     public function __construct(
         private readonly HttpFactory $http,
         string $baseUrl,
@@ -51,6 +62,8 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         private readonly int $connectTimeout = 5,
         private readonly int $timeout = 30,
         private readonly int $maxImageBytes = 31457280,
+        private readonly ?FaceProviderConcurrencyGovernor $governor = null,
+        private readonly string $accountNamespace = 'sightradar-default',
     ) {
         $this->validatedBaseUrl = $this->validateBaseUrl($baseUrl);
         $this->protectedCredential = new SensitiveParameterValue($credential ?? '');
@@ -63,6 +76,8 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
     public function healthCheck(): bool
     {
+        $this->governor?->consumeRequestRateSlot($this->providerName(), $this->accountNamespace);
+
         try {
             $response = $this->http
                 ->baseUrl($this->validatedBaseUrl)
@@ -166,7 +181,10 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         );
 
         $this->throwIfUnsuccessful($response);
+        $tJsonStart = hrtime(true);
         $data = $this->requireJsonArray($response, 'indexPhoto');
+        $jsonParseMs = round((hrtime(true) - $tJsonStart) / 1_000_000, 2);
+        $telemetry = $this->finalizeTelemetry($response, $jsonParseMs);
 
         $returnedCollectionId = $this->requireString($data, 'collection_id', 'indexPhoto');
         $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
@@ -213,6 +231,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             faces: $faces,
             modelVersion: isset($data['model_version']) && is_string($data['model_version']) ? $data['model_version'] : null,
             creditsRemaining: $this->extractCreditsRemaining($response),
+            httpTelemetry: $telemetry,
         );
     }
 
@@ -242,7 +261,10 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         );
 
         $this->throwIfUnsuccessful($response);
+        $tJsonStart = hrtime(true);
         $data = $this->requireJsonArray($response, 'searchBySelfie');
+        $jsonParseMs = round((hrtime(true) - $tJsonStart) / 1_000_000, 2);
+        $telemetry = $this->finalizeTelemetry($response, $jsonParseMs);
 
         $returnedCollectionId = $this->requireString($data, 'collection_id', 'searchBySelfie');
         $this->assertCollectionMatches($collection->externalCollectionId, $returnedCollectionId);
@@ -281,6 +303,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         $reason = match ($rawReason) {
             'no_face' => FaceSearchReason::NoFace,
             'low_quality_selfie' => FaceSearchReason::LowQualitySelfie,
+            'multi_face', 'multiple_faces' => FaceSearchReason::MultiFace,
             'point_not_found' => FaceSearchReason::PointNotFound,
             default => $matches === [] ? FaceSearchReason::NoMatch : FaceSearchReason::Matched,
         };
@@ -291,7 +314,8 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             reason: $reason,
             modelVersion: isset($data['model_version']) && is_string($data['model_version']) ? $data['model_version'] : null,
             creditsRemaining: $this->extractCreditsRemaining($response),
-            truncated: count($matches) >= $limit,
+            truncated: isset($data['truncated']) ? (bool) $data['truncated'] : (count($matches) >= $limit),
+            httpTelemetry: $telemetry,
         );
     }
 
@@ -431,13 +455,181 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             throw FaceProviderException::unauthorized();
         }
 
-        return $this->http
+        $this->lastHttpTelemetry = [];
+        $curlOptions = [
+            CURLOPT_FORBID_REUSE => false,
+            CURLOPT_FRESH_CONNECT => false,
+        ];
+
+        $options = [
+            'allow_redirects' => false,
+            'verify' => true,
+            'curl' => $curlOptions,
+            'on_stats' => function (TransferStats $stats): void {
+                $this->recordTransferStats($stats);
+            },
+        ];
+        if (defined('CURL_HTTP_VERSION_2TLS')) {
+            $options['version'] = '2.0';
+        }
+
+        $pending = $this->http
             ->baseUrl($this->validatedBaseUrl)
             ->withToken($credential)
-            ->withOptions(['allow_redirects' => false])
+            ->withHeaders(['Connection' => 'keep-alive'])
             ->connectTimeout($this->connectTimeout)
             ->timeout($this->timeout)
             ->acceptJson();
+
+        if (! $this->hasFakeStubs()) {
+            $pending->setHandler($this->persistentCurlHandler());
+        }
+
+        return $pending->withOptions($options);
+    }
+
+    private function hasFakeStubs(): bool
+    {
+        try {
+            $prop = new ReflectionProperty(HttpFactory::class, 'stubCallbacks');
+            $stubs = $prop->getValue($this->http);
+
+            return $stubs instanceof Collection && $stubs->isNotEmpty();
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    private function persistentCurlHandler(): CurlHandler
+    {
+        if ($this->persistentHandler === null) {
+            $this->persistentHandler = new CurlHandler([
+                'max_idle_handles' => 5,
+                'transport_sharing' => TransportSharing::HANDLER_PREFER,
+            ]);
+        }
+
+        return $this->persistentHandler;
+    }
+
+    private function recordTransferStats(TransferStats $stats): void
+    {
+        $handler = $stats->getHandlerStats();
+        if ($handler === []) {
+            $this->lastHttpTelemetry = [
+                'transfer_total_ms' => round($stats->getTransferTime() * 1000, 2),
+                'connection_reused' => null,
+            ];
+
+            return;
+        }
+
+        $dnsS = $this->resolveHandlerSeconds($handler, 'namelookup_time_us', 'namelookup_time', 0.0);
+        $connectS = max($dnsS, $this->resolveHandlerSeconds($handler, 'connect_time_us', 'connect_time', $dnsS));
+        $appConnectS = max($connectS, $this->resolveHandlerSeconds($handler, 'appconnect_time_us', 'appconnect_time', $connectS));
+        $preTransferS = max($appConnectS, $this->resolveHandlerSeconds($handler, 'pretransfer_time_us', 'pretransfer_time', $appConnectS));
+        $startTransferS = max($preTransferS, $this->resolveHandlerSeconds($handler, 'starttransfer_time_us', 'starttransfer_time', $preTransferS));
+        $totalS = max($startTransferS, $this->resolveHandlerSeconds($handler, 'total_time_us', 'total_time', $stats->getTransferTime()));
+        $numConnects = isset($handler['num_connects']) ? (int) $handler['num_connects'] : null;
+
+        $postTransferS = null;
+        if (isset($handler['posttransfer_time_us']) && is_numeric($handler['posttransfer_time_us']) && (float) $handler['posttransfer_time_us'] > 0) {
+            $postTransferS = max($preTransferS, min($startTransferS, ((float) $handler['posttransfer_time_us']) / 1_000_000));
+        } elseif (isset($handler['posttransfer_time']) && is_numeric($handler['posttransfer_time']) && (float) $handler['posttransfer_time'] > 0) {
+            $postTransferS = max($preTransferS, min($startTransferS, (float) $handler['posttransfer_time']));
+        }
+
+        $connectUs = isset($handler['connect_time_us']) ? (int) $handler['connect_time_us'] : (int) round($connectS * 1_000_000);
+        $appConnectUs = isset($handler['appconnect_time_us']) ? (int) $handler['appconnect_time_us'] : (int) round($appConnectS * 1_000_000);
+        $totalUs = isset($handler['total_time_us']) ? (int) $handler['total_time_us'] : (int) round($totalS * 1_000_000);
+        $connectionReused = $numConnects !== null
+            ? ($numConnects === 0)
+            : ($totalUs > 0 ? ($connectUs === 0 && $appConnectUs === 0) : null);
+
+        $dnsMs = round($dnsS * 1000, 2);
+        $tcpMs = round(max(0.0, $connectS - $dnsS) * 1000, 2);
+        $tlsMs = round(max(0.0, $appConnectS - $connectS) * 1000, 2);
+        $requestPrepMs = round(max(0.0, $preTransferS - $appConnectS) * 1000, 2);
+        $uploadMs = $postTransferS !== null ? round(max(0.0, $postTransferS - $preTransferS) * 1000, 2) : null;
+        $postUploadWaitMs = $postTransferS !== null ? round(max(0.0, $startTransferS - $postTransferS) * 1000, 2) : null;
+        // Note: ttfb_ms spans pretransfer -> first response byte (includes upload when upload_ms is unseparated, network RTT, server queue & inference).
+        $ttfbMs = round(max(0.0, $startTransferS - $preTransferS) * 1000, 2);
+        $responseTransferMs = round(max(0.0, $totalS - $startTransferS) * 1000, 2);
+        $totalMs = round($totalS * 1000, 2);
+
+        $cumulative = array_filter([
+            'namelookup_ms' => $dnsMs,
+            'connect_ms' => round($connectS * 1000, 2),
+            'appconnect_ms' => round($appConnectS * 1000, 2),
+            'pretransfer_ms' => round($preTransferS * 1000, 2),
+            'posttransfer_ms' => $postTransferS !== null ? round($postTransferS * 1000, 2) : null,
+            'starttransfer_ms' => round($startTransferS * 1000, 2),
+            'total_ms' => $totalMs,
+        ], static fn (?float $v): bool => $v !== null);
+
+        $phases = array_filter([
+            'dns_ms' => $dnsMs,
+            'tcp_ms' => $tcpMs,
+            'tls_ms' => $tlsMs,
+            'request_prep_ms' => $requestPrepMs,
+            'upload_ms' => $uploadMs,
+            'post_upload_wait_ms' => $postUploadWaitMs,
+            'ttfb_after_pretransfer_ms' => $ttfbMs,
+            'response_transfer_ms' => $responseTransferMs,
+            'transfer_total_ms' => $totalMs,
+        ], static fn (?float $v): bool => $v !== null);
+
+        $this->lastHttpTelemetry = array_filter([
+            'dns_ms' => $dnsMs,
+            'tcp_ms' => $tcpMs,
+            'tls_ms' => $tlsMs,
+            'request_prep_ms' => $requestPrepMs,
+            'upload_ms' => $uploadMs,
+            'post_upload_wait_ms' => $postUploadWaitMs,
+            'ttfb_ms' => $ttfbMs,
+            'response_transfer_ms' => $responseTransferMs,
+            'transfer_total_ms' => $totalMs,
+            'upload_completion_supported' => $postTransferS !== null,
+            'cumulative_ms' => $cumulative,
+            'phases_ms' => $phases,
+            'request_bytes' => (int) ($handler['size_upload'] ?? 0) + (int) ($handler['request_size'] ?? 0),
+            'response_bytes' => (int) ($handler['size_download'] ?? 0) + (int) ($handler['header_size'] ?? 0),
+            'http_status' => isset($handler['http_code']) ? (int) $handler['http_code'] : null,
+            'connection_reused' => $connectionReused,
+            'http_version' => isset($handler['http_version']) ? (string) $handler['http_version'] : null,
+        ], static fn (mixed $v): bool => $v !== null);
+    }
+
+    /** @param  array<string, mixed>  $handler */
+    private function resolveHandlerSeconds(array $handler, string $usKey, string $secKey, float $fallback): float
+    {
+        if (isset($handler[$usKey]) && is_numeric($handler[$usKey])) {
+            return max(0.0, ((float) $handler[$usKey]) / 1_000_000);
+        }
+
+        if (isset($handler[$secKey]) && is_numeric($handler[$secKey])) {
+            return max(0.0, (float) $handler[$secKey]);
+        }
+
+        return max(0.0, $fallback);
+    }
+
+    /** @return array<string, mixed> */
+    private function finalizeTelemetry(Response $response, float $jsonParseMs): array
+    {
+        $requestId = trim((string) ($response->header('X-Request-Id')
+            ?: $response->header('X-Correlation-Id')
+            ?: $response->header('CF-Ray')
+            ?: ''));
+
+        $sanitizedRequestId = $requestId !== '' ? substr(preg_replace('/[^A-Za-z0-9._:-]/', '', $requestId) ?? '', 0, 128) : null;
+
+        return array_filter([
+            ...$this->lastHttpTelemetry,
+            'http_status' => $this->lastHttpTelemetry['http_status'] ?? $response->status(),
+            'provider_request_id' => $sanitizedRequestId !== '' ? $sanitizedRequestId : null,
+            'json_parse_ms' => $jsonParseMs,
+        ], static fn (mixed $v): bool => $v !== null);
     }
 
     /** @param  array<string, string>  $fields */
@@ -489,6 +681,8 @@ final class SightRadarAdapter implements FaceRecognitionProvider
     /** @param  callable(): Response  $callback */
     private function execute(callable $callback): Response
     {
+        $this->governor?->consumeRequestRateSlot($this->providerName(), $this->accountNamespace);
+
         try {
             return $callback();
         } catch (ConnectionException) {
@@ -556,6 +750,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             401 => FaceProviderException::unauthorized($providerCode),
             402 => FaceProviderException::insufficientCredits($providerCode),
             404 => FaceProviderException::notFound('SightRadar resource was not found.'),
+            408, 504 => FaceProviderException::ambiguousTimeout('SightRadar gateway timed out; outcome may be ambiguous.'),
             409 => FaceProviderException::conflict('SightRadar reported a conflict.', $providerCode),
             413 => FaceProviderException::payloadTooLarge($providerCode),
             429 => FaceProviderException::rateLimited($providerCode),

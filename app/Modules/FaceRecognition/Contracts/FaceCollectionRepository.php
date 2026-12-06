@@ -38,4 +38,15 @@ interface FaceCollectionRepository
         string $externalCollectionId,
         string $providerPhotoId,
     ): ?IndexedAssetMapping;
+
+    /**
+     * Resolve multiple provider photo IDs within an active collection using batched queries.
+     *
+     * @param  list<string>  $providerPhotoIds
+     * @return array<string, IndexedAssetMapping>
+     */
+    public function resolveIndexedAssetMappingsBatch(
+        FaceCollection $collection,
+        array $providerPhotoIds,
+    ): array;
 }

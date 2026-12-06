@@ -21,6 +21,7 @@ final class StorageObject extends Model
         'storage_connection_id',
         'source_kind',
         'external_file_id',
+        'external_parent_folder_id',
         'current_version',
         'original_filename',
         'mime_type',

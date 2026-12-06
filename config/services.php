@@ -49,6 +49,14 @@ return [
         'client_secret' => env('GOOGLE_DRIVE_CLIENT_SECRET'),
         'redirect_uri' => env('GOOGLE_DRIVE_REDIRECT_URI'),
         'picker_api_key' => env('GOOGLE_DRIVE_PICKER_API_KEY'),
+        'connect_timeout' => (int) env('GOOGLE_DRIVE_CONNECT_TIMEOUT', 5),
+        'timeout' => (int) env('GOOGLE_DRIVE_TIMEOUT', 30),
+        'oauth_authorize_url' => 'https://accounts.google.com/o/oauth2/v2/auth',
+        'oauth_exchange_url' => 'https://oauth2.googleapis.com/token',
+        'oauth_userinfo_url' => 'https://openidconnect.googleapis.com/v1/userinfo',
+        'oauth_revoke_url' => 'https://oauth2.googleapis.com/revoke',
+        'drive_api_base' => 'https://www.googleapis.com/drive/v3',
+        'drive_upload_base' => 'https://www.googleapis.com/upload/drive/v3',
     ],
 
 ];

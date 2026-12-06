@@ -7,7 +7,7 @@ namespace App\Modules\FaceRecognition\Repositories;
 use App\Modules\FaceRecognition\Contracts\WebhookEventStore;
 use App\Modules\FaceRecognition\DTOs\WebhookDeliveryRecord;
 use App\Modules\FaceRecognition\Models\FaceWebhookEvent;
-use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 final class DatabaseWebhookEventStore implements WebhookEventStore
@@ -23,43 +23,46 @@ final class DatabaseWebhookEventStore implements WebhookEventStore
     {
         $now = now();
 
-        try {
-            FaceWebhookEvent::query()->create([
-                'provider' => $record->provider,
-                'provider_account_namespace' => $record->providerAccountNamespace,
-                'idempotency_key' => $record->idempotencyKey,
-                'event_type' => $record->eventType,
-                'payload_digest' => $record->payloadDigest,
-                'status' => $record->status,
-                'attempts' => 1,
+        $inserted = FaceWebhookEvent::query()->insertOrIgnore([
+            'id' => (string) Str::uuid(),
+            'provider' => $record->provider,
+            'provider_account_namespace' => $record->providerAccountNamespace,
+            'idempotency_key' => $record->idempotencyKey,
+            'event_type' => $record->eventType,
+            'payload_digest' => $record->payloadDigest,
+            'status' => $record->status,
+            'attempts' => 1,
+            'claimed_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        if ($inserted === 1) {
+            return true;
+        }
+
+        $staleCutoff = $now->copy()->subSeconds(max(1, $staleAfterSeconds));
+
+        $reclaimed = FaceWebhookEvent::query()
+            ->where('provider', $record->provider)
+            ->where('provider_account_namespace', $record->providerAccountNamespace)
+            ->where('idempotency_key', $record->idempotencyKey)
+            ->where(function ($query) use ($staleCutoff): void {
+                $query->where('status', 'failed')
+                    ->orWhere(function ($staleQuery) use ($staleCutoff): void {
+                        $staleQuery->where('status', 'received')
+                            ->where('claimed_at', '<=', $staleCutoff);
+                    });
+            })
+            ->update([
+                'status' => 'received',
                 'claimed_at' => $now,
+                'last_error_code' => null,
+                'attempts' => FaceWebhookEvent::query()->getConnection()->raw('attempts + 1'),
+                'updated_at' => $now,
             ]);
 
-            return true;
-        } catch (QueryException) {
-            $staleCutoff = $now->copy()->subSeconds(max(1, $staleAfterSeconds));
-
-            $reclaimed = FaceWebhookEvent::query()
-                ->where('provider', $record->provider)
-                ->where('provider_account_namespace', $record->providerAccountNamespace)
-                ->where('idempotency_key', $record->idempotencyKey)
-                ->where(function ($query) use ($staleCutoff): void {
-                    $query->where('status', 'failed')
-                        ->orWhere(function ($staleQuery) use ($staleCutoff): void {
-                            $staleQuery->where('status', 'received')
-                                ->where('claimed_at', '<=', $staleCutoff);
-                        });
-                })
-                ->update([
-                    'status' => 'received',
-                    'claimed_at' => $now,
-                    'last_error_code' => null,
-                    'attempts' => FaceWebhookEvent::query()->getConnection()->raw('attempts + 1'),
-                    'updated_at' => $now,
-                ]);
-
-            return $reclaimed === 1;
-        }
+        return $reclaimed === 1;
     }
 
     public function markStatus(string $provider, string $providerAccountNamespace, string $idempotencyKey, string $status): void

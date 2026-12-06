@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\FaceRecognition\Repositories;
 
 use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
+use App\Modules\FaceRecognition\Contracts\BiometricTempCleanup;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
@@ -21,11 +22,15 @@ use Illuminate\Support\Facades\DB;
 
 final class EloquentBiometricDeletionRepository implements BiometricDeletionRepository
 {
+    public function __construct(
+        private readonly ?BiometricTempCleanup $cleanup = null,
+    ) {}
+
     public function requestSubjectErasure(
         GalleryAccessContext $context,
         DeletionMode $mode = DeletionMode::Immediate,
     ): BiometricDeletionRecord {
-        return DB::transaction(function () use ($context, $mode): BiometricDeletionRecord {
+        $deletion = DB::transaction(function () use ($context, $mode): BiometricDeletionRecord {
             $now = now();
 
             $subject = GallerySubject::query()
@@ -56,6 +61,7 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 ->whereIn('status', ['staged', 'consumed'])
                 ->update([
                     'status' => 'purged',
+                    'physical_cleanup_status' => 'deletion_requested',
                     'purged_at' => $now,
                     'updated_at' => $now,
                 ]);
@@ -101,6 +107,14 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 'requested_at' => $now,
             ]);
         });
+
+        try {
+            $this->cleanup?->purgeSubjectSelfies($context->agencyId, $context->galleryId, $context->subjectId);
+        } catch (\Throwable) {
+            // Tombstone and generation fencing already committed fail-closed.
+        }
+
+        return $deletion;
     }
 
     public function requestCollectionErasure(

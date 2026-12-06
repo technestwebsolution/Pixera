@@ -12,6 +12,7 @@ use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\DTOs\IndexableAssetDescriptor;
 use App\Modules\MediaAndGalleries\DTOs\PrivateAssetHandle;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
+use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Models\StorageObjectVersion;
@@ -143,9 +144,12 @@ final class EloquentAuthorizedAssetSource implements AuthorizedAssetSource
             ->with('storageObject')
             ->get();
 
+        $versionsByObjectKey = $this->loadVersionsForAssets($context->agencyId, $rows);
+
         $items = [];
         foreach ($rows as $asset) {
-            $mapped = $this->mapPublishedAsset($context, $asset);
+            $preloadedVersion = $versionsByObjectKey["{$asset->storage_object_id}:{$asset->current_version}"] ?? null;
+            $mapped = $this->mapPublishedAsset($context, $asset, $preloadedVersion, true);
             if ($mapped !== null) {
                 $items[] = $mapped;
             }
@@ -182,11 +186,14 @@ final class EloquentAuthorizedAssetSource implements AuthorizedAssetSource
             ->get()
             ->keyBy('id');
 
+        $versionsByObjectKey = $this->loadVersionsForAssets($context->agencyId, $rows->values());
+
         $authorized = [];
         foreach ($uniqueIds as $assetId) {
             $asset = $rows->get($assetId);
             if ($asset instanceof GalleryAsset) {
-                $mapped = $this->mapPublishedAsset($context, $asset);
+                $preloadedVersion = $versionsByObjectKey["{$asset->storage_object_id}:{$asset->current_version}"] ?? null;
+                $mapped = $this->mapPublishedAsset($context, $asset, $preloadedVersion, true);
                 if ($mapped !== null) {
                     $authorized[] = $mapped;
                 }
@@ -196,18 +203,108 @@ final class EloquentAuthorizedAssetSource implements AuthorizedAssetSource
         return $authorized;
     }
 
-    private function mapPublishedAsset(GalleryAccessContext $context, GalleryAsset $asset): ?AuthorizedGalleryAsset
+    public function assertAssetEligibleForBiometricIndexing(
+        string $agencyId,
+        string $galleryId,
+        string $assetId,
+        int $assetVersion,
+    ): void {
+        $asset = GalleryAsset::query()
+            ->where('agency_id', $agencyId)
+            ->where('gallery_id', $galleryId)
+            ->where('id', $assetId)
+            ->whereIn('publication_status', ['draft', 'published'])
+            ->where('biometric_excluded', false)
+            ->with('storageObject')
+            ->first();
+
+        if ($asset === null || (int) $asset->current_version !== $assetVersion) {
+            throw new MediaAccessException('Asset version is no longer eligible for biometric indexing.');
+        }
+
+        $object = $asset->storageObject;
+        if (! $object instanceof StorageObject || $object->agency_id !== $agencyId || $object->status !== 'active') {
+            throw new MediaAccessException('Storage object is inactive or detached from this agency.');
+        }
+
+        if ($object->storage_connection_id !== null) {
+            $connectionActive = AgencyStorageConnection::query()
+                ->where('agency_id', $agencyId)
+                ->where('id', $object->storage_connection_id)
+                ->where('status', 'active')
+                ->exists();
+
+            if (! $connectionActive) {
+                throw new MediaAccessException('Storage connection has been revoked; biometric indexing is blocked.');
+            }
+        }
+
+        $versionExists = StorageObjectVersion::query()
+            ->where('agency_id', $agencyId)
+            ->where('storage_object_id', $object->id)
+            ->where('version_number', $assetVersion)
+            ->exists();
+
+        if (! $versionExists) {
+            throw new MediaAccessException('Target storage object version is missing.');
+        }
+    }
+
+    /**
+     * Batch-load active storage object versions keyed by "storage_object_id:version_number".
+     *
+     * @param  iterable<int|string, GalleryAsset>  $assets
+     * @return array<string, StorageObjectVersion>
+     */
+    private function loadVersionsForAssets(string $agencyId, iterable $assets): array
     {
+        $objectIds = [];
+        $versionNumbers = [];
+
+        foreach ($assets as $asset) {
+            $object = $asset->storageObject;
+            if (! $object instanceof StorageObject || $object->agency_id !== $agencyId || $object->status !== 'active') {
+                continue;
+            }
+
+            $objectIds[(string) $object->id] = (string) $object->id;
+            $versionNumbers[(int) $asset->current_version] = (int) $asset->current_version;
+        }
+
+        if ($objectIds === [] || $versionNumbers === []) {
+            return [];
+        }
+
+        $versions = [];
+        foreach (StorageObjectVersion::query()
+            ->where('agency_id', $agencyId)
+            ->whereIn('storage_object_id', array_values($objectIds))
+            ->whereIn('version_number', array_values($versionNumbers))
+            ->get() as $version) {
+            $versions["{$version->storage_object_id}:{$version->version_number}"] = $version;
+        }
+
+        return $versions;
+    }
+
+    private function mapPublishedAsset(
+        GalleryAccessContext $context,
+        GalleryAsset $asset,
+        ?StorageObjectVersion $preloadedVersion = null,
+        bool $versionPreloaded = false,
+    ): ?AuthorizedGalleryAsset {
         $object = $asset->storageObject;
         if (! $object instanceof StorageObject || $object->agency_id !== $context->agencyId || $object->status !== 'active') {
             return null;
         }
 
-        $version = StorageObjectVersion::query()
-            ->where('agency_id', $context->agencyId)
-            ->where('storage_object_id', $object->id)
-            ->where('version_number', $asset->current_version)
-            ->first();
+        $version = $versionPreloaded
+            ? $preloadedVersion
+            : StorageObjectVersion::query()
+                ->where('agency_id', $context->agencyId)
+                ->where('storage_object_id', $object->id)
+                ->where('version_number', $asset->current_version)
+                ->first();
 
         return new AuthorizedGalleryAsset(
             agencyId: $context->agencyId,

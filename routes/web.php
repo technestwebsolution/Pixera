@@ -16,6 +16,11 @@ foreach (['/' => 'home', '/login' => 'login', '/register' => 'register'] as $pat
     Route::view($path, 'app')->name($name)
         ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
 }
+
+Route::view('/gallery/{gallery}', 'app')
+    ->whereUuid('gallery')
+    ->name('gallery.guest')
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
 if (config('identity.runtime_enabled') === true) {
     Route::view('/agencies', 'app')->middleware(['auth:sanctum', AuthenticateSession::class])->name('agency-selection');
     Route::get('/dashboard', function (Request $request) {

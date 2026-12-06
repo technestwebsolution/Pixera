@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Resources;
 
+use App\Modules\IdentityAndOrganizations\Models\AgencyInvitation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * @mixin AgencyInvitation
+ */
 final class InvitationResource extends JsonResource
 {
     public function toArray(Request $request): array

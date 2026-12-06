@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
+/**
+ * @property CarbonImmutable $expires_at
+ * @property ?CarbonImmutable $accepted_at
+ * @property ?CarbonImmutable $revoked_at
+ */
 class AgencyInvitation extends Model
 {
     use HasUuids;
@@ -22,6 +28,7 @@ class AgencyInvitation extends Model
             'revoked_at' => 'immutable_datetime', 'local_proof_authorized_at' => 'immutable_datetime'];
     }
 
+    /** @return BelongsToMany<AgencyRole, $this> */
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(AgencyRole::class, 'agency_invitation_roles', 'invitation_id', 'role_id')->withPivot('agency_id');

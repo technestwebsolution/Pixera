@@ -40,18 +40,14 @@ final class MatchDeduplicator
     /**
      * @param  list<FaceMatchCandidate>  $candidates
      * @param  array<string, IndexedAssetMapping>  $indexedMappings  Trusted collection-scoped mappings keyed by providerPhotoId
+     * @return list<array{asset: AuthorizedGalleryAsset, similarityScore: float}>
      */
-    public function buildAuthorizedPage(
+    public function deduplicateAndRank(
         GalleryAccessContext $context,
         FaceSearchSessionContext $session,
         array $candidates,
         array $indexedMappings,
-        int $page = 1,
-        int $perPage = 20,
-    ): DeduplicatedSearchPage {
-        if ($page < 1 || $perPage < 1 || $perPage > 50) {
-            throw new InvalidArgumentException('Invalid pagination bounds.');
-        }
+    ): array {
         if ($context->accessMode !== GalleryAccessMode::Personalized) {
             throw new BiometricAuthorizationException('Personalized gallery mode is required for face match results.');
         }
@@ -83,7 +79,7 @@ final class MatchDeduplicator
         }
 
         if ($bestByAsset === []) {
-            return new DeduplicatedSearchPage([], $page, $perPage, 0, false);
+            return [];
         }
 
         $authorizedAssets = $this->assetSource->filterAuthorizedPublishedAssets($context, array_keys($bestByAsset));
@@ -115,6 +111,31 @@ final class MatchDeduplicator
                 return $scoreCmp !== 0 ? $scoreCmp : strcmp($left['asset']->assetId, $right['asset']->assetId);
             },
         );
+
+        return $ranked;
+    }
+
+    /**
+     * @param  list<FaceMatchCandidate>  $candidates
+     * @param  array<string, IndexedAssetMapping>  $indexedMappings  Trusted collection-scoped mappings keyed by providerPhotoId
+     */
+    public function buildAuthorizedPage(
+        GalleryAccessContext $context,
+        FaceSearchSessionContext $session,
+        array $candidates,
+        array $indexedMappings,
+        int $page = 1,
+        int $perPage = 20,
+    ): DeduplicatedSearchPage {
+        if ($page < 1 || $perPage < 1 || $perPage > 50) {
+            throw new InvalidArgumentException('Invalid pagination bounds.');
+        }
+
+        $ranked = $this->deduplicateAndRank($context, $session, $candidates, $indexedMappings);
+
+        if ($ranked === []) {
+            return new DeduplicatedSearchPage([], $page, $perPage, 0, false);
+        }
 
         $total = count($ranked);
         $offset = ($page - 1) * $perPage;

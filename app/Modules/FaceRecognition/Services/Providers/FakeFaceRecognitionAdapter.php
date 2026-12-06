@@ -151,6 +151,17 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
 
         $key = $collection->externalCollectionId.'|'.$selfie->subjectId;
         $reason = $this->seededFailureReason[$key] ?? FaceSearchReason::NoMatch;
+        if (in_array($reason, [FaceSearchReason::NoFace, FaceSearchReason::LowQualitySelfie, FaceSearchReason::MultiFace], true)) {
+            return new FaceSearchProviderResult(
+                providerCollectionId: $collection->externalCollectionId,
+                matches: [],
+                reason: $reason,
+                modelVersion: 'fake-v1',
+                creditsRemaining: $this->creditsRemaining,
+                truncated: false,
+            );
+        }
+
         $rawMatches = $this->seededSelfieMatches[$key] ?? [];
         $filtered = array_values(array_filter(
             $rawMatches,

@@ -27,10 +27,16 @@ final class Gallery extends Model
         'access_policy',
         'full_gallery_enabled',
         'face_recognition_enabled',
+        'biometric_indexing_authorized',
+        'face_indexing_paused',
+        'face_indexing_paused_reason',
+        'face_indexing_paused_at',
+        'face_index_limit',
         'download_allowed_default',
         'watermark_required_default',
         'lifecycle_generation',
         'published_at',
+        'expires_at',
     ];
 
     /** @return array<string, string> */
@@ -39,10 +45,15 @@ final class Gallery extends Model
         return [
             'full_gallery_enabled' => 'boolean',
             'face_recognition_enabled' => 'boolean',
+            'biometric_indexing_authorized' => 'boolean',
+            'face_indexing_paused' => 'boolean',
+            'face_indexing_paused_at' => 'immutable_datetime',
+            'face_index_limit' => 'integer',
             'download_allowed_default' => 'boolean',
             'watermark_required_default' => 'boolean',
             'lifecycle_generation' => 'integer',
             'published_at' => 'immutable_datetime',
+            'expires_at' => 'immutable_datetime',
         ];
     }
 

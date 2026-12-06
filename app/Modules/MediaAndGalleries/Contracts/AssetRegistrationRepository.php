@@ -25,6 +25,7 @@ interface AssetRegistrationRepository
         ?string $externalRevisionId = null,
         ?string $privateStoragePath = null,
         string $publicationStatus = 'published',
+        ?string $externalParentFolderId = null,
     ): GalleryAsset;
 
     public function createOrReuseUploadIntent(

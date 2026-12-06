@@ -8,6 +8,7 @@ final readonly class IndexPhotoResult
 {
     /**
      * @param  list<array{faceIndex: int, pointId: string, detScore: ?float}>  $faces
+     * @param  array<string, mixed>  $httpTelemetry
      */
     public function __construct(
         public string $providerCollectionId,
@@ -18,5 +19,6 @@ final readonly class IndexPhotoResult
         public array $faces,
         public ?string $modelVersion = null,
         public ?int $creditsRemaining = null,
+        public array $httpTelemetry = [],
     ) {}
 }

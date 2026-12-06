@@ -26,7 +26,11 @@ final class AssetVariant extends Model
         'width',
         'height',
         'byte_size',
+        'status',
+        'access_count',
+        'source_checksum',
         'last_accessed_at',
+        'generated_at',
     ];
 
     /** @return array<string, string> */
@@ -37,7 +41,9 @@ final class AssetVariant extends Model
             'width' => 'integer',
             'height' => 'integer',
             'byte_size' => 'integer',
+            'access_count' => 'integer',
             'last_accessed_at' => 'immutable_datetime',
+            'generated_at' => 'immutable_datetime',
         ];
     }
 

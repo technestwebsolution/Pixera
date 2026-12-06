@@ -14,6 +14,7 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryGrant;
 use App\Modules\MediaAndGalleries\Models\GallerySubject;
+use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 
 final class EloquentGalleryAccess implements GalleryAccess
@@ -137,6 +138,27 @@ final class EloquentGalleryAccess implements GalleryAccess
         $this->validateActiveGrant($grant, $context->accessMode, $context->lifecycleGeneration);
     }
 
+    public function authorizedGalleryMetadata(string $agencyId, string $galleryId): ?array
+    {
+        $gallery = Gallery::query()
+            ->where('agency_id', $agencyId)
+            ->where('id', $galleryId)
+            ->where('status', 'published')
+            ->first();
+
+        if ($gallery === null) {
+            return null;
+        }
+
+        return [
+            'title' => (string) $gallery->title,
+            'full_gallery_enabled' => (bool) $gallery->full_gallery_enabled,
+            'face_recognition_enabled' => (bool) $gallery->face_recognition_enabled,
+            'biometric_indexing_authorized' => (bool) $gallery->biometric_indexing_authorized,
+            'expires_at' => $gallery->expires_at !== null ? CarbonImmutable::parse($gallery->expires_at)->toIso8601String() : null,
+        ];
+    }
+
     private function authorizeGrant(
         GalleryGrant $grant,
         GalleryAccessMode $requestedMode,
@@ -196,6 +218,10 @@ final class EloquentGalleryAccess implements GalleryAccess
 
         if ($gallery === null || $gallery->status !== 'published' || $gallery->access_policy === 'disabled') {
             throw new MediaAccessException('Gallery is not published or access is disabled.');
+        }
+
+        if ($gallery->expires_at !== null && CarbonImmutable::parse($gallery->expires_at)->lessThanOrEqualTo($now)) {
+            throw new MediaAccessException('Gallery access window has expired.');
         }
 
         if ($requestedMode === GalleryAccessMode::Full && ! $gallery->full_gallery_enabled) {
