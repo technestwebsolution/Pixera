@@ -78,7 +78,9 @@ function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Fie
         if (-not $entry) { continue }
         if ($entry -cmatch '^(?:"[^"\r\n]*"|''[^''\r\n]*'')$') {
             if (-not (Test-SourceValidationString $Field $Separator $entry.Substring(1, $entry.Length - 2))) { return $false }
-        } elseif (-not (Test-SourcePasswordRuleObject $entry) -and $entry -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$|^(?:static\s+)?(?:function|fn)\s*\(') {
+        } elseif (-not (Test-SourcePasswordRuleObject $entry) -and
+            $entry -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$' -and
+            $entry.Trim() -cnotmatch '^function\s*\(\s*\$attribute\s*,\s*\$value\s*,\s*\$fail\s*\)\s*:\s*void\s*\{\s*if\s*\(\s*(?:is_string\(\s*\$value\s*\)\s*&&\s*)?strlen\(\s*\$value\s*\)\s*>\s*72\s*\)\s*\{\s*\$fail\(''[^''\r\n]{1,128}''\);\s*\}\s*\}$') {
             return $false
         }
     }
@@ -215,9 +217,14 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
             )) -or
             ($Path -eq 'tests/bootstrap-pgsql.php' -and $match.Groups['key'].Value -eq 'APP_KEY' -and
                 $value -eq 'base64:' -and $text.Contains("base64_encode(str_repeat('t', 32))"))
-        $ephemeralCi = $Path -ceq '.github/workflows/ci.yml' -and
+        $ephemeralCi = ($Path -ceq '.github/workflows/ci.yml' -and
             $match.Groups['key'].Value -ceq 'APP_KEY' -and $value -eq 'base64:' -and
-            $text.Contains('base64_encode(random_bytes(32))')
+            $text.Contains('base64_encode(random_bytes(32))')) -or
+            ($Path -ceq '.github/workflows/deploy-development.yml' -and (
+                ($match.Groups['key'].Value -ceq 'POSTGRES_PASSWORD' -and $value -ceq 'ci_admin_only_password') -or
+                ($match.Groups['key'].Value -ceq 'PGSQL_TEST_PASSWORD' -and $value -ceq 'ci_test_only_password') -or
+                ($match.Groups['key'].Value -ceq 'APP_KEY' -and ($value -eq 'base64:' -or $value -match '^\$\(php\b') -and $text.Contains('base64_encode(random_bytes(32))'))
+            ))
         $publicResult = $Path -ceq 'scripts/export-source.ps1' -and
             $match.Groups['key'].Value -ceq 'SecretScan' -and
             $value -ceq 'Passed (known local credentials and heuristic patterns; values withheld)'

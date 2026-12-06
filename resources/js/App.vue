@@ -3,7 +3,7 @@ import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue';
 import LoginPage from './features/auth/pages/LoginPage.vue';
 import RegisterPage from './features/auth/pages/RegisterPage.vue';
 import AgencySelector from './components/auth/AgencySelector.vue';
-import { ref, reactive, watch } from 'vue';
+import { ref, reactive, watch, computed } from 'vue';
 import IdentityLifecyclePage from './features/auth/pages/IdentityLifecyclePage.vue';
 import { isLifecyclePath, takeLifecycleProof } from './features/auth/identityLifecycle.js';
 import GuestGalleryPage from './features/guestGallery/pages/GuestGalleryPage.vue';
@@ -12,12 +12,15 @@ import LoadingIndicator from './components/ui/LoadingIndicator.vue';
 import UiButton from './components/ui/UiButton.vue';
 import { createIdentityApi } from './services/identityApi.js';
 import { createStorageApi } from './services/storageApi.js';
+import { createGalleryApi } from './services/galleryApi.js';
 import { createGuestGalleryApi } from './services/guestGalleryApi.js';
 import { useIdentitySession } from './composables/useIdentitySession.js';
 
 const DashboardLayout = defineAsyncComponent(() => import('./layouts/DashboardLayout.vue'));
 const DashboardPage = defineAsyncComponent(() => import('./features/dashboard/pages/DashboardPage.vue'));
 const AdministrationPage = defineAsyncComponent(() => import('./features/administration/pages/AdministrationPage.vue'));
+const GalleryListPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryListPage.vue'));
+const GalleryDetailPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryDetailPage.vue'));
 
 const lifecycleProof = reactive(takeLifecycleProof(window.location,window.history));
 const lifecycleEnabled = document.getElementById('app').dataset.lifecycleEnabled === 'true';
@@ -47,10 +50,26 @@ const storageApi = createStorageApi({
     faceIndexingEnabled: runtimeEnabled && recognitionEnabled,
     agencyId: () => dashboard.value?.agency?.id || null,
 });
+const galleryApi = createGalleryApi({
+    enabled: runtimeEnabled,
+    agencyId: () => dashboard.value?.agency?.id || null,
+});
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !guestGalleryId, initialPath: window.location.pathname,
     onNavigate: path => { if (window.location.pathname !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const activeGalleryId = computed(() => {
+    const match = page.value.match(/^\/galleries\/([0-9a-f-]+)\/?$/i);
+    return match ? match[1] : '';
+});
+const pageTitle = computed(() => {
+    if (page.value === '/dashboard') return 'Dashboard';
+    if (page.value === '/galleries/create') return 'Create gallery';
+    if (page.value === '/galleries') return 'Galleries';
+    if (activeGalleryId.value) return 'Gallery details';
+    if (page.value === '/settings/google-drive') return 'Studio settings & Google Drive';
+    return 'Agency administration';
+});
 watch(page, (current,previous) => { if(isLifecyclePath(previous) && !isLifecyclePath(current)) clearLifecycleProof(); });
 function popState() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname); }
 function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) return; dirty.value = false; switchAgency(); }
@@ -85,7 +104,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :user-label="dashboard.user.name"
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
-            :title="page === '/dashboard' ? 'Dashboard' : 'Agency administration'"
+            :title="pageTitle"
             :interactive="true"
             :working="busy"
             @navigate="safeNavigate"
@@ -102,6 +121,23 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :capabilities="dashboard.capabilities || []"
                 :working="busy"
                 @navigate="safeNavigate"
+            />
+            <GalleryListPage
+                v-else-if="page === '/galleries' || page === '/galleries/create'"
+                :gallery-api="galleryApi"
+                :page="page"
+                :capabilities="dashboard.capabilities || []"
+                @navigate="safeNavigate"
+                @expired="session.restore(page)"
+            />
+            <GalleryDetailPage
+                v-else-if="activeGalleryId"
+                :gallery-api="galleryApi"
+                :storage-api="storageApi"
+                :gallery-id="activeGalleryId"
+                :capabilities="dashboard.capabilities || []"
+                @navigate="safeNavigate"
+                @expired="session.restore(page)"
             />
             <AdministrationPage
                 v-else

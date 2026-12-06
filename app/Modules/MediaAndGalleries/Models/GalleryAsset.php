@@ -45,11 +45,13 @@ final class GalleryAsset extends Model
         ];
     }
 
+    /** @return BelongsTo<Gallery, $this> */
     public function gallery(): BelongsTo
     {
         return $this->belongsTo(Gallery::class, 'gallery_id');
     }
 
+    /** @return BelongsTo<StorageObject, $this> */
     public function storageObject(): BelongsTo
     {
         return $this->belongsTo(StorageObject::class, 'storage_object_id');

@@ -34,9 +34,23 @@ if (config('identity.runtime_enabled') === true) {
 }
 
 if (config('identity.runtime_enabled') === true && config('identity.administration_enabled') === true) {
-    foreach (['/employees' => 'employees.view', '/employees/create' => 'employees.create', '/employees/invitations' => 'employees.invite', '/roles' => 'roles.view', '/roles/create' => 'roles.create', '/settings/agency' => 'agency.settings.view'] as $path => $permission) {
+    foreach ([
+        '/employees' => 'employees.view',
+        '/employees/create' => 'employees.create',
+        '/employees/invitations' => 'employees.invite',
+        '/roles' => 'roles.view',
+        '/roles/create' => 'roles.create',
+        '/settings/agency' => 'agency.settings.view',
+        '/settings/google-drive' => 'agency.settings.view',
+        '/galleries' => 'agency.settings.view',
+        '/galleries/create' => 'agency.settings.update',
+    ] as $path => $permission) {
         Route::view($path, 'app')->middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, RequireAgencyPermission::class.':'.$permission]);
     }
+
+    Route::view('/galleries/{gallery}', 'app')
+        ->whereUuid('gallery')
+        ->middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, RequireAgencyPermission::class.':agency.settings.view']);
 }
 
 foreach (['/forgot-password' => 'identity.forgot', '/reset-password' => 'identity.reset', '/activate' => 'identity.activate', '/accept-invitation' => 'identity.invitation', '/verify-email' => 'identity.verify-page', '/verify-email/{id}/{hash}' => 'identity.verification'] as $path => $name) {

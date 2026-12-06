@@ -37,6 +37,9 @@ const fullMeta = ref(null);
 const fullItems = ref([]);
 const thumbUrls = reactive({});
 const lastTimingMetrics = ref(null);
+const lightboxItem = ref(null);
+const lightboxUrl = ref('');
+const lightboxLoading = ref(false);
 
 let requestEpoch = 0;
 let activeLoadController = null;
@@ -447,9 +450,50 @@ async function downloadOriginal(item) {
     }
 }
 
+async function openLightbox(item) {
+    lightboxItem.value = item;
+    if (lightboxUrl.value && typeof URL !== 'undefined') {
+        URL.revokeObjectURL(lightboxUrl.value);
+        lightboxUrl.value = '';
+    }
+    lightboxLoading.value = true;
+    const mode = activeMode.value === 'full' ? 'full' : 'personalized_selfie';
+    const sessionId = mode === 'personalized_selfie' ? String(searchMeta.value?.search_session_id || '') : '';
+    const cacheKey = thumbCacheKey(activeMode.value, item, sessionId);
+    try {
+        if (typeof props.guestApi?.buildThumbnailUrl === 'function' && typeof props.guestApi?.fetchAuthorizedBlobUrl === 'function') {
+            const previewUrl = props.guestApi.buildThumbnailUrl(
+                props.galleryId,
+                item.asset_id,
+                agencyId.value.trim(),
+                item.asset_version,
+                mode,
+                'preview',
+                sessionId,
+            );
+            lightboxUrl.value = await props.guestApi.fetchAuthorizedBlobUrl(previewUrl, accessToken.value.trim());
+        } else {
+            lightboxUrl.value = thumbUrls[cacheKey] || '';
+        }
+    } catch {
+        lightboxUrl.value = thumbUrls[cacheKey] || '';
+    } finally {
+        lightboxLoading.value = false;
+    }
+}
+
+function closeLightbox() {
+    lightboxItem.value = null;
+    if (lightboxUrl.value && typeof URL !== 'undefined') {
+        URL.revokeObjectURL(lightboxUrl.value);
+        lightboxUrl.value = '';
+    }
+}
+
 onUnmounted(() => {
     abortActiveWork();
     clearSelfieSelection();
+    closeLightbox();
     revokeThumbUrls();
 });
 </script>
@@ -467,8 +511,8 @@ onUnmounted(() => {
 
             <section v-if="!unlocked" class="admin-form" aria-label="Gallery access form">
                 <p>Enter your gallery access credentials to view photos privately.</p>
-                <TextInput v-model="agencyId" label="Agency reference" placeholder="Agency UUID" />
-                <TextInput v-model="accessToken" label="Access token" placeholder="Guest capability token" />
+                <TextInput id="guest-agency-id" v-model="agencyId" label="Agency reference" placeholder="Agency UUID" />
+                <TextInput id="guest-access-token" v-model="accessToken" label="Access token" type="password" placeholder="Guest capability token" />
                 <div class="admin-actions">
                     <UiButton :loading="loading" @click="openGalleryAccess">Open gallery</UiButton>
                 </div>
@@ -528,7 +572,6 @@ onUnmounted(() => {
                                             ref="selfieFileInput"
                                             type="file"
                                             accept="image/jpeg,image/png,image/webp"
-                                            capture="user"
                                             class="file-input"
                                             :disabled="searching"
                                             @change="handleSelfieFileChange"
@@ -589,7 +632,7 @@ onUnmounted(() => {
                     </p>
                     <div class="guest-photo-grid">
                         <article v-for="item in activeItems" :key="item.asset_id + '-v' + item.asset_version" class="guest-photo-tile">
-                            <div class="guest-thumb-frame">
+                            <button type="button" class="guest-thumb-frame" @click="openLightbox(item)">
                                 <img
                                     v-if="thumbUrls[thumbCacheKey(activeMode, item, activeMeta?.search_session_id || '')]"
                                     :src="thumbUrls[thumbCacheKey(activeMode, item, activeMeta?.search_session_id || '')]"
@@ -599,8 +642,9 @@ onUnmounted(() => {
                                 <span v-else class="guest-thumb-placeholder">
                                     {{ item.watermark_required ? 'Watermarked preview pending' : 'Protected preview' }}
                                 </span>
-                            </div>
+                            </button>
                             <div class="guest-photo-actions">
+                                <UiButton variant="secondary" @click="openLightbox(item)">View</UiButton>
                                 <UiButton
                                     v-if="item.download_allowed && !item.watermark_required"
                                     variant="secondary"
@@ -625,6 +669,29 @@ onUnmounted(() => {
                 </section>
             </template>
         </UiCard>
+
+        <div v-if="lightboxItem" class="pixera-lightbox" role="dialog" aria-modal="true" aria-label="Photograph preview">
+            <div class="pixera-lightbox-backdrop" @click="closeLightbox" />
+            <div class="pixera-lightbox-panel">
+                <div class="pixera-lightbox-head">
+                    <strong>Event photograph</strong>
+                    <div class="admin-actions">
+                        <UiButton
+                            v-if="lightboxItem.download_allowed && !lightboxItem.watermark_required"
+                            variant="secondary"
+                            @click="downloadOriginal(lightboxItem)"
+                        >
+                            Download original
+                        </UiButton>
+                        <UiButton variant="secondary" @click="closeLightbox">Close</UiButton>
+                    </div>
+                </div>
+                <div class="pixera-lightbox-body">
+                    <LoadingIndicator v-if="lightboxLoading && !lightboxUrl" />
+                    <img v-if="lightboxUrl" :src="lightboxUrl" alt="Event photograph preview" class="pixera-lightbox-img" />
+                </div>
+            </div>
+        </div>
     </main>
 </template>
 

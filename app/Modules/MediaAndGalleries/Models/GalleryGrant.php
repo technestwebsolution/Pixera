@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property ?CarbonImmutable $expires_at
  * @property ?CarbonImmutable $revoked_at
  * @property ?CarbonImmutable $last_used_at
+ * @property ?CarbonImmutable $created_at
  */
 final class GalleryGrant extends Model
 {
@@ -54,11 +55,13 @@ final class GalleryGrant extends Model
         ];
     }
 
+    /** @return BelongsTo<Gallery, $this> */
     public function gallery(): BelongsTo
     {
         return $this->belongsTo(Gallery::class, 'gallery_id');
     }
 
+    /** @return BelongsTo<GallerySubject, $this> */
     public function subject(): BelongsTo
     {
         return $this->belongsTo(GallerySubject::class, 'subject_id');

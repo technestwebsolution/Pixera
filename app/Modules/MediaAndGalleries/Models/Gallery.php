@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property ?CarbonImmutable $face_indexing_paused_at
+ * @property ?CarbonImmutable $published_at
+ * @property ?CarbonImmutable $expires_at
+ * @property ?CarbonImmutable $created_at
+ */
 final class Gallery extends Model
 {
     use HasUuids;

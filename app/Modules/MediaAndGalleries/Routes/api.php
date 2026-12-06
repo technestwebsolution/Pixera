@@ -5,12 +5,49 @@ declare(strict_types=1);
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
 use App\Modules\MediaAndGalleries\Http\Controllers\FaceIndexingController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GalleryManagementController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveGalleryController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveOAuthController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveSyncController;
 use App\Modules\MediaAndGalleries\Http\Controllers\PrivateMediaDeliveryController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
+
+if (config('identity.runtime_enabled') === true || config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
+    Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, 'throttle:120,1'])->group(function (): void {
+        $galleries = GalleryManagementController::class;
+        $guard = RequireAgencyPermission::class;
+
+        Route::get('galleries', [$galleries, 'index'])
+            ->middleware($guard.':agency.settings.view');
+        Route::post('galleries', [$galleries, 'store'])
+            ->middleware($guard.':agency.settings.update');
+        Route::get('galleries/{gallery}', [$galleries, 'show'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid('gallery');
+        Route::patch('galleries/{gallery}', [$galleries, 'update'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/publish', [$galleries, 'publish'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/unpublish', [$galleries, 'unpublish'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::get('galleries/{gallery}/assets', [$galleries, 'assets'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid('gallery');
+        Route::get('galleries/{gallery}/assets/{asset}/thumbnail', [$galleries, 'assetThumbnail'])
+            ->middleware($guard.':agency.settings.view')
+            ->whereUuid(['gallery', 'asset']);
+        Route::post('galleries/{gallery}/grants', [$galleries, 'issueGrant'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::delete('galleries/{gallery}/grants/{grant}', [$galleries, 'revokeGrant'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid(['gallery', 'grant']);
+    });
+}
 
 if (config('media.google_drive.enabled') === true) {
     Route::middleware(['auth:sanctum', AuthenticateSession::class])->group(function (): void {
@@ -55,9 +92,6 @@ if (config('media.google_drive.enabled') === true) {
         Route::post('galleries/{gallery}/drive-sync/run', [$sync, 'trigger'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid('gallery');
-        Route::get('galleries/{gallery}/assets/{asset}/thumbnail', [$sync, 'studioThumbnail'])
-            ->middleware($guard.':agency.settings.view')
-            ->whereUuid(['gallery', 'asset']);
     });
 
     Route::middleware('throttle:120,1')->group(function (): void {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\FaceRecognition\Services\DemoGalleryLifecycleService;
 use App\Modules\IdentityAndOrganizations\Services\ProvisionRoleTemplates;
 use App\Modules\MediaAndGalleries\Jobs\CleanupPrivateMediaJob;
 use App\Modules\MediaAndGalleries\Services\GoogleDrive\StorageSyncReconciliationService;
@@ -61,6 +62,36 @@ Artisan::command('media:cleanup-temp', function (PhysicalFileCleanupService $cle
 
     return 0;
 })->purpose('Clean up expired private temporary media, abandoned uploads, and orphaned cache files');
+
+Artisan::command('demo:prepare-gallery {--owner-email=} {--owner-name=Pixera Studio Owner} {--expiry-hours=36}', function (DemoGalleryLifecycleService $demo): int {
+    $email = trim((string) $this->option('owner-email'));
+    $name = trim((string) $this->option('owner-name'));
+    $secretInput = trim((string) getenv('PIXERA_DEMO_OWNER_PASS'));
+
+    if ($email === '' || $secretInput === '') {
+        $this->error('Supply --owner-email and PIXERA_DEMO_OWNER_PASS in process environment without embedding credentials in source.');
+
+        return 1;
+    }
+
+    $result = $demo->prepare(
+        ownerEmail: $email,
+        ownerName: $name !== '' ? $name : 'Pixera Studio Owner',
+        ownerPassword: $secretInput,
+        expiryHours: (int) $this->option('expiry-hours'),
+    );
+
+    $this->info(json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Prepare isolated pixera_demo gallery, thumbnails, and bounded SightRadar index');
+
+Artisan::command('demo:cleanup-gallery', function (DemoGalleryLifecycleService $demo): int {
+    $result = $demo->cleanupDemoGallery();
+    $this->info(json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Revoke demo guest grants and delete the disposable demo SightRadar collection');
 
 Schedule::command('media:reconcile-drive')
     ->everyFifteenMinutes()

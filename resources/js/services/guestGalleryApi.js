@@ -36,7 +36,7 @@ export function createGuestGalleryApi({
         const headers = {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-Pixera-Gallery-Token': capabilityToken,
+            'X-Pixera-Gallery-Token': String(capabilityToken),
         };
 
         if (idempotencyKey) {
@@ -209,7 +209,7 @@ export function createGuestGalleryApi({
                     method: 'GET',
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest',
-                        'X-Pixera-Gallery-Token': capabilityToken,
+                        'X-Pixera-Gallery-Token': String(capabilityToken),
                     },
                     credentials: 'same-origin',
                     ...(options.signal ? { signal: options.signal } : {}),

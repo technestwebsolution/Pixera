@@ -279,7 +279,7 @@ test('notification channel registration, early sync arrival, duplicate/out-of-or
     // Invalid credential fails cleanly
     $this->postJson('/api/v1/webhooks/google-drive', [], [
         'X-Goog-Channel-ID' => $channel->external_channel_id,
-        'X-Goog-Channel-Token' => 'wrong-secret',
+        'X-Goog-Channel-Token' => 'synthetic-wrong-secret',
         'X-Goog-Resource-ID' => 'res-early-1',
         'X-Goog-Resource-State' => 'change',
         'X-Goog-Message-Number' => '2',

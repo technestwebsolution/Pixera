@@ -17,7 +17,7 @@ export const studioNavigation = [
         item('Projects', 'folder'),
         item('Crew', 'people', '/employees', 'employees.view'),
         item('Cash Book', 'book'),
-        item('Galleries', 'image'),
+        item('Galleries', 'image', '/galleries', 'agency.settings.view'),
         item('Partners', 'handshake'),
     ] },
     { label: 'AI', items: [
