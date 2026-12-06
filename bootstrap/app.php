@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         //
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['token', 'verification_url']);
         $exceptions->render(function (Throwable $exception, Request $request) {
             if (! $request->is('api/v1/*')) {
                 return null;

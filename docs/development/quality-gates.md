@@ -280,3 +280,67 @@ Phase 0.4 remains pending joint approval and Phase 0.5 standards are provisional
 ## Agency administration milestone — 2026-12-03
 
 See [executed administration evidence](agency-administration.md#verification-and-limitations) for the current settings/employees/invitations/custom-role/permission coverage and operational approval. SQLite tests remain isolated, PostgreSQL testing remains approval=no, configured PHPStan remains deferred and Antigravity review remains pending. The approved live schema migration and metadata checks are not PostgreSQL concurrency-test evidence.
+
+## Employee onboarding and recovery source verification — 2026-12-03
+
+[Source and actual results](identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03) record native-broker, signed verification, activation/invitation, encrypted queue and frontend coverage. SMTP was exercised only with mail fakes, never an external connection. The owner declined schema changes; no live migration/lifecycle verification occurred. PHPStan remains deferred without recovery. Manual browser acceptance is owner-deferred; PostgreSQL concurrency, actual SMTP and independent Antigravity review remain gated.
+
+## P1-11 platform source verification — 2026-12-03
+
+The [platform implementation record](platform-administration.md#verification-and-remaining-gates) records executed local quality results, source inventory and deferred operations. Platform database tests use the existing in-memory isolation guard, both profiles force platform flags off, and guarded PostgreSQL source is not executed here. Passing SQLite/build checks do not authorize activation or certify production proof/MFA/PostgreSQL concurrency. PHPStan remains deferred without recovery.
+
+## Authentication and dashboard checkpoint (2026-12-04)
+
+See [the focused implementation and security record](identity-runtime-activation.md#authentication-verification-checkpoint-2026-12-04). Actual baseline: richa / 32e98fe, clean at entry. The reported bootstrap error was not reproduced: the existing autoloader and PHPUnit/Pest executables work, and all 136 installed packages match composer.lock. No dependency restoration was needed.
+
+| Check | Actual result |
+| --- | --- |
+| Full isolated SQLite Pest | Exit 0; 458 tests, 1,540 assertions |
+| Eleven new application security regressions | Exit 0; eleven tests, 66 assertions |
+| Absolute PHPUnit configuration / unit test path | Exit 0; one test, one assertion |
+| Native frontend suite | Exit 0; 90 tests |
+| Production build | Exit 0; 64 transformed modules |
+| Changed PHP syntax | Exit 0; 17 files |
+| Pint check-only | Exit 0 |
+| Composer strict validation / platform requirements / no-scripts install preview | Exit 0; no install/update/removal |
+| Installed-versus-locked metadata | 136/136; no mismatches or extras |
+| Current / tracked source security | Exit 0; 354 / 353 files |
+| Synthetic export/security regressions | Exit 0; 408 checks; file-symlink execution unavailable |
+| Composer advisory audit | Exit 1; one High Laravel advisory, PKSA-7567-ypy7-f3yn / CVE-2026-142610 |
+| Configured PHPStan | Deferred; original configuration absent; no recovery attempted |
+| Browser screenshots / live responsive acceptance | Unavailable; helper startup error 267 |
+
+Automatic approval review rejected broad dirty-file formatting because it could affect unrelated work. Formatting was instead applied to an explicit list of task-owned PHP files; the final project check passes. No source-security waiver, analyzer suppression, dependency update or application-cache clearing was used. The current High [Laravel advisory](https://github.com/advisories/GHSA-c25c-x5r7-2v5m) requires a separately authorized compatible patch; a successful test suite does not close it.
+
+Production, PostgreSQL, lifecycle/proof/SMTP activation and hosted CI remain separate operational gates. No runtime/private environment, APP_KEY, database target, approval flag or queue infrastructure was changed.
+
+## Settings source continuation — 2026-12-04
+
+Resumed on richa at b97b96f after the owner requested a retry. That commit already contains the prior Settings source and unrelated developer changes; no commit was made by this continuation. See [Settings source/API/activation documentation](settings-module.md). Visual implementation remains explicitly deferred until owner screenshots arrive.
+
+| Check | Fresh result |
+| --- | --- |
+| Full isolated SQLite Pest suite | PASS, exit 0: 490 tests, 1,784 assertions |
+| Focused Settings file, preceding interruption | PASS, exit 0: 28 tests, 209 assertions |
+| Frontend suite | PASS, exit 0: 106 tests, including 16 Settings helper/state tests |
+| Production build | PASS, exit 0: 64 modules; entry JS 52.34 kB / 18.57 kB gzip, CSS 50.82 kB / 10.97 kB gzip |
+| Pint check-only after explicitly scoped formatting | PASS, exit 0 |
+| Composer validation | PASS, exit 0 |
+| Fresh uncached locked Composer audit | PASS, exit 0: zero advisories/abandoned packages |
+| Composer platform requirements | FAIL, exit 2: Horizon requires missing pcntl and posix extensions on Windows |
+| Current and tracked source security, before final documentation | PASS, 399 files each |
+| PHPStan | DEFERRED by the existing task restriction; no configuration recovery |
+| Browser / responsive Settings acceptance | NOT EXECUTED: screenshot-dependent UI is explicitly deferred |
+| PostgreSQL migration/constraint/concurrency verification | NOT EXECUTED; no live connection or migration, approval unchanged |
+
+The prior High Laravel advisory result is historical; the current workspace has an independently changed Laravel constraint ^13.44.1 and now returns a clean Composer audit. No dependency change was made by this Settings continuation. Horizon's Windows platform mismatch remains a separate blocker for running Horizon here; dependencies were not removed or bypassed.
+
+Performance scope: People totals use one SQL aggregate, bounded eager loading and server pagination; audit actor names use one bounded batch lookup, not one per row. Headless tests confirm zero eager Settings requests, one explicitly requested tab read, duplicate-submit suppression and stale-response rejection. Browser API counts, actual query-count budgets for new endpoints, preview responsiveness and Settings lazy chunks remain unmeasured/pending UI integration. The existing dashboard regression suite passes; no new dashboard query behavior was introduced.
+
+No user-facing Settings operational completion is claimed. New API activation requires the reviewed incremental migration and separate authorization. Working-hours, public publication, commercial plans/referrals, Drive, imports, push and AI retain their explicit decision gates.
+
+Final Settings continuation checks: export regressions PASS (exit 0), 410 synthetic checks; parent-link coverage passed, Windows file-symlink execution unavailable under host privileges. Affected documentation validation PASS: 85 links and 20 anchors, no failures. git diff --check passed. No source archive was regenerated.
+
+### Settings API/form composition continuation
+
+Fresh verification: isolated SQLite Pest PASS (490 tests / 1,784 assertions); frontend PASS (111 tests, including five new composition/transport regressions); production build PASS (64 modules, entry 52.34 kB / 18.57 kB gzip); Pint PASS; Composer validation PASS; locked Composer audit PASS (zero advisories); current-source security PASS (402 files). Existing PHP source is unchanged in this continuation, so prior PHP syntax evidence remains applicable. PHPStan remains deferred. The ten referenced screenshot files were not accessible in the attached text-only directory or project asset search; reference paths have been requested. Actual Settings pages, screenshot matching, new route-level chunks and browser acceptance are not completed by the composable integration. Prior application designs, database restrictions and existing changes are preserved.

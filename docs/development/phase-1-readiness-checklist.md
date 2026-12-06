@@ -314,3 +314,29 @@ Do not tick any box from this document's existence. Record actual responses and 
 - [ ] Applicable hosted CI, least-privilege/TLS deployment, recovery/backup restoration and release gates.
 
 See [the implementation record](agency-administration.md) for exact results and manual acceptance steps. These gates do not reopen completed foundation audits.
+
+## Employee onboarding and recovery source checkpoint — 2026-12-03
+
+- [x] Existing 349/891 baseline independently executed; original local URS checksum matched.
+- [x] Activation/invitation/recovery/verification/SMTP/Vue source and synthetic security coverage implemented.
+- [x] Existing native broker, invitation model, simulation contract, tenant permissions and monochrome components reused.
+- [x] Both test profiles force new lifecycle/proof/sending flags off; no private environment or PostgreSQL guard change.
+- [x] Owner decision recorded: **Keep database schema unchanged**; no migration, new backup or live account mutation.
+- [ ] Later separately authorized lifecycle schema application and target/recovery verification.
+- [ ] Actual email-link proof-policy approval, provider/sender/credential arrangements and explicit external-sending authorization.
+- [ ] Runtime activation, queue worker, SMTP connectivity/delivery and live lifecycle acceptance.
+- [ ] Guarded PostgreSQL concurrency/constraint tests, independent Antigravity review and configured PHPStan before integration.
+
+Manual browser acceptance is deferred by the owner, with no repeated acceptance report required for this source execution. [Detailed source and evidence](identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03).
+
+## P1-11 platform checkpoint — 2026-12-03
+
+- [x] Owner-authorized platform source; local original URS checksum verified.
+- [x] Distinct global identity/platform authority/agency context and twelve enforced capabilities.
+- [x] Source-only migration, sealed interactive bootstrap, safe disabled login shell and opt-in isolated tests.
+- [ ] Independent Antigravity review and shared-copy URS verification before integration.
+- [ ] Explicit platform identity-proof policy and supported verified-email eligibility.
+- [ ] Separately approved target/backup/migration/provisioning/activation execution.
+- [ ] Guarded PostgreSQL constraints/concurrency, configured PHPStan and deferred browser acceptance.
+
+No platform runtime activation, private environment edit or live account/schema change occurred. Additional administrator privilege/revocation/recovery workflows remain unavailable. [Runbook](platform-administration.md).

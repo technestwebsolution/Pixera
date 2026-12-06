@@ -8,9 +8,7 @@ use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/**
- * @mixin AgencyMembership
- */
+/** @mixin AgencyMembership */
 final class EmployeeResource extends JsonResource
 {
     public function toArray(Request $request): array

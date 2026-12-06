@@ -1,0 +1,373 @@
+name: Pixera Development CI/CD
+
+on:
+  push:
+    branches: [development]
+  pull_request:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pixera-dev-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      APP_MAINTENANCE_DRIVER: file
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      DB_URL: ''
+      DB_HOST: ''
+      DB_PORT: ''
+      DB_USERNAME: ''
+      DB_PASSWORD: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BROADCAST_CONNECTION: 'null'
+      BCRYPT_ROUNDS: '4'
+      PGSQL_TEST_APPROVED: 'no'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reject private configuration
+        run: |
+          for file in .env .env.testing .env.testing.pgsql bootstrap/cache/config.php; do
+            test ! -e "$file" && test ! -L "$file" || exit 1
+          done
+          test -z "${APP_CONFIG_CACHE:-}"
+          test -s composer.lock
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: '8.5'
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, pdo_pgsql, pgsql, xml, zip, pcntl, redis
+          coverage: none
+          tools: composer:2.11.2
+      - name: Source security
+        shell: pwsh
+        run: ./scripts/check-source-security.ps1 -TrackedOnly
+      - name: Testing key
+        run: php -r 'echo "APP_KEY=base64:".base64_encode(random_bytes(32)).PHP_EOL;' >> "$GITHUB_ENV"
+      - run: composer validate --strict
+      - run: composer audit --locked --no-interaction
+      - run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+      - run: php artisan package:discover --ansi --no-interaction
+      - run: php vendor/bin/pest --configuration=phpunit.xml --compact
+      - run: php vendor/bin/phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G
+      - run: php vendor/bin/pint --test
+      - name: Export security tests
+        shell: pwsh
+        run: ./scripts/test-source-export.ps1
+
+  postgres-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: storix_testing
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_admin_only_password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storix_testing"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reject private configuration
+        run: |
+          for file in .env .env.testing .env.testing.pgsql bootstrap/cache/config.php; do
+            test ! -e "$file" && test ! -L "$file" || exit 1
+          done
+          test -z "${APP_CONFIG_CACHE:-}"
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: '8.5'
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, pdo_pgsql, pgsql, xml, zip, pcntl, redis
+          coverage: none
+          tools: composer:2.11.2
+      - name: Install dependencies without scripts
+        run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+      - name: Provision isolated test role (CI container ONLY)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d storix_testing <<'SQL'
+          CREATE ROLE storix_test_user LOGIN PASSWORD 'ci_test_only_password'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+          ALTER DATABASE storix_testing OWNER TO storix_test_user;
+          REVOKE CONNECT ON DATABASE postgres, template0, template1 FROM PUBLIC;
+          REVOKE CONNECT ON DATABASE storix_testing FROM PUBLIC;
+          GRANT CONNECT ON DATABASE storix_testing TO storix_test_user;
+          SQL
+      - name: Write temporary approved test configuration
+        run: |
+          umask 077
+          cat > .env.testing.pgsql <<'ENV'
+          PGSQL_TEST_APPROVED=yes
+          PGSQL_TEST_HOST=127.0.0.1
+          PGSQL_TEST_PORT=5433
+          PGSQL_TEST_DATABASE=storix_testing
+          PGSQL_TEST_USERNAME=storix_test_user
+          PGSQL_TEST_PASSWORD=ci_test_only_password
+          PGSQL_TEST_SSLMODE=disable
+          ENV
+      - name: Discover packages using isolated SQLite settings
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: array
+        run: |
+          export APP_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          php artisan package:discover --ansi --no-interaction
+      - name: Run guarded PostgreSQL suite
+        run: php vendor/bin/pest --configuration=phpunit.pgsql.xml --compact
+      - name: Remove CI test settings
+        if: always()
+        run: rm -f .env.testing.pgsql
+
+  frontend-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/Frontend/*.test.js
+      - run: npm audit --audit-level=high
+      - name: Build Vite assets
+        env:
+          VITE_APP_NAME: Pixera Development
+        run: |
+          npm run build
+          test -s public/build/manifest.json
+          tar -C public -czf vite-build.tar.gz build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixera-dev-vite
+          path: vite-build.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  deployment-preflight:
+    needs: [backend-quality, postgres-quality, frontend-quality]
+    if: github.ref == 'refs/heads/development' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: development
+    steps:
+      - name: Check SSH and development prerequisites (read only)
+        env:
+          DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
+          SSH_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+          DEV_ENV: ${{ secrets.DEV_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          test -n "$DEV_HOST" && test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEV_ENV"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/pixera-dev
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          printf '%s\n' "$DEV_ENV" | tr -d '\r' | grep -qx 'DB_DATABASE=dev_database'
+          ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "pixera-api-dev@$DEV_HOST" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          test "$(whoami)" = pixera-api-dev
+          cd /home/pixera-api-dev/htdocs/api-dev.pixera.in
+          test "$(pwd -P)" = /home/pixera-api-dev/htdocs/api-dev.pixera.in
+          test -f artisan && test -s composer.lock && test -d .git
+          php8.5 -r 'exit(extension_loaded("pdo_pgsql") ? 0 : 1);'
+          php8.5 "$(command -v composer)" --version
+          pg_dump --version
+          git ls-remote --exit-code origin refs/heads/development >/dev/null
+          REMOTE
+
+  deploy:
+    needs: [deployment-preflight]
+    if: github.ref == 'refs/heads/development' && github.event_name != 'pull_request' && vars.DEV_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: development
+      url: https://api-dev.pixera.in
+    concurrency:
+      group: pixera-dev-server-write
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pixera-dev-vite
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/pixera-dev
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+      - name: Transfer tested assets and development environment
+        env:
+          DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEV_ENV: ${{ secrets.DEV_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          test -n "$DEV_ENV"
+          target="pixera-api-dev@$DEV_HOST"
+          opts=(-i "$HOME/.ssh/pixera-dev" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          remote_dir=".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ssh "${opts[@]}" "$target" "umask 077; mkdir '$remote_dir'"
+          printf '%s\n' "$DEV_ENV" | tr -d '\r' | ssh "${opts[@]}" "$target" "umask 077; cat > '$remote_dir/env'"
+          scp "${opts[@]}" vite-build.tar.gz "$target:$remote_dir/build.tar.gz"
+      - name: Deploy exact tested development commit
+        env:
+          DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "pixera-api-dev@$DEV_HOST" bash -s -- "$DEPLOY_SHA" ".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          sha="$1"
+          incoming="$HOME/$2"
+          app=/home/pixera-api-dev/htdocs/api-dev.pixera.in
+          test "$(whoami)" = pixera-api-dev
+          cd "$app"
+          test "$(pwd -P)" = "$app"
+          exec 9>"$HOME/.pixera-dev-deploy.lock"
+          flock -n 9
+          trap 'rm -f "$incoming/env" "$incoming/build.tar.gz"; rmdir "$incoming" 2>/dev/null || true' EXIT
+          trap 'echo "Deployment failed; inspect the development site before recovery." >&2' ERR
+          test -s "$incoming/env" && test -s "$incoming/build.tar.gz"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git fetch origin refs/heads/development:refs/remotes/origin/development
+          test "$sha" = "$(git rev-parse origin/development)"
+          backup="$HOME/dev-backups/$(date -u +%Y%m%dT%H%M%S)-${sha:0:12}"
+          mkdir -p "$backup"
+          git rev-parse HEAD > "$backup/previous-commit"
+          if [ -f .env ]; then install -m 600 .env "$backup/previous.env"; fi
+          if [ -d public/build ]; then tar -C public -czf "$backup/previous-build.tar.gz" build; fi
+          # Use a private scratch directory to validate the new ENV and back up
+          # the database before booting Laravel or changing the checked-out code.
+          scratch=$(mktemp -d "$HOME/.pixera-validate.XXXXXXXX")
+          trap 'rm -rf "$scratch"; rm -f "$incoming/env" "$incoming/build.tar.gz"; rmdir "$incoming" 2>/dev/null || true' EXIT
+          git archive "$sha" | tar -x -C "$scratch"
+          cd "$scratch"
+          php8.5 "$(command -v composer)" install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts --no-plugins
+          export ENV_INPUT="$incoming/env" BACKUP_FILE="$backup/dev_database.dump"
+          php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $file = getenv('ENV_INPUT');
+          try {
+              $env = Dotenv\Dotenv::createArrayBacked(dirname($file), basename($file))->load();
+          } catch (Throwable) {
+              throw new RuntimeException('Invalid development ENV syntax.');
+          }
+          $expected = ['APP_ENV'=>'staging', 'APP_DEBUG'=>'false', 'DB_CONNECTION'=>'pgsql', 'DB_HOST'=>'127.0.0.1', 'DB_PORT'=>'5432', 'DB_DATABASE'=>'dev_database', 'DB_USERNAME'=>'pixera_dev_user', 'QUEUE_CONNECTION'=>'database', 'CACHE_STORE'=>'database', 'SESSION_DRIVER'=>'database', 'MAIL_MAILER'=>'log'];
+          foreach ($expected as $k => $v) {
+              if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe ENV setting: '.$k); }
+          }
+          foreach (['DB_URL','REDIS_URL'] as $k) {
+              if (!empty($env[$k])) { throw new RuntimeException('Unexpected connection URL.'); }
+          }
+          $key = $env['APP_KEY'] ?? '';
+          if (!str_starts_with($key, 'base64:') || strlen(base64_decode(substr($key,7), true) ?: '') !== 32 || empty($env['DB_PASSWORD'])) {
+              throw new RuntimeException('Invalid APP_KEY or missing database password.');
+          }
+          $pdo = new PDO('pgsql:host=127.0.0.1;port=5432;dbname=dev_database', 'pixera_dev_user', $env['DB_PASSWORD'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+          $row = $pdo->query("SELECT current_database() AS db, current_user AS usr, (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)::int AS privileged FROM pg_roles WHERE rolname=current_user")->fetch(PDO::FETCH_ASSOC);
+          if (!$row || $row['db'] !== 'dev_database' || $row['usr'] !== 'pixera_dev_user' || (int)$row['privileged'] !== 0) { throw new RuntimeException('Unexpected database identity or privileged role.'); }
+          putenv('PGPASSWORD='.$env['DB_PASSWORD']);
+          passthru('pg_dump --host=127.0.0.1 --port=5432 --username=pixera_dev_user --dbname=dev_database --no-password --format=custom --file='.escapeshellarg(getenv('BACKUP_FILE')), $status);
+          putenv('PGPASSWORD');
+          if ($status !== 0) { throw new RuntimeException('Database backup failed.'); }
+          echo "Development database identity and backup verified.\n";
+          PHP
+          pg_restore --list "$backup/dev_database.dump" >/dev/null
+          # Do not run maintenance commands against an old, unverified ENV.
+          # File maintenance marker is local to this development checkout.
+          cd "$app"
+          mkdir -p storage/framework
+          printf '%s\n' '{"except":[],"redirect":null,"retry":60,"refresh":null,"secret":null,"status":503,"template":null}' > storage/framework/down
+          git checkout --detach "$sha"
+          install -m 600 "$incoming/env" .env
+          rm -f bootstrap/cache/config.php
+          # Reuse preinstalled, locked production dependencies from scratch.
+          # This is a non-atomic development deployment under maintenance mode.
+          if [ -d vendor ]; then mv vendor "$scratch/old-vendor"; fi
+          mv "$scratch/vendor" vendor
+          if [ -d public/build ]; then mv public/build "$scratch/old-build"; fi
+          tar -C public -xzf "$incoming/build.tar.gz"
+          test -s public/build/manifest.json
+          chmod -R a+rX public/build
+          # Check resolved Laravel configuration and actual connection before migration.
+          php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $c = config('database.connections.pgsql');
+          if (config('database.default') !== 'pgsql' || $c['database'] !== 'dev_database' || $c['username'] !== 'pixera_dev_user' || $c['host'] !== '127.0.0.1' || (string)$c['port'] !== '5432' || !empty($c['url']) || !empty($c['read']) || !empty($c['write'])) { throw new RuntimeException('Unsafe resolved database configuration.'); }
+          $r = Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS db, current_user AS usr');
+          if ($r->db !== 'dev_database' || $r->usr !== 'pixera_dev_user') { throw new RuntimeException('Wrong database.'); }
+          PHP
+          php8.5 artisan package:discover --no-interaction
+          php8.5 artisan migrate --force --no-interaction
+          php8.5 artisan config:cache
+          php8.5 artisan route:cache
+          php8.5 artisan view:cache
+          php8.5 artisan migrate:status
+          php8.5 artisan up
+          echo "Development deployment complete: $sha"
+          REMOTE
+      - name: Backend smoke tests
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 20 https://api-dev.pixera.in/up > /dev/null
+          curl --fail --silent --show-error --retry 3 --max-time 20 https://api-dev.pixera.in/ > /dev/null
+      - name: Public development domain smoke test (after routing setup)
+        if: vars.DEV_FRONTEND_READY == 'true'
+        run: |
+          curl --fail --silent --show-error --max-time 20 https://dev.pixera.in/up > /dev/null
+          curl --fail --silent --show-error --max-time 20 https://dev.pixera.in/ > /dev/null
+      - name: Cleanup pending files and SSH key
+        if: always()
+        env:
+          DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
+        run: |
+          if [ -s ~/.ssh/pixera-dev ]; then
+            ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "pixera-api-dev@$DEV_HOST" "rm -f '.pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/env' '.pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/build.tar.gz'; rmdir '.pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' 2>/dev/null || true" || true
+          fi
+          rm -f ~/.ssh/pixera-dev
+      - name: Deployment summary
+        if: always()
+        run: |
+          printf '## Development deployment\n- Commit: %s\n- Job status: %s\n- Database: dev_database\n' "$GITHUB_SHA" '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"

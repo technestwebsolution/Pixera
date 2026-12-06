@@ -6,6 +6,8 @@
 .env.*
 !.env.example
 !.env.testing.pgsql.example
+composer.windows.json
+composer.windows.lock
 
 # Private credentials and key material
 *.pem

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Http\Requests;
 
+use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Validator;
@@ -20,7 +21,11 @@ class RegisterAgencyRequest extends FormRequest
         return [
             'full_name' => ['required', 'string', 'max:160'],
             'agency_name' => ['required', 'string', 'max:160'],
-            'email' => ['required', 'string', 'email:rfc', 'max:254', 'unique:users,email'],
+            'email' => ['required', 'string', 'email:rfc', 'max:254', 'unique:users,email', function ($attribute, $value, $fail): void {
+                if (is_string($value) && IdentityEmails::matching($value)->exists()) {
+                    $fail('Registration could not be completed with these details.');
+                }
+            }],
             'phone' => ['nullable', 'string', 'max:32'],
             'password' => ['required', 'string', Password::min(12), 'confirmed', function ($attribute, $value, $fail): void {
                 if (is_string($value) && strlen($value) > 72) {

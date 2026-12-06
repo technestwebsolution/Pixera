@@ -22,4 +22,7 @@ interface AgencyDirectory
     public function invitations(MemberContext $context, array $filters): LengthAwarePaginator;
 
     public function audit(MemberContext $context, array $filters): LengthAwarePaginator;
+
+    /** @return array{total: int, applicable: int, joined: int} */
+    public function peopleSummary(MemberContext $context): array;
 }

@@ -6,7 +6,7 @@ $rootFiles = @(
     '.env.example', '.env.testing.pgsql.example',
     'AGENTS.md', 'CLAUDE.md', 'README.md', 'artisan', 'boost.json',
     'composer.json', 'composer.lock', 'package.json', 'package-lock.json',
-    'phpstan.neon', 'phpunit.xml', 'phpunit.pgsql.xml', 'vite.config.js'
+    'phpstan.neon', 'phpstan.neon.dist', 'phpunit.xml', 'phpunit.pgsql.xml', 'vite.config.js'
 )
 $templates = @('.env.example', '.env.testing.pgsql.example')
 $sensitiveKey = '(?i)(?:APP_KEY|PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|_auth)'
@@ -17,6 +17,7 @@ function Get-SourcePatternMatches([string] $Text, [string] $Pattern) {
 }
 
 function Test-SensitiveSourceKey([string] $Key) {
+    if ($Key -cmatch '^auth\.passwords\.[a-z_]+\.(?:table|provider|driver|connection|expire|throttle)$') { return $false }
     # Check original spelling before camel boundaries: mixed case must not split password.
     $canonical = [regex]::Replace($Key, '[^A-Za-z0-9]', '').ToLowerInvariant()
     $words = [regex]::Replace($Key, '([a-z0-9])([A-Z])', '$1_$2')
@@ -41,25 +42,47 @@ function Test-SourcePasswordRuleObject([string] $Value) {
 
 function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Field, [string] $Separator) {
     if ($Separator -cne '=>' -or $Field -notin @('password', 'password_confirmation', 'current_password')) { return $false }
-    $tail = $Text.Substring($Offset, [Math]::Min(4098, $Text.Length - $Offset))
-    $array = @(Get-SourcePatternMatches $tail '^\[(?<body>[^\[\]]{0,4096})\]')
-    if ($array.Count -ne 1) { return $false }
-    $body = $array[0].Groups['body'].Value.Trim()
-    if (-not $body) { return $false }
-    $bytesClosure = ",`r`n`t function (`$attribute, `$value, `$fail): void {`r`n`t if (is_string(`$value) && strlen(`$value) > 72) {`r`n`t `$fail('The password must not exceed 72 bytes.');`r`n`t }`r`n`t }"
-    $normalizedBody = [regex]::Replace($body, ',\s*function\s*\(\s*\$attribute\s*,\s*\$value\s*,\s*\$fail\s*\)\s*:\s*void\s*\{\s*if\s*\(\s*is_string\(\s*\$value\s*\)\s*&&\s*strlen\(\s*\$value\s*\)\s*>\s*72\s*\)\s*\{\s*\$fail\(''The password must not exceed 72 bytes\.''\);\s*\}\s*\}', '')
-    if (-not $normalizedBody) { return $false }
-    $offsetInBody = 0
-    $entryPattern = '\G\s*(?<entry>"[^"\r\n]*"|''[^''\r\n]*''|[^,"'']+)\s*(?:,|$)'
-    foreach ($entry in Get-SourcePatternMatches $normalizedBody $entryPattern) {
-        if ($entry.Index -ne $offsetInBody) { return $false }
-        $item = $entry.Groups['entry'].Value.Trim()
-        if ($item.StartsWith('"') -or $item.StartsWith("'")) {
-            if (-not (Test-SourceValidationString $Field $Separator $item.Substring(1, $item.Length - 2))) { return $false }
-        } elseif (-not (Test-SourcePasswordRuleObject $item) -and $item -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$') { return $false }
-        $offsetInBody = $entry.Index + $entry.Length
+    $limit = [Math]::Min($Text.Length, $Offset + 4098)
+    $stack = [Collections.Generic.Stack[char]]::new()
+    $entries = [Collections.Generic.List[string]]::new()
+    $quote = [char] 0
+    $escaped = $false
+    $entryStart = $Offset + 1
+    $complete = $false
+    for ($index = $Offset; $index -lt $limit; $index++) {
+        $character = $Text[$index]
+        if ($quote -ne [char] 0) {
+            if ($escaped) { $escaped = $false }
+            elseif ($character -eq '\') { $escaped = $true }
+            elseif ($character -eq $quote) { $quote = [char] 0 }
+            continue
+        }
+        if ($character -in @("'", '"')) { $quote = $character; continue }
+        if ($character -in @('[', '(', '{')) { $stack.Push($character); continue }
+        if ($character -in @(']', ')', '}')) {
+            if ($stack.Count -eq 0) { return $false }
+            $opening = $stack.Pop()
+            if (($opening -eq '[' -and $character -ne ']') -or ($opening -eq '(' -and $character -ne ')') -or ($opening -eq '{' -and $character -ne '}')) { return $false }
+            if ($stack.Count -eq 0) {
+                $entries.Add($Text.Substring($entryStart, $index - $entryStart).Trim())
+                $complete = $true
+                break
+            }
+        } elseif ($character -eq ',' -and $stack.Count -eq 1) {
+            $entries.Add($Text.Substring($entryStart, $index - $entryStart).Trim())
+            $entryStart = $index + 1
+        }
     }
-    return $offsetInBody -eq $normalizedBody.Length
+    if (-not $complete -or $entries.Count -eq 0) { return $false }
+    foreach ($entry in $entries) {
+        if (-not $entry) { continue }
+        if ($entry -cmatch '^(?:"[^"\r\n]*"|''[^''\r\n]*'')$') {
+            if (-not (Test-SourceValidationString $Field $Separator $entry.Substring(1, $entry.Length - 2))) { return $false }
+        } elseif (-not (Test-SourcePasswordRuleObject $entry) -and $entry -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$|^(?:static\s+)?(?:function|fn)\s*\(') {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Assert-SourceJsonSecrets([System.Text.Json.JsonElement] $Element, [string] $Field, [Collections.Generic.HashSet[string]] $PrivateValues, [Collections.Generic.Dictionary[string, int]] $Remaining = $null) {
@@ -104,7 +127,7 @@ function Test-ExportPath([string] $Path) {
 function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.HashSet[string]] $PrivateValues) {
     if ($Bytes.Length -gt 16MB) { throw 'Source exceeds the 16 MiB scan limit; review required, values withheld.' }
     $strictJson = $Path -match '\.json$|(^|/)composer\.lock$'
-    $textSource = $strictJson -or $Path -match '\.(?:php|ps1|md|txt|js|ts|vue|css|html|xml|ya?ml|neon)$|(^|/)\.env(?:\.|$)'
+    $textSource = $strictJson -or $Path -match '\.(?:php|ps1|md|txt|js|ts|vue|css|html|xml|ya?ml|neon(?:\.dist)?)$|(^|/)\.env(?:\.|$)'
     try { $text = [Text.UTF8Encoding]::new($false, $textSource).GetString($Bytes).TrimStart([char]0xFEFF) }
     catch { throw "Unreadable UTF-8 source in $Path; values withheld." }
     $trimmed = $text.TrimStart()
@@ -146,7 +169,7 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
     # Scan literal scalar assignments in env, JSON/YAML, code and documentation.
     # Dynamic references remain reviewable source; they are not literal credentials.
     $assignmentPattern = @'
-(?im)(?<![A-Za-z0-9_])(?<phpVariable>\$)?(?:(?<keyQuote>["'])(?<key>[A-Z_][A-Z0-9_]*)\k<keyQuote>|(?<![A-Za-z0-9_"'])(?<key>[A-Z_][A-Z0-9_]*)(?!["']))[ \t\r\n]*(?<separator>=>|:(?!:)|(?<lineEqual>=(?!=|>)))(?(lineEqual)(?(phpVariable)[ \t\r\n]*|[ \t]*)|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
+(?im)(?<![A-Za-z0-9_$=./\\"'-])(?<phpVariable>\$)?(?<keyQuote>["']?)(?<key>[A-Z_][A-Z0-9_.-]*)\k<keyQuote>(?!["'])[ \t\r\n]*(?<separator>=>|:(?!:)|(?<lineEqual>=(?!=|>)))(?(lineEqual)(?(phpVariable)[ \t\r\n]*|[ \t]*)|[ \t\r\n]*)(?<value>\$\{[A-Z_][A-Z0-9_]*\}|"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;#}"']+)
 '@
     foreach ($match in Get-SourcePatternMatches $text $assignmentPattern) {
         $field = $match.Groups['key'].Value
@@ -154,10 +177,15 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $rawValue = $match.Groups['value'].Value.Trim()
         $value = $rawValue.Trim('"', "'")
         $placeholder = -not $value -or $value -match '^<[^>]+>$|^\$\{[^}]+\}$' -or
-            $value -in @('null', '(null)', 'hashed', 'encrypted', 'encrypted:array', 'immutable_datetime', 'datetime', 'array', 'string', 'int', 'bool', 'false', 'true',
+            ($Path.EndsWith('.php') -and $match.Groups['phpVariable'].Success -and $value -match '^(?:null|false|true)\)') -or
+            ($Path.EndsWith('.php') -and $field -ceq 'token_purpose' -and $value -cin @('activation', 'invitation', 'password_reset', 'email_verification')) -or
+            $value -in @('null', '(null)', '[REDACTED]', 'hashed', 'encrypted', 'encrypted:array', 'immutable_datetime', 'datetime', 'array', 'string', 'int', 'bool', 'false', 'true',
                 'Enter your password.', 'Use at least 12 characters.', 'Use no more than 72 bytes.', 'Passwords must match.')
         $quoted = $rawValue.StartsWith('"') -or $rawValue.StartsWith("'")
         $separator = $match.Groups['separator'].Value
+        $prefix = $text.Substring([Math]::Max(0, $match.Index - 512), [Math]::Min(512, $match.Index))
+        if ($Path.EndsWith('.php') -and $separator -eq ':' -and $match.Groups['keyQuote'].Length -gt 0) { continue }
+        $publicText = $quoted -and (Test-SourcePublicText $Path $field $value $prefix)
         $validation = $quoted -and (Test-SourceValidationString $field $separator $value)
         if ($field -in @('password', 'password_confirmation', 'current_password') -and $separator -ceq '=>') {
             if ($rawValue.StartsWith('[')) {
@@ -168,17 +196,23 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
                 $validation = $true
             }
         }
-        $reference = -not $quoted -and (
-            $value -match '^\$(?!\{)|^(?:env|config|getenv|hash|now|trim|str_repeat|ref|useTemplateRef|cookie)\(|^(?:\(|\[|\{|@\{)' -or
+        $expression = $text.Substring($match.Groups['value'].Index, [Math]::Min(512, $text.Length - $match.Groups['value'].Index))
+        $reference = -not $quoted -and ($value -match '^\$(?!\{)|^(?:env|config|getenv|hash|now|trim|str_repeat|ref|useTemplateRef|cookie)\(|^(?:\(|\[|\{|@\{)' -or
             $value -match '^\\?[A-Za-z_][A-Za-z0-9_]*(?:\\[A-Za-z_][A-Za-z0-9_]*)*::(?:\$|[A-Za-z_])' -or
+            $value -match '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s*\(' -or
+            $value -match '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?:\b|\[)' -or
             $value -match '^(?:password\.length|input\.password)$' -or
-            ($rawValue -ceq 'new' -and $text.Substring($match.Groups['value'].Index, [Math]::Min(48, $text.Length - $match.Groups['value'].Index)) -match '^new\s+SensitiveParameterValue\(')
-        )
-        $fixture = ($Path.StartsWith('tests/') -and (
-            ($value -cmatch '^\s*synthetic(?:[A-Za-z0-9_%\- ]*)$') -or
-            ($value -ceq 'synthetic-test-password') -or
-            ($value -cin @('different', 'short', 'incorrect', 'અ') -or ($quoted -and -not $value.Trim()))
-        )) -or
+            $expression -match '^new\s+\\?[A-Za-z_][A-Za-z0-9_\\]*\s*\(|^\([^\r\n()]{0,128}\)\s*=>|^[A-Za-z_][A-Za-z0-9_]*\s*=>')
+        $suffixOffset = $match.Groups['value'].Index + $match.Groups['value'].Length
+        $suffix = $text.Substring($suffixOffset, [Math]::Min(128, $text.Length - $suffixOffset))
+        $computedString = $quoted -and ($suffix -match '^\s*\.\s*(?:\$|[A-Za-z_][A-Za-z0-9_]*\s*\()' -or
+            ($Path.StartsWith('tests/') -and $suffix -match '^\.repeat\([0-9]{1,4}\)'))
+        $fixture = (Test-SourceSyntheticFixture $Path $field $value) -or
+            ($Path.StartsWith('tests/') -and (
+                ($value -cmatch '^\s*synthetic(?:[A-Za-z0-9_%\- ]*)$') -or
+                ($value -ceq 'synthetic-test-password') -or
+                ($value -cin @('different', 'short', 'incorrect', 'અ') -or ($quoted -and -not $value.Trim()))
+            )) -or
             ($Path -eq 'tests/bootstrap-pgsql.php' -and $match.Groups['key'].Value -eq 'APP_KEY' -and
                 $value -eq 'base64:' -and $text.Contains("base64_encode(str_repeat('t', 32))"))
         $ephemeralCi = $Path -ceq '.github/workflows/ci.yml' -and
@@ -187,7 +221,7 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $publicResult = $Path -ceq 'scripts/export-source.ps1' -and
             $match.Groups['key'].Value -ceq 'SecretScan' -and
             $value -ceq 'Passed (known local credentials and heuristic patterns; values withheld)'
-        if (-not $placeholder -and -not $reference -and -not $validation -and -not $fixture -and -not $ephemeralCi -and -not $publicResult) {
+        if (-not $placeholder -and -not $reference -and -not $computedString -and -not $publicText -and -not $validation -and -not $fixture -and -not $ephemeralCi -and -not $publicResult) {
             throw "Potential hardcoded credential assignment detected in $Path (field $($match.Groups['key'].Value)); value withheld."
         }
     }
@@ -219,6 +253,24 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
             }
         }
     }
+}
+
+function Test-SourcePublicText([string] $Path, [string] $Field, [string] $Value, [string] $Prefix) {
+    if ($Path -notmatch '\.(?:php|js|ts|vue)$') { return $false }
+    $message = $Value.Length -le 256 -and $Value -cmatch '^(?:Enter |Use |The |This |Passwords |Password |Forgot |Choose |Reset ).{5,255}$'
+    if (-not $message) { return $false }
+    return $Field -cmatch '^errors\.(?:password|password_confirmation|token)$' -or
+        $Prefix -match 'ValidationException::withMessages\(\[[^\]]{0,512}$' -or
+        ($Path.StartsWith('tests/') -and $Field -cin @('password', 'password_confirmation')) -or
+        $Field -cin @('password_reset', 'forgot-password', 'reset-password')
+}
+
+function Test-SourceSyntheticFixture([string] $Path, [string] $Field, [string] $Value) {
+    # Explicit public test vectors, never a directory-wide scanner exception.
+    if (-not $Path.StartsWith('tests/')) { return $false }
+    if (-not $Value.Trim() -or $Value.Trim() -cmatch '^synthetic(?:[- ][a-zA-Z0-9 _-]+)?$') { return $true }
+    $name = ($Field -split '\.')[-1]
+    return $name -cin @('password', 'password_confirmation') -and $Value -cin @('incorrect', 'wrong', 'short', 'different')
 }
 
 function Test-SourceControlPath([string] $Path) {

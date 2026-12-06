@@ -274,3 +274,13 @@ Final task authorization: Richa **PENDING**; Brijesh **PENDING**; exact scope/cr
 Owner-authorized extension: Richa implements the M01 portions of P1-03/04/05/06/08/09/10/12/13/14 needed for agency settings, pending employee/invitation lifecycle, private logo storage, customizable tenant roles, capability enforcement and associated Vue pages. No complete P1-06/P1-12/Phase 1 acceptance is claimed: real delivery, recipient proof, acceptance/activation, PostgreSQL concurrency verification and independent Antigravity review remain gated.
 
 The existing original requirements/ADRs, nine-module design and historical 134-operation proposed inventory are preserved. Newly authorized runtime administration routes are documented separately in [the implementation record](agency-administration.md), without representing future modules as implemented. Current agency memberships are identity administration; payroll/assignments and other Workforce business behavior remain excluded.
+
+## Employee onboarding and recovery source milestone — 2026-12-03
+
+Richa has implemented the authorized M01 source for employee-controlled activation, explicit existing/new identity invitation consumption, native password-broker recovery, signed one-use verification, encrypted asynchronous SMTP delivery and associated monochrome Vue pages/security tests. This advances applicable P1-06/07/09/10/12/13/14 source, not complete Phase 1 operational acceptance.
+
+The owner chose to leave PostgreSQL schema unchanged; the incremental migration is source only and lifecycle/proof/external-sending runtime gates remain off. Manual browser testing is deferred without blocking source work. No live SMTP/provider approval, independent review, PostgreSQL concurrency evidence or final release acceptance is inferred. [Current source/gates](identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03).
+
+## P1-11 platform source milestone — 2026-12-03
+
+Richa implemented bounded platform authority/bootstrap/authentication, agency/member management, settings/audit and Vue source with isolated regression coverage. Live schema, first-admin creation, identity-proof eligibility and activation remain separate operational gates. P1-11 is not finally accepted until independent review and applicable runtime/PG checks pass. Additional administrator management/impersonation/global account management are not authorized by bootstrap. [Exact scope, APIs and gates](platform-administration.md).

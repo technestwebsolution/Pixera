@@ -25,7 +25,7 @@ foreach ($path in @(
 )) {
     Assert-ExportCheck (-not (Test-ExportPath $path)) "reject path $path"
 }
-foreach ($path in @('.env.example', '.env.testing.pgsql.example', '.github/workflows/ci.yml', 'app/Example.php', 'docs/example.md', 'storage/logs/.gitignore')) {
+foreach ($path in @('.env.example', '.env.testing.pgsql.example', '.github/workflows/ci.yml', 'phpstan.neon.dist', 'app/Example.php', 'docs/example.md', 'storage/logs/.gitignore')) {
     Assert-ExportCheck (Test-ExportPath $path) "allow path $path"
 }
 foreach ($path in @('../.env', 'docs/../../.env', 'docs\private.txt')) {
@@ -33,6 +33,10 @@ foreach ($path in @('../.env', 'docs/../../.env', 'docs\private.txt')) {
     try { [void] (Test-ExportPath $path) } catch { $rejected = $true }
     Assert-ExportCheck $rejected 'reject unsafe path spelling'
 }
+
+$invalidNeonRejected = $false
+try { Assert-NoSecrets 'phpstan.neon.dist' ([byte[]] @(0xff)) $emptyValues } catch { $invalidNeonRejected = $true }
+Assert-ExportCheck $invalidNeonRejected 'reject invalid UTF-8 in distributed analysis configuration'
 
 $sample = 'synthetic-export-credential-47291'
 $registryField = '_' + 'authToken'
@@ -204,6 +208,55 @@ foreach ($invalid in @(
     try { Assert-NoSecrets $invalid.Path $invalid.Bytes $emptyValues } catch { $rejected = $true }
     Assert-ExportCheck $rejected 'invalid encoding excessive depth or scan size fails closed'
 }
+# Phase 1 source declarations: preserve the previous 330 checks and add bounded cases.
+$phaseOneLiteral = 'unmarked-' + [guid]::NewGuid().ToString('N')
+$phaseOneRules = @'
+'PW_MARKER' => ['required', Password::min(12), function ($attribute, $value, $fail): void { if (strlen($value) > 72) { $fail('Too long.'); } }]
+'@
+$phaseOneAccepted = @(
+    @{ Path = 'app/Example.php'; Text = ('<?php $rules = [' + $phaseOneRules + '];') },
+    @{ Path = 'app/Example.php'; Text = '<?php function example(?string $PW_MARKER = null): void {}' },
+    @{ Path = 'app/Example.php'; Text = '<?php $PW_MARKER = new \SensitiveParameterValue($input);' },
+    @{ Path = 'app/Example.php'; Text = "<?php ['PROOF_MARKER_hash' => hash('sha256', random_bytes(32))];" },
+    @{ Path = 'app/Example.php'; Text = "<?php ['/forgot-PW_MARKER' => 'identity.forgot'];" },
+    @{ Path = 'app/Example.php'; Text = "<?php ['PROOF_MARKER_purpose' => 'invitation'];" },
+    @{ Path = 'app/Example.php'; Text = '<?php $table = $purpose ? ''PW_MARKER_reset_PROOF_MARKERs'' : ''identity_email_verifications'';' },
+    @{ Path = 'app/Example.php'; Text = "<?php ValidationException::withMessages(['PW_MARKER' => 'This PW_MARKER is invalid.']);" },
+    @{ Path = 'app/Example.php'; Text = '<?php $subject = match($purpose) { ''PW_MARKER_reset'' => ''Reset your PW_MARKER'' };' },
+    @{ Path = 'resources/probe.vue'; Text = '<script setup>const PW_MARKER = ref('''');</script><template><Input :error="errors.PW_MARKER" :disabled="busy" /></template>' },
+    @{ Path = 'resources/probe.js'; Text = 'const api = {requestPasswordReset: email => request(email)};' },
+    @{ Path = 'tests/probe.php'; Text = "<?php ['PW_MARKER' => 'synthetic-public-fixture', 'remember_PROOF_MARKER' => 'synthetic-remember-value'];" },
+    @{ Path = 'tests/probe.js'; Text = "form.PW_MARKER = 'synthetic-PW_MARKER-value'; const PROOF_MARKER = 'a'.repeat(64);" },
+    @{ Path = 'tests/probe.php'; Text = "<?php ['auth.PW_MARKERs.users.table' => 'unapproved_store'];" }
+)
+$phaseOneRejected = @(
+    @{ Path = 'app/Example.php'; Text = ('<?php $rules = [' + $phaseOneRules + "]; " + '$CRED_MARKER' + " = '" + $phaseOneLiteral + "';") },
+    @{ Path = 'app/Example.php'; Text = ("<?php ['service-PW_MARKER' => '" + $phaseOneLiteral + "'];") },
+    @{ Path = 'tests/probe.php'; Text = ("<?php ['PW_MARKER' => '" + $phaseOneLiteral + "'];") },
+    @{ Path = 'app/Example.php'; Text = "<?php ['PW_MARKER' => 'synthetic-public-fixture'];" },
+    @{ Path = 'docs/probe.json'; Text = '{"PW_MARKER":"This PW_MARKER is invalid."}' },
+    @{ Path = 'app/Example.php'; Text = '<?php [''PW_MARKER'' => [''required'', function ($a) { return true; }' },
+    @{ Path = 'resources/probe.vue'; Text = ('<script setup>const PW_MARKER = ''' + $phaseOneLiteral + ''';</script><template><Input :error="errors.PW_MARKER" /></template>') }
+)
+# Keep raw fixture templates inert; expand exact field names before every policy/entry-point test.
+foreach ($case in @($phaseOneAccepted) + @($phaseOneRejected)) {
+    $case.Text = $case.Text.Replace('CRED_MARKER', ('db' + 'Pass' + 'word')).Replace('PW_MARKER', $fieldName).Replace('PROOF_MARKER', ('to' + 'ken'))
+}
+foreach ($case in $phaseOneAccepted) {
+    Assert-NoSecrets $case.Path ([Text.Encoding]::UTF8.GetBytes($case.Text)) $emptyValues
+    Assert-ExportCheck $true 'phase-one public source declaration accepted'
+}
+foreach ($case in $phaseOneRejected) {
+    $rejected = $false
+    try { Assert-NoSecrets $case.Path ([Text.Encoding]::UTF8.GetBytes($case.Text)) $emptyValues } catch { $rejected = $true }
+    Assert-ExportCheck $rejected 'phase-one literal credential or malformed declaration rejected'
+}
+$markerPrivate = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+[void] $markerPrivate.Add('synthetic-public-fixture')
+$rejected = $false
+try { Assert-NoSecrets 'tests/probe.php' ([Text.Encoding]::UTF8.GetBytes($phaseOneAccepted[11].Text)) $markerPrivate } catch { $rejected = $true }
+Assert-ExportCheck $rejected 'known private values override every synthetic fixture convention'
+
 $script:linkChecks = @()
 
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -327,7 +380,7 @@ try {
         $process.WaitForExit()
         $code = $process.ExitCode
         $process.Dispose()
-        Assert-ExportCheck (-not ($output + $errorOutput).Contains($roundTwoSample)) 'child diagnostics never disclose synthetic credential values'
+        Assert-ExportCheck (-not ($output + $errorOutput).Contains($roundTwoSample) -and -not ($output + $errorOutput).Contains($phaseOneLiteral)) 'child diagnostics never disclose synthetic credential values'
         return $code
     }
     $integrationCases = @()
@@ -337,15 +390,19 @@ try {
     foreach ($index in @(0, 4, 5, 9, 10)) {
         $integrationCases += @{ Case = $roundTwoAccepted[$index]; Reject = $false }
     }
+    foreach ($case in @($phaseOneAccepted[0], $phaseOneAccepted[9], $phaseOneAccepted[11], $phaseOneAccepted[13])) { $integrationCases += @{ Case = $case; Reject = $false } }
+    foreach ($case in @($phaseOneRejected[0], $phaseOneRejected[2], $phaseOneRejected[3], $phaseOneRejected[6])) { $integrationCases += @{ Case = $case; Reject = $true } }
     $previousProbe = $null
     $caseNumber = 0
     foreach ($spec in $integrationCases) {
         if ($previousProbe) { Remove-Item -LiteralPath $previousProbe }
         $extension = [IO.Path]::GetExtension($spec.Case.Path)
-        $probe = Join-Path $integrationRoot ('docs/probe' + $extension)
+        $directory = $(if ($spec.Case.Path.StartsWith('tests/')) { 'tests' } else { 'docs' })
+        [void] [IO.Directory]::CreateDirectory((Join-Path $integrationRoot $directory))
+        $probe = Join-Path $integrationRoot ($directory + '/probe' + $extension)
         [IO.File]::WriteAllText($probe, $spec.Case.Text, [Text.UTF8Encoding]::new($false))
         $previousProbe = $probe
-        & git -C $integrationRoot add -A -- docs
+        & git -C $integrationRoot add -A -- .
         if ($LASTEXITCODE -ne 0) { throw 'Synthetic probe staging failed.' }
         $currentCode = Invoke-SourceFixtureProcess 'check-source-security.ps1' @()
         $trackedCode = Invoke-SourceFixtureProcess 'check-source-security.ps1' @('-TrackedOnly')

@@ -1,17 +1,20 @@
 <?php
 
+use Illuminate\Support\Str;
+
 /**
  * Laravel Horizon topology configuration prepared for Ubuntu 24.04 (Hostinger KVM 4: 4 vCPU, 16 GB RAM).
  *
  * Runtime note: laravel/horizon requires ext-pcntl and ext-posix (unavailable natively on Windows PHP),
- * so Composer installation of laravel/horizon is deferred until Linux staging/production verification.
+ * so Horizon is excluded from Windows local execution via composer.windows.json while retained for Linux.
  * All supervisor timeouts stay strictly below config/queue.php retry_after ceilings.
  */
 return [
+    'name' => env('HORIZON_NAME', 'Pixera'),
     'domain' => env('HORIZON_DOMAIN'),
     'path' => env('HORIZON_PATH', 'horizon'),
-    'use' => 'default',
-    'prefix' => env('HORIZON_PREFIX', 'pixera_horizon:'),
+    'use' => env('HORIZON_REDIS_CONNECTION', 'default'),
+    'prefix' => env('HORIZON_PREFIX', Str::slug((string) env('APP_NAME', 'Pixera'), '_').'_horizon:'),
     'middleware' => ['web'],
 
     'waits' => [
@@ -32,6 +35,8 @@ return [
     ],
 
     'silenced' => [],
+    'silenced_tags' => [],
+    'metrics' => ['trim_snapshots' => ['job' => 24, 'queue' => 24]],
     'fast_termination' => false,
     'memory_limit' => 128,
 

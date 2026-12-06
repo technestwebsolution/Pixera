@@ -10,8 +10,15 @@ if (config('identity.runtime_enabled') === true) {
     Route::middleware('web')->prefix('v1')->group(app_path('Modules/IdentityAndOrganizations/Routes/api.php'));
 }
 
-if (config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
+if (config('platform.enabled') === true) {
+    Route::middleware('web')->prefix('v1/platform')->group(app_path('Modules/IdentityAndOrganizations/Routes/platform.php'));
+}
+
+if (config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true || config('identity.runtime_enabled') === true) {
     Route::middleware('web')->prefix('v1')->group(app_path('Modules/MediaAndGalleries/Routes/api.php'));
+}
+
+if (config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
     Route::middleware('web')->prefix('v1')->group(app_path('Modules/FaceRecognition/Routes/api.php'));
 }
 

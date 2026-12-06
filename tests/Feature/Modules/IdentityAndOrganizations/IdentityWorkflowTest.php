@@ -17,6 +17,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Tests\Support\UsesIsolatedIdentityDatabase;
 
 uses(UsesIsolatedIdentityDatabase::class);
@@ -57,6 +58,20 @@ test('public registration atomically provisions an unverified global identity an
     expect($role->agency_id)->toBe($membership->agency_id);
     expect($role->permissions()->pluck('key')->all())->toBe(['dashboard.view']);
     expect(IdentityAuditEvent::where('actor_user_id', $user->id)->where('agency_id', $membership->agency_id)->count())->toBe(1);
+    $this->assertGuest('web');
+});
+
+test('registration starts the gated email verification workflow without authenticating the new identity', function () {
+    config(['identity.lifecycle_enabled' => true]);
+
+    $this->postJson('/api/v1/auth/register', studioRegistration())->assertCreated();
+
+    $user = User::where('email', 'owner@example.test')->firstOrFail();
+    $verification = DB::table('identity_email_verifications')->where('user_id', $user->id)->first();
+
+    expect($verification)->not->toBeNull()
+        ->and($verification->delivery_status)->toBe('simulated')
+        ->and($user->email_verified_at)->toBeNull();
     $this->assertGuest('web');
 });
 
@@ -283,3 +298,46 @@ test('database refresh preflight rejects unsafe inherited configuration before c
     ['database.connections.sqlite.database', 'unsafe-file.sqlite'],
     ['database.connections.sqlite.url', 'unsafe-url'],
 ]);
+
+test('registration and sign in use one case-insensitive global email identity', function () {
+    $this->postJson('/api/v1/auth/register', studioRegistration(['email' => 'Owner@Example.Test']))->assertCreated();
+    $user = User::firstOrFail();
+    expect($user->email)->toBe('owner@example.test');
+    $user->forceFill(['email_verified_at' => now()])->save();
+    $this->postJson('/api/v1/auth/register', studioRegistration(['email' => 'OWNER@example.test']))->assertUnprocessable();
+    expect(User::count())->toBe(1)->and(Agency::count())->toBe(1);
+    $this->postJson('/api/v1/auth/session', ['email' => 'OWNER@EXAMPLE.TEST', 'password' => 'synthetic-long-password'])
+        ->assertOk()->assertJsonPath('data.user.id', $user->id)->assertJsonPath('data.context', null);
+});
+
+test('legacy mixed-case identities are preserved and never duplicated by registration', function () {
+    $legacy = User::factory()->create(['email' => 'Legacy@Example.Test', 'password' => 'synthetic-long-password']);
+    $before = $legacy->fresh()->getAttributes();
+
+    $this->postJson('/api/v1/auth/register', studioRegistration(['email' => 'legacy@example.test']))->assertUnprocessable();
+    expect(fn () => app(RegisterAgency::class)->execute(studioRegistration(['email' => 'legacy@example.test'])))
+        ->toThrow(ValidationException::class);
+    $this->postJson('/api/v1/auth/session', ['email' => 'LEGACY@EXAMPLE.TEST', 'password' => 'synthetic-long-password'])->assertOk();
+
+    expect(User::count())->toBe(1)->and(Agency::count())->toBe(0);
+    expect($legacy->fresh()->email)->toBe($before['email']);
+});
+
+test('ambiguous legacy email identities cannot authenticate or select the first matching user', function () {
+    User::factory()->create(['email' => 'Duplicate@example.test', 'password' => 'synthetic-long-password']);
+    User::factory()->create(['email' => 'duplicate@example.test', 'password' => 'synthetic-long-password']);
+
+    $this->postJson('/api/v1/auth/session', ['email' => 'duplicate@example.test', 'password' => 'synthetic-long-password'])->assertUnauthorized();
+    $this->assertGuest('web');
+    $this->getJson('/api/v1/dashboard')->assertUnauthorized();
+});
+
+test('unknown or invalid zero identity cannot authenticate through a numeric fallback', function () {
+    $invalid = User::factory()->create(['id' => 0, 'email' => 'zero@example.test', 'password' => 'synthetic-long-password']);
+    expect($invalid->id)->toBe(0);
+
+    $this->postJson('/api/v1/auth/session', ['email' => 'unmatched@example.test', 'password' => 'synthetic-long-password'])->assertUnauthorized();
+    $this->assertGuest('web');
+    $this->postJson('/api/v1/auth/session', ['email' => 'zero@example.test', 'password' => 'synthetic-long-password'])->assertUnauthorized();
+    $this->assertGuest('web');
+});

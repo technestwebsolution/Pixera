@@ -10,6 +10,10 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
 
+if (config('queue.default') === 'redis' && app()->environment('production')) {
+    Schedule::command('horizon:snapshot')->everyFiveMinutes();
+}
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');

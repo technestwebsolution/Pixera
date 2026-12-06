@@ -6,7 +6,7 @@ import PasswordInput from '../../../components/ui/PasswordInput.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import AppIcon from '../../../components/ui/AppIcon.vue';
 import { validateSignIn } from '../validateSignIn.js';
-const props = defineProps({ api: { type: Object, required: true }, runtimeEnabled: Boolean, notice: { type: String, default: '' }, serviceError: { type: String, default: '' } });
+const props = defineProps({ api: { type: Object, required: true }, runtimeEnabled: Boolean, lifecycleEnabled: Boolean, notice: { type: String, default: '' }, serviceError: { type: String, default: '' } });
 const emit = defineEmits(['authenticated', 'navigate']);
 const email = ref('');
 const password = ref('');
@@ -54,7 +54,7 @@ onBeforeUnmount(() => { password.value = ''; });
                     <p class="form-notice" role="status" aria-live="polite">{{ message || notice || serviceError }}</p>
                     <UiButton type="submit" :loading="busy" class="sign-in-button">{{ busy ? 'Signing in…' : 'Sign in to your studio' }}<AppIcon name="arrow" /></UiButton>
                 </form>
-                <p class="auth-navigation">New to Pixera? <a href="/register" @click.prevent="emit('navigate', '/register')">Create your studio account</a></p>
+                <p v-if="lifecycleEnabled" class="auth-navigation"><a href="/forgot-password" @click.prevent="emit('navigate','/forgot-password')">Forgot password?</a> · <a href="/verify-email" @click.prevent="emit('navigate','/verify-email')">Verify email</a></p><p class="auth-navigation">New to Pixera? <a href="/register" @click.prevent="emit('navigate', '/register')">Create your studio account</a></p>
                 <div class="session-note"><AppIcon name="lock" /><span>Your workspace. Your creative world.</span></div>
             </div>
             <footer class="login-footer"><span>© {{ new Date().getFullYear() }} Pixera</span><span>A home for your studio.</span></footer>

@@ -21,7 +21,12 @@ final class EmployeeController
 {
     public function index(AdministrationListRequest $request, AgencyDirectory $directory): AnonymousResourceCollection
     {
-        return EmployeeResource::collection($directory->employees($request->attributes->get(MemberContext::class), $request->validated()));
+        $context = $request->attributes->get(MemberContext::class);
+
+        return EmployeeResource::collection($directory->employees($context, $request->validated()))->additional([
+            'summary' => $directory->peopleSummary($context),
+            'availability' => ['team_assignments' => false, 'day_rates' => false],
+        ]);
     }
 
     public function show(Request $request, string $membership, AgencyDirectory $directory): EmployeeResource
