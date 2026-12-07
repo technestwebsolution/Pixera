@@ -2,9 +2,9 @@ name: Pixera CI
 
 on:
   push:
-    branches: [richa, brijesh, feature, development, main, master]
+    branches: [richa, brijesh, feature, development, main, master, face_recognition]
   pull_request:
-    branches: [richa, brijesh, feature, development, main, master]
+    branches: [richa, brijesh, feature, development, main, master, face_recognition]
 
 permissions:
   contents: read

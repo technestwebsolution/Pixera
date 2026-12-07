@@ -40,8 +40,8 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
-            'after_commit' => false,
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 180),
+            'after_commit' => (bool) env('DB_QUEUE_AFTER_COMMIT', true),
         ],
 
         'beanstalkd' => [
@@ -68,8 +68,54 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
-            'block_for' => 5,
+            // Strictly longer than the longest Horizon supervisor job timeout (120s) to prevent duplicate delivery.
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 180),
+            'block_for' => null,
+            'after_commit' => true,
+        ],
+
+        'redis-drive-sync' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'drive-sync',
+            'retry_after' => (int) env('REDIS_DRIVE_SYNC_RETRY_AFTER', 180),
+            'block_for' => null,
+            'after_commit' => true,
+        ],
+
+        'redis-media' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'media-processing',
+            'retry_after' => (int) env('REDIS_MEDIA_RETRY_AFTER', 180),
+            'block_for' => null,
+            'after_commit' => true,
+        ],
+
+        'redis-cleanup' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'media-cleanup',
+            'retry_after' => (int) env('REDIS_CLEANUP_RETRY_AFTER', 150),
+            'block_for' => null,
+            'after_commit' => true,
+        ],
+
+        'redis-face-index' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'face-index',
+            'retry_after' => (int) env('REDIS_FACE_INDEX_RETRY_AFTER', 180),
+            'block_for' => null,
+            'after_commit' => true,
+        ],
+
+        'redis-face-webhooks' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'face-webhooks',
+            'retry_after' => (int) env('REDIS_FACE_WEBHOOK_RETRY_AFTER', 150),
+            'block_for' => null,
             'after_commit' => true,
         ],
 

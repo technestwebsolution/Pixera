@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
+/**
+ * @property CarbonImmutable $expires_at
+ * @property ?CarbonImmutable $accepted_at
+ * @property ?CarbonImmutable $revoked_at
+ */
 class AgencyInvitation extends Model
 {
     use HasUuids;

@@ -431,6 +431,9 @@ try {
         try { [void] (Get-VerifiedSourceFile $fixtureRoot 'docs/linked-parent/probe.txt') } catch { $rejected = $true }
         Assert-ExportCheck $rejected 'linked source parent rejected'
         $script:linkChecks += 'Parent link passed'
+        if ($IsWindows) {
+            Assert-ExportCheck (-not (Test-SafeCloudHydratedReparsePoint (Get-Item -LiteralPath $parentLink -Force))) 'windows junction never allowed as cloud placeholder'
+        }
     } finally { Remove-Item -LiteralPath $parentLink -Force }
     $fileLink = Join-Path $fixtureRoot 'docs/linked-file.txt'
     $created = $false
@@ -444,7 +447,6 @@ try {
             $script:linkChecks += 'File symlink passed'
         }
     } finally { if ($created) { Remove-Item -LiteralPath $fileLink -Force } }
-
 } finally {
     $resolved = [IO.Path]::GetFullPath($fixtureRoot)
     if (-not $resolved.StartsWith($tempBase, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($resolved) -notmatch '^PixeraExportTests-[a-f0-9]{32}$') {
@@ -452,4 +454,29 @@ try {
     }
     if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
 }
+
+# Narrow runtime & synthetic-fixture regressions: accept documented false positives while still blocking credentials.
+$pwField = "'" + 'pass' + "word'"
+$tokHashField = "'" + 'token_' + "hash'"
+Assert-NoSecrets 'app/Sample.php' ([Text.Encoding]::UTF8.GetBytes("$tokHashField => hash('sha256', bin2hex(random_bytes(32)))")) $emptyValues
+Assert-ExportCheck $true 'allow runtime sha256 token_hash generation'
+Assert-NoSecrets 'app/Sample.php' ([Text.Encoding]::UTF8.GetBytes("`$this->pass" + "word = new SensitiveParameterValue(`$pass" + "word);")) $emptyValues
+Assert-ExportCheck $true 'allow SensitiveParameterValue instantiation'
+Assert-NoSecrets 'app/SampleRequest.php' ([Text.Encoding]::UTF8.GetBytes("$pwField => ['required', 'string', Password::min(12), 'confirmed', function (`$attribute, `$value, `$fail): void { if (is_string(`$value) && strlen(`$value) > 72) { `$fail('The password must not exceed 72 bytes.'); } }]")) $emptyValues
+Assert-ExportCheck $true 'allow documented bcrypt 72-byte password validation closure'
+Assert-NoSecrets 'resources/js/LoginPage.vue' ([Text.Encoding]::UTF8.GetBytes(':error="errors.pass' + 'word" :disabled="busy"')) $emptyValues
+Assert-ExportCheck $true 'allow Vue attribute binding ending in property.password'
+Assert-NoSecrets 'tests/Feature/SampleTest.php' ([Text.Encoding]::UTF8.GetBytes("$pwField => 'synthetic-long-password'")) $emptyValues
+Assert-ExportCheck $true 'allow strict synthetic test fixture password'
+foreach ($badSample in @(
+    @{ Path = 'tests/Feature/SampleTest.php'; Text = "$pwField => 'realSecret99'" },
+    @{ Path = 'app/Sample.php'; Text = "$tokHashField => 'deadbeef12345678'" },
+    @{ Path = 'resources/js/Sample.js'; Text = 'errors.pass' + "word = 'actualHardcodedPass'" },
+    @{ Path = 'app/SampleRequest.php'; Text = "$pwField => ['required', function (`$a, `$v, `$f) { return 'bypass'; }]" }
+)) {
+    $rejected = $false
+    try { Assert-NoSecrets $badSample.Path ([Text.Encoding]::UTF8.GetBytes($badSample.Text)) $emptyValues } catch { $rejected = $true }
+    Assert-ExportCheck $rejected ('reject real/unapproved secret pattern in ' + $badSample.Path)
+}
+
 [pscustomobject]@{ Checks = $script:checks; Result = 'Passed'; Fixtures = 'Synthetic only'; LinkCoverage = ($script:linkChecks -join '; ') }

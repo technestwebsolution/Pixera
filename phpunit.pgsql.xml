@@ -33,8 +33,14 @@
         <env name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated" force="true"/>
         <server name="PIXERA_ADMINISTRATION_ENABLED" value="false"/>
         <server name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false"/>
+        <server name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false"/>
+        <server name="FACE_RECOGNITION_ENABLED" value="false"/>
+        <server name="FACE_RECOGNITION_PROVIDER" value="fake"/>
         <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
         <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
+        <env name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false" force="true"/>
+        <env name="FACE_RECOGNITION_ENABLED" value="false" force="true"/>
+        <env name="FACE_RECOGNITION_PROVIDER" value="fake" force="true"/>
         <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
         <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
         <env name="APP_ENV" value="testing" force="true"/>

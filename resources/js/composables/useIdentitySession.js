@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { isLifecyclePath } from '../features/auth/identityLifecycle.js';
-import { routePermissions, workspacePath } from '../features/administration/administration.js';
+import { permissionForWorkspacePath, workspacePath } from '../features/administration/administration.js';
 
 // Server responses remain authoritative. Epochs prevent stale in-flight responses from restoring cleared views.
 export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate = () => {} }) {
@@ -121,8 +121,9 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         } finally { if (ticket === epoch) busy.value = false; }
     }
     function navigate(path) {
-        if (Object.hasOwn(routePermissions, path) && user.value) {
-            if (path.startsWith('/crew') && dashboard.value?.capabilities?.includes(routePermissions[path])) {
+        const required = permissionForWorkspacePath(path);
+        if (required && user.value) {
+            if (path.startsWith('/crew') && dashboard.value?.capabilities?.includes(required)) {
                 go(path);
                 return;
             }

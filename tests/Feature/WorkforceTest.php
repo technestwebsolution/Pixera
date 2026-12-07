@@ -23,7 +23,7 @@ beforeEach(function (): void {
     Route::middleware(['api', 'web'])->prefix('api/v1/workforce')->group(app_path('Modules/Workforce/Routes/api.php'));
     Route::middleware('web')->group(app_path('Modules/Workforce/Routes/web.php'));
     (new RegisterAgency)->execute(['full_name' => 'Workforce Tester', 'agency_name' => 'Synthetic studio',
-        'email' => 'crew@example.test', 'password' => 'workforce-test-value']);
+        'email' => 'crew@example.test', 'password' => 'synthetic-workforce-test-value']);
     $this->actor = User::where('email', 'crew@example.test')->firstOrFail();
     $this->actor->forceFill(['email_verified_at' => now()])->save();
     $this->member = AgencyMembership::where('user_id', $this->actor->id)->firstOrFail();
@@ -144,7 +144,7 @@ test('a foreign agency cannot read or archive a holiday even when its identifier
     $holiday = $this->getJson($endpoint)->assertOk()->json('data.data.0.id');
     $this->deleteJson('/api/v1/auth/session')->assertOk();
     (new RegisterAgency)->execute(['full_name' => 'Second Tester', 'agency_name' => 'Separate Studio',
-        'email' => 'second-crew@example.test', 'password' => 'second-workforce-test']);
+        'email' => 'second-crew@example.test', 'password' => 'synthetic-second-workforce-test']);
     $this->actor = User::where('email', 'second-crew@example.test')->firstOrFail();
     $this->actor->forceFill(['email_verified_at' => now()])->save();
     $this->agency = AgencyMembership::where('user_id', $this->actor->id)->value('agency_id');

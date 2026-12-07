@@ -12,7 +12,8 @@ import ListPagination from '../../../components/ui/ListPagination.vue';
 import SettingsPanel from '../components/SettingsPanel.vue';
 import EmployeeForm from '../components/EmployeeForm.vue';
 import RoleForm from '../components/RoleForm.vue';
-const props = defineProps({ api: Object, page: String, capabilities: Array });
+import GoogleDriveSettingsCard from '../components/GoogleDriveSettingsCard.vue';
+const props = defineProps({ api: Object, storageApi: { type: Object, default: null }, page: String, capabilities: Array });
 const emit = defineEmits(['navigate','expired','dirty','refresh']);
 const rows = ref([]), roles = ref([]), permissions = ref([]), settings = ref(null), options = ref(null), meta = ref(null);
 const loading = ref(true), busy = ref(false), message = ref(''), error = ref(''), errors = ref({}), editing = ref(null), invitationForm = ref(false), confirmation = ref(null);
@@ -72,6 +73,7 @@ onBeforeUnmount(() => { ticket++; emit('dirty',false); });
  <div v-if="loading" class="admin-loading" role="status"><LoadingIndicator />Loading agency data…</div>
  <template v-else-if="!error || rows.length || settings">
  <UiCard v-if="kind === 'settings' && settings"><SettingsPanel :key="JSON.stringify(settings)" :data="settings" :options="options" :busy="busy" :errors="errors" :can-edit="can('agency.settings.update')" @dirty="emit('dirty',$event)" @save="input => run(() => api.updateSettings(input),'Agency settings saved.')" @upload="file => run(() => api.uploadLogo(file),'Logo uploaded.')" @remove-logo="confirm('Remove this agency logo?',() => run(() => api.removeLogo(),'Logo removed.'))" /></UiCard>
+ <UiCard v-if="kind === 'settings' && settings && storageApi"><GoogleDriveSettingsCard :storage-api="storageApi" :can-view="can('agency.settings.view')" :can-manage="can('agency.settings.update')" /></UiCard>
  <UiCard v-else-if="(kind === 'employees' && (creating || editing)) || (kind === 'invitations' && invitationForm)"><EmployeeForm :key="editing?.id || page" :employee="editing" :invitation="kind === 'invitations'" :roles="roles" :can-assign="can('roles.assign')" :can-edit="!editing || can('employees.update')" :busy="busy" :errors="errors" @save="saveEmployee" @cancel="resetForm" /></UiCard>
  <UiCard v-else-if="kind === 'roles' && (creating || editing)"><RoleForm :key="editing?.id || page" :role="editing" :permissions="permissions" :capabilities="capabilities" :busy="busy" :errors="errors" @save="saveRole" @cancel="resetForm" /></UiCard>
  <UiCard v-else><form v-if="kind === 'employees' || kind === 'invitations'" class="admin-toolbar" @submit.prevent="filters.page = 1; load()"><TextInput v-if="kind === 'employees'" id="employee-search" v-model="filters.search" label="Search name or email" /><UiSelect id="employee-status" v-model="filters.status" label="Status"><option value="">All statuses</option><template v-if="kind === 'employees'"><option value="active">Active</option><option value="suspended">Suspended</option><option value="removed">Removed</option></template><template v-else><option v-for="status in ['pending','expired','revoked','accepted']" :key="status" :value="status">{{ status }}</option></template></UiSelect><UiSelect v-if="kind === 'employees' && roles.length" id="role-filter" v-model="filters.role_id" label="Role"><option value="">All roles</option><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></UiSelect><UiButton type="submit" variant="secondary" :disabled="busy">Apply filters</UiButton></form>
