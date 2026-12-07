@@ -3,8 +3,6 @@
 use Illuminate\Support\Str;
 
 return [
-<<<<<<< HEAD
-
     /*
     |--------------------------------------------------------------------------
     | Horizon Name
@@ -208,7 +206,7 @@ return [
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-=======
+
     'name' => env('HORIZON_NAME', 'Pixera'),
     'domain' => env('HORIZON_DOMAIN'),
     'path' => env('HORIZON_PATH', 'horizon'),
@@ -237,12 +235,10 @@ return [
             'maxJobs' => 1000,
             'memory' => 128,
             'tries' => 3,
->>>>>>> development
             'timeout' => 60,
             'nice' => 0,
         ],
     ],
-<<<<<<< HEAD
 
     'environments' => [
         'production' => [
@@ -282,10 +278,10 @@ return [
         'composer.lock',
         'composer.json',
         '.env',
-=======
+
     'environments' => [
         'production' => ['supervisor-1' => ['maxProcesses' => 2, 'balanceMaxShift' => 1, 'balanceCooldown' => 3]],
         'local' => ['supervisor-1' => ['maxProcesses' => 1]],
->>>>>>> development
+
     ],
 ];

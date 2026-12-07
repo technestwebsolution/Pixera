@@ -3,22 +3,20 @@ name: Pixera Development CI/CD
 on:
   push:
     branches: [development]
-<<<<<<< HEAD
 
   pull_request:
     branches: [development]
 
-=======
+
   pull_request:
     branches: [development]
->>>>>>> development
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-<<<<<<< HEAD
   group: pixera-development-${{ github.ref }}
   cancel-in-progress: false
 
@@ -32,7 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-=======
   group: pixera-dev-${{ github.ref }}
   cancel-in-progress: false
 
@@ -94,14 +91,14 @@ jobs:
   postgres-quality:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
->>>>>>> development
+
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_DB: storix_testing
           POSTGRES_USER: postgres
-<<<<<<< HEAD
+
           POSTGRES_PASSWORD: ci_admin_password
 
         ports:
@@ -433,14 +430,12 @@ jobs:
           printf '%s\n' "$DEV_ENV" | tr -d '\r' | ssh "${opts[@]}" "$target" "umask 077; cat > '$remote_dir/env'"
           scp "${opts[@]}" vite-build.tar.gz "$target:$remote_dir/build.tar.gz"
       - name: Deploy exact tested development commit
->>>>>>> development
+
         env:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-<<<<<<< HEAD
-
           ssh -i ~/.ssh/dev_deploy \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
@@ -753,4 +748,4 @@ jobs:
         if: always()
         run: |
           printf '## Development deployment\n- Commit: %s\n- Job status: %s\n- Database: dev_database\n' "$GITHUB_SHA" '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
->>>>>>> development
+
