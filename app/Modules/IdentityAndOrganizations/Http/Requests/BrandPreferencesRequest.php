@@ -26,6 +26,11 @@ final class BrandPreferencesRequest extends AdministrationRequest
             'short_description' => ['sometimes', 'nullable', 'string', 'max:160'],
             'about_us' => ['sometimes', 'nullable', 'string', 'max:10000'],
             'show_deliverable_deadlines' => ['sometimes', 'nullable', 'boolean'],
+            ...(config('workforce.enabled') ? [
+                'shift_start' => ['required_with:shift_end', 'nullable', 'date_format:H:i'],
+                'shift_end' => ['required_with:shift_start', 'nullable', 'date_format:H:i', 'after:shift_start'],
+                'office_location' => ['sometimes', 'nullable', 'string', 'max:200'],
+            ] : []),
         ];
     }
 }

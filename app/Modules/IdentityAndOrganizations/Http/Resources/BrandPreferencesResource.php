@@ -25,6 +25,9 @@ final class BrandPreferencesResource extends JsonResource
             'client_brand_color' => $this->client_brand_color, 'short_description' => $this->short_description,
             'about_us' => $this->about_us, 'show_deliverable_deadlines' => $this->show_deliverable_deadlines,
             'cover_url' => AgencyCovers::url($this->resource), 'public_page_url' => null,
-            'publication_available' => false, 'deliverable_enforcement_available' => false];
+            'publication_available' => false, 'deliverable_enforcement_available' => false,
+            ...(config('workforce.enabled') ? [
+                'shift_start' => $this->shift_start, 'shift_end' => $this->shift_end, 'office_location' => $this->office_location,
+            ] : [])];
     }
 }
