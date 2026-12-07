@@ -28,6 +28,7 @@ final class GalleryGrant extends Model
         'subject_id',
         'authorization_kind',
         'allowed_mode',
+        'share_reference',
         'token_hash',
         'download_allowed',
         'watermark_required',

@@ -65,6 +65,7 @@ beforeEach(function (): void {
 test('photographer galleries API creates, configures, publishes, streams private thumbnails, issues and revokes guest grants', function () {
     $created = $this->postJson('/api/v1/galleries', [
         'title' => 'Synthetic Showcase Event',
+        'event_date' => '2026-12-06',
         'full_gallery_enabled' => true,
         'face_recognition_enabled' => true,
         'biometric_indexing_authorized' => true,
@@ -74,6 +75,7 @@ test('photographer galleries API creates, configures, publishes, streams private
     $galleryId = (string) $created->json('data.id');
     expect($galleryId)->not->toBe('')
         ->and($created->json('data.status'))->toBe('draft')
+        ->and($created->json('data.event_date'))->toBe('2026-12-06')
         ->and($created->json('data.watermark_required_default'))->toBeFalse();
 
     $jpeg = makeMvpJpeg();
@@ -109,9 +111,13 @@ test('photographer galleries API creates, configures, publishes, streams private
         ->assertOk()
         ->assertJsonPath('data.status', 'published');
 
-    $listRes = $this->getJson('/api/v1/galleries?status=published')->assertOk();
+    $listRes = $this->getJson('/api/v1/galleries?status=published&search=Showcase')->assertOk();
     expect($listRes->json('data.0.id'))->toBe($galleryId)
-        ->and($listRes->json('data.0.photo_count'))->toBe(1);
+        ->and($listRes->json('data.0.photo_count'))->toBe(1)
+        ->and($listRes->json('data.0.face_indexing.eligible_photos'))->toBe(0);
+
+    $missRes = $this->getJson('/api/v1/galleries?search=NoSuchEventMatch')->assertOk();
+    expect($missRes->json('data'))->toBe([]);
 
     $assetsRes = $this->getJson("/api/v1/galleries/{$galleryId}/assets")->assertOk();
     expect($assetsRes->json('data.0.asset_id'))->toBe((string) $asset->id);
@@ -130,18 +136,35 @@ test('photographer galleries API creates, configures, publishes, streams private
     ])->assertCreated();
 
     $guestUrl = (string) $grantRes->json('data.guest_url');
+    $shareUrl = (string) $grantRes->json('data.share_url');
     $issuedCredential = (string) $grantRes->json('data.access_credential');
     $grantId = (string) $grantRes->json('data.grant.id');
 
     expect($guestUrl)->toContain("/gallery/{$galleryId}")
         ->and($guestUrl)->not->toContain('token')
         ->and($guestUrl)->not->toContain($issuedCredential)
+        ->and($shareUrl)->toContain('/g/sh_')
+        ->and($shareUrl)->toContain('#c='.$issuedCredential)
         ->and($grantRes->json('data.grant.watermark_required'))->toBeFalse();
+
+    $rotated = $this->postJson("/api/v1/galleries/{$galleryId}/share-link/rotate", [
+        'allowed_mode' => 'personalized',
+        'download_allowed' => false,
+    ])->assertCreated();
+
+    expect((string) $rotated->json('data.share_url'))->not->toBe($shareUrl)
+        ->and((string) $rotated->json('data.grant.allowed_mode'))->toBe('personalized');
+
+    // Confirm previous grant is automatically revoked when rotating.
+    $detailAfterRotate = $this->getJson("/api/v1/galleries/{$galleryId}")->assertOk();
+    $oldGrant = collect($detailAfterRotate->json('data.grants'))->firstWhere('id', $grantId);
+    expect($oldGrant['status'] ?? null)->toBe('revoked');
 
     $this->withoutVite()->get("/galleries/{$galleryId}")->assertOk();
     $this->withoutVite()->get('/galleries')->assertOk();
 
-    $this->deleteJson("/api/v1/galleries/{$galleryId}/grants/{$grantId}")
+    $rotatedId = (string) $rotated->json('data.grant.id');
+    $this->deleteJson("/api/v1/galleries/{$galleryId}/grants/{$rotatedId}")
         ->assertOk()
         ->assertJsonPath('data.status', 'revoked');
 });

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
+ * @property ?CarbonImmutable $event_date
  * @property ?CarbonImmutable $face_indexing_paused_at
  * @property ?CarbonImmutable $published_at
  * @property ?CarbonImmutable $expires_at
@@ -29,6 +30,7 @@ final class Gallery extends Model
         'storage_connection_id',
         'linked_folder_id',
         'title',
+        'event_date',
         'slug',
         'status',
         'access_policy',
@@ -50,6 +52,7 @@ final class Gallery extends Model
     protected function casts(): array
     {
         return [
+            'event_date' => 'immutable_date',
             'full_gallery_enabled' => 'boolean',
             'face_recognition_enabled' => 'boolean',
             'biometric_indexing_authorized' => 'boolean',

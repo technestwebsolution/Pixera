@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGuestGalleryApi, GuestGalleryApiError } from '../../resources/js/services/guestGalleryApi.js';
+import {
+    createGuestGalleryApi,
+    GuestGalleryApiError,
+    takeShareCredentialFragment,
+} from '../../resources/js/services/guestGalleryApi.js';
 import {
     CANCELLED_SEARCH_NOTICE,
     createSearchSessionTracker,
@@ -237,4 +241,56 @@ test('search session tracker prevents cancelled stale requests from stopping a n
     assert.equal(activeAccepted, true);
     assert.equal(activeFinishCalled, true);
     assert.equal(intervals.size, 0);
+});
+
+test('takeShareCredentialFragment extracts fragment secret and immediately strips it from browser URL', () => {
+    const replaced = [];
+    const loc = {
+        pathname: '/g/sh_syntheticref1234',
+        search: '?utm=qr',
+        hash: '#c=px_g_syntheticsecret123&view=full',
+    };
+    const hist = {
+        replaceState: (_state, _title, nextUrl) => replaced.push(nextUrl),
+    };
+
+    const cred = takeShareCredentialFragment(loc, hist);
+    assert.equal(cred, 'px_g_syntheticsecret123');
+    assert.equal(replaced.length, 1);
+    assert.equal(replaced[0], '/g/sh_syntheticref1234?utm=qr#view=full');
+
+    const emptyCred = takeShareCredentialFragment({ pathname: '/g/sh_none', search: '', hash: '' }, hist);
+    assert.equal(emptyCred, '');
+});
+
+test('share-link transport redeems fragment secret via header and restores cookie session without URL secrets', async () => {
+    const calls = [];
+    const api = createGuestGalleryApi({
+        enabled: true,
+        recognitionEnabled: true,
+        cookie: () => 'XSRF-TOKEN=synthetic-xsrf',
+        fetchImpl: async (url, options = {}) => {
+            calls.push({ url, options });
+            if (url === '/sanctum/csrf-cookie') {
+                return new Response(null, { status: 204 });
+            }
+            return new Response(JSON.stringify({ data: { gallery_title: 'Winter Gala' } }), { status: 200 });
+        },
+    });
+
+    await api.redeemShareSession('sh_synthetic1234', 'synthetic-cap-secret');
+    assert.equal(calls[1].url, '/api/v1/guest-shares/sh_synthetic1234/session');
+    assert.equal(calls[1].options.method, 'POST');
+    assert.equal(calls[1].options.headers['X-Pixera-Gallery-Token'], 'synthetic-cap-secret');
+    assert.equal(calls[1].url.includes('synthetic-cap-secret'), false);
+
+    await api.getShareSession('sh_synthetic1234');
+    assert.equal(calls[2].url, '/api/v1/guest-shares/sh_synthetic1234/session');
+    assert.equal(calls[2].options.method, 'GET');
+    assert.equal(calls[2].options.headers['X-Pixera-Gallery-Token'], undefined);
+
+    const thumb = api.buildShareThumbnailUrl('sh_synthetic1234', 'asset-1', 2, 'full', 'thumb_md');
+    assert.equal(thumb, '/api/v1/guest-shares/sh_synthetic1234/assets/asset-1/thumbnail?version=2&mode=full&variant=thumb_md');
+    const media = api.buildShareMediaUrl('sh_synthetic1234', 'asset-1', 2, 'full', '', true);
+    assert.equal(media.includes('download=1'), true);
 });

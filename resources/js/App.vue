@@ -13,7 +13,7 @@ import UiButton from './components/ui/UiButton.vue';
 import { createIdentityApi } from './services/identityApi.js';
 import { createStorageApi } from './services/storageApi.js';
 import { createGalleryApi } from './services/galleryApi.js';
-import { createGuestGalleryApi } from './services/guestGalleryApi.js';
+import { createGuestGalleryApi, takeShareCredentialFragment } from './services/guestGalleryApi.js';
 import { useIdentitySession } from './composables/useIdentitySession.js';
 
 const DashboardLayout = defineAsyncComponent(() => import('./layouts/DashboardLayout.vue'));
@@ -37,10 +37,14 @@ const preview = import.meta.env.DEV && new URLSearchParams(window.location.searc
 const DevelopmentPreview = import.meta.env.DEV ? defineAsyncComponent(() => import('./previews/DevelopmentPreview.vue')) : null;
 const storageEnabled = document.querySelector('meta[name="pixera-storage-enabled"]')?.content === 'true';
 const recognitionEnabled = document.querySelector('meta[name="pixera-face-recognition-enabled"]')?.content === 'true';
+const shareMatch = window.location.pathname.match(/^\/g\/([A-Za-z0-9_-]{12,64})\/?$/);
+const guestShareReference = shareMatch ? shareMatch[1] : '';
+const guestShareCredential = guestShareReference ? takeShareCredentialFragment(window.location, window.history) : '';
 const galleryMatch = window.location.pathname.match(/^\/gallery\/([0-9a-f-]+)\/?$/i);
 const guestGalleryId = galleryMatch ? galleryMatch[1] : '';
 const guestQuery = galleryMatch ? new URLSearchParams(window.location.search) : null;
 const guestInitialAgencyId = guestQuery?.get('agency_id') || '';
+const isGuestRoute = Boolean(guestShareReference || guestGalleryId);
 const guestGalleryApi = createGuestGalleryApi({
     enabled: storageEnabled || recognitionEnabled,
     recognitionEnabled,
@@ -54,7 +58,7 @@ const galleryApi = createGalleryApi({
     enabled: runtimeEnabled,
     agencyId: () => dashboard.value?.agency?.id || null,
 });
-const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !guestGalleryId, initialPath: window.location.pathname,
+const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname,
     onNavigate: path => { if (window.location.pathname !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
@@ -75,7 +79,7 @@ function popState() { if (dirty.value && !window.confirm('Discard unsaved agency
 function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) return; dirty.value = false; switchAgency(); }
 window.addEventListener('popstate', popState);
 onMounted(() => {
-    if (!guestGalleryId) {
+    if (!isGuestRoute) {
         session.restore();
     }
 });
@@ -85,8 +89,10 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
 <template>
     <DevelopmentPreview v-if="preview" />
     <GuestGalleryPage
-        v-else-if="guestGalleryId"
+        v-else-if="isGuestRoute"
         :guest-api="guestGalleryApi"
+        :share-reference="guestShareReference"
+        :initial-share-credential="guestShareCredential"
         :gallery-id="guestGalleryId"
         :initial-agency-id="guestInitialAgencyId"
     />

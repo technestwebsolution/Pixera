@@ -107,6 +107,9 @@ export function createGalleryApi({
         issueGrant(galleryId, payload) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/grants`, 'POST', payload);
         },
+        rotateShareLink(galleryId, payload = {}) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/share-link/rotate`, 'POST', payload);
+        },
         revokeGrant(galleryId, grantId) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/grants/${encodeURIComponent(grantId)}`, 'DELETE');
         },
