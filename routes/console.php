@@ -9,6 +9,7 @@ use App\Modules\MediaAndGalleries\Support\QueueRouting;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 if (config('queue.default') === 'redis' && app()->environment('production')) {
@@ -92,6 +93,37 @@ Artisan::command('demo:cleanup-gallery', function (DemoGalleryLifecycleService $
 
     return 0;
 })->purpose('Revoke demo guest grants and delete the disposable demo SightRadar collection');
+
+Artisan::command('demo:verification-links {--email=}', function (): int {
+    if (! app()->environment('demo')) {
+        $this->error('This command runs only under --env=demo.');
+
+        return 1;
+    }
+
+    $path = 'demo-state/local-outbox.json';
+    if (! Storage::disk('local')->exists($path)) {
+        $this->info('No local demo verification links captured yet.');
+
+        return 0;
+    }
+
+    $entries = json_decode((string) Storage::disk('local')->get($path), true);
+    if (! is_array($entries)) {
+        $this->info('No valid local demo verification entries.');
+
+        return 0;
+    }
+
+    $filter = strtolower(trim((string) $this->option('email')));
+    if ($filter !== '') {
+        $entries = array_values(array_filter($entries, static fn (mixed $row): bool => is_array($row) && strtolower((string) ($row['email'] ?? '')) === $filter));
+    }
+
+    $this->info(json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Display locally captured demo email verification links without sending external emails');
 
 Schedule::command('media:reconcile-drive')
     ->everyFifteenMinutes()
