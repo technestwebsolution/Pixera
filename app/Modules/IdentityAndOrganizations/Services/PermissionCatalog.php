@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Services;
 
+use App\Modules\Workforce\Services\WorkforcePermissions;
+
 final class PermissionCatalog
 {
     public const VIEW_DASHBOARD = 'dashboard.view';
 
     /** Agency capabilities only; no platform capability belongs in this catalog. @return array<string, string> */
     public static function all(): array
+    {
+        return [...self::core(), ...(config('workforce.enabled') ? WorkforcePermissions::ALL : [])];
+    }
+
+    private static function core(): array
     {
         return [self::VIEW_DASHBOARD => 'View dashboard',
             'agency.settings.view' => 'View agency settings', 'agency.settings.update' => 'Update agency settings and logo',
@@ -23,6 +30,6 @@ final class PermissionCatalog
     /** The continuity administrator must be able to preserve/delegate every implemented agency capability. @return list<string> */
     public static function critical(): array
     {
-        return array_keys(self::all());
+        return array_keys(self::core());
     }
 }

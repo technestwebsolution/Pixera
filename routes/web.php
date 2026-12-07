@@ -45,3 +45,7 @@ if (config('platform.enabled') === true) {
     }
     Route::view('/platform/agencies/{agency}', 'app')->whereUuid('agency')->middleware(['auth:sanctum', AuthenticateSession::class, RequirePlatformContext::class.':platform.agencies.view']);
 }
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('workforce.enabled')) {
+    require app_path('Modules/Workforce/Routes/web.php');
+}
