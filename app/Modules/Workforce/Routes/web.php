@@ -1,7 +1,7 @@
 <?php
 
+use App\Http\Middleware\RequireWorkforcePage;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
-use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
@@ -16,6 +16,6 @@ foreach ([
 ] as $path => $permission) {
     Route::view($path, 'app')->middleware([
         'auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class,
-        RequireAgencyPermission::class.':'.$permission,
+        RequireWorkforcePage::class.':'.$permission,
     ]);
 }

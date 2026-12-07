@@ -201,6 +201,8 @@ Use Vue SFCs and the Composition API for reusable UI. Extend the canonical share
 
 Obtain screenshots or approved written layouts before designing pages and create an original Pixera interface. Deliver functional Laravel APIs and mounted Vue routes together, verify permissions, validation and page states, and measure relevant query and frontend loading costs. API tests alone cannot establish module completion. Obtain the owner's visual acceptance of mounted browser pages before proceeding to the next module. Follow the [component architecture and acceptance standard](docs/development/frontend-standards.md#vue-component-architecture-and-acceptance).
 
+Every implemented module must have a regression test proving its intended global sidebar destination opens its mounted browser page, including direct access, refresh, active navigation and disabled-runtime behavior. Crew must open `/crew`; employee administration belongs to Settings → People and `/employees`.
+
 <!-- pixera-project-instructions:end -->
 
 ### Settings configuration delivery

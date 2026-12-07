@@ -193,3 +193,20 @@ test('a permitted reviewer can approve another member and approved leave reaches
         ->assertJsonFragment(['from' => '2026-12-10', 'to' => '2026-12-11'])
         ->assertJsonMissing(['reason' => 'Private fixture reason']);
 });
+
+test('disabled Workforce exposes only authenticated agency shells without reading workforce tables', function (): void {
+    selectWorkforceAgency($this);
+    config(['workforce.enabled' => false]);
+    DB::enableQueryLog();
+    DB::flushQueryLog();
+    foreach (['/crew', '/crew/one-day', '/crew/freelancer-requests', '/crew/attendance',
+        '/crew/attendance/month', '/crew/attendance/leave', '/crew/attendance/holidays'] as $path) {
+        $this->get($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    }
+    $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.workspace.workforce_enabled', false);
+    $this->getJson('/api/v1/workforce/crew/schedule')->assertNotFound();
+    expect(collect(DB::getQueryLog())->filter(fn ($query) => str_contains($query['query'], 'workforce_')))->toBeEmpty();
+    DB::disableQueryLog();
+    $this->deleteJson('/api/v1/auth/session')->assertOk();
+    $this->getJson('/crew')->assertUnauthorized();
+});

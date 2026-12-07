@@ -340,3 +340,7 @@ Manual browser acceptance is deferred by the owner, with no repeated acceptance 
 - [ ] Guarded PostgreSQL constraints/concurrency, configured PHPStan and deferred browser acceptance.
 
 No platform runtime activation, private environment edit or live account/schema change occurred. Additional administrator privilege/revocation/recovery workflows remain unavailable. [Runbook](platform-administration.md).
+
+## Leads source delivery — 2026-12-07
+
+Leads source includes protected browser routes, scoped API persistence, lifecycle, follow-ups, Board/Table, filters, details and shared forms. Source verification is recorded in the [Leads module record](leads-module.md). The owner selected source verification only after automatic approval review rejected the new sensitive backup scope. Local migration, activation, permission upgrades and authenticated operational/visual acceptance remain pending. Downstream Clients, Quotations and Bookings work remains outside this delivery.

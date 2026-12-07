@@ -16,6 +16,9 @@ const DashboardLayout = defineAsyncComponent(() => import('./layouts/DashboardLa
 const DashboardPage = defineAsyncComponent(() => import('./features/dashboard/pages/DashboardPage.vue'));
 const AdministrationPage = defineAsyncComponent(() => import('./features/administration/pages/AdministrationPage.vue'));
 
+const QuotationsWorkspace = defineAsyncComponent(() => import('./features/quotations/QuotationsWorkspace.vue'));
+const ClientsWorkspace = defineAsyncComponent(() => import('./features/clients/ClientsWorkspace.vue'));
+const LeadsWorkspace = defineAsyncComponent(() => import('./features/leads/LeadsWorkspace.vue'));
 const WorkforceLayout = defineAsyncComponent(() => import('./features/workforce/WorkforceLayout.vue'));
 const SettingsLayout = defineAsyncComponent(() => import('./features/settings/SettingsLayout.vue'));
 const settingsEnabled = document.getElementById('app').dataset.settingsConfiguration === 'true';
@@ -29,20 +32,23 @@ function clearLifecycleProof() { lifecycleProof.token = ''; lifecycleProof.verif
 function finishLifecycle(path) { clearLifecycleProof(); if(path === '/agencies') session.restore(path); else session.navigate(path); }
 function leaveLifecycle(path) { clearLifecycleProof(); navigate(path); }
 const dirty = ref(false);
-function safeNavigate(path) { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) return; dirty.value = false; navigate(path); }
+function safeNavigate(path) { if (dirty.value && !window.confirm('Discard unsaved changes?')) return; dirty.value = false; navigate(path); }
 const runtimeEnabled = document.getElementById('app').dataset.runtimeEnabled === 'true';
 const api = createIdentityApi({ enabled: runtimeEnabled });
 const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('preview');
 const DevelopmentPreview = import.meta.env.DEV ? defineAsyncComponent(() => import('./previews/DevelopmentPreview.vue')) : null;
-const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview, initialPath: window.location.pathname,
-    onNavigate: path => { if (window.location.pathname !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
+const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview, initialPath: window.location.pathname + window.location.search,
+    onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const quotationsPath = computed(() => /^\/quotations(?:\/|\?|$)/.test(page.value));
+const clientsPath = computed(() => /^\/clients(?:\/|\?|$)/.test(page.value));
+const leadsPath = computed(() => page.value === '/leads' || page.value.startsWith('/leads/') || page.value.startsWith('/leads?'));
 const settingsPath = computed(() => page.value === '/settings' || page.value.startsWith('/settings/'));
 const workforcePath = computed(() => page.value === '/crew' || page.value.startsWith('/crew/'));
 watch(page, (current,previous) => { if(isLifecyclePath(previous) && !isLifecyclePath(current)) clearLifecycleProof(); });
-function popState() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname); }
-function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) return; dirty.value = false; switchAgency(); }
+function popState() { if (dirty.value && !window.confirm('Discard unsaved changes?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname + window.location.search); }
+function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved changes?')) return; dirty.value = false; switchAgency(); }
 window.addEventListener('popstate', popState);
 onMounted(() => session.restore());
 onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeEventListener('popstate', popState); });
@@ -64,7 +70,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :user-label="dashboard.user.name"
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
-            :title="page === '/dashboard' ? 'Dashboard' : settingsPath ? 'Settings' : workforcePath ? (page.startsWith('/crew/attendance') ? 'Attendance' : 'Crew') : 'Agency administration'"
+            :title="page === '/dashboard' ? 'Dashboard' : quotationsPath ? 'Quotations' : clientsPath ? 'Clients' : leadsPath ? 'Leads' : settingsPath ? 'Settings' : workforcePath ? (page.startsWith('/crew/attendance') ? 'Attendance' : 'Crew') : 'Agency administration'"
             :interactive="true"
             :working="busy"
             @navigate="safeNavigate"
@@ -82,11 +88,16 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :working="busy"
                 @navigate="safeNavigate"
             />
+            <QuotationsWorkspace :enabled="dashboard.quotations_enabled !== false" v-else-if="quotationsPath" :key="dashboard.agency.id" :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
+            <ClientsWorkspace v-else-if="clientsPath" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
+            <LeadsWorkspace v-else-if="leadsPath" :key="dashboard.agency.id" :page="page" :api="api"
+                :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
             <WorkforceLayout
                 v-else-if="workforcePath"
                 :key="dashboard.agency.id"
                 :api="api"
                 :page="page"
+                :enabled="dashboard.workforce_enabled !== false"
                 :agency="dashboard.agency"
                 :capabilities="dashboard.capabilities || []"
                 @navigate="safeNavigate"

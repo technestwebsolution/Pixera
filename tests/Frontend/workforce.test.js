@@ -72,3 +72,18 @@ test('shared long text field binds its label and validation error', async () => 
     assert.match(html, /aria-invalid="true" aria-describedby="reason-error"/);
     assert.match(html, /id="reason-error".*Enter a reason/);
 });
+
+test('disabled Workforce mounts all seven protected availability pages with no feature requests', async () => {
+    const { default: Layout } = await server.ssrLoadModule('/resources/js/features/workforce/WorkforceLayout.vue');
+    for (const page of Object.keys(workforcePages)) {
+        let calls = 0;
+        const html = await renderToString(createSSRApp(Layout, {
+            page, enabled: false, api: { workforceRequest: () => { calls++; } },
+            agency: { id: 'fixture' }, capabilities: [],
+        }));
+        assert.match(html, /Crew and Attendance are awaiting activation/);
+        assert.ok(html.includes('href="' + page + '" aria-current="page"'));
+        assert.equal(calls, 0);
+        assert.doesNotMatch(html, /Employees|Agency administration/);
+    }
+});

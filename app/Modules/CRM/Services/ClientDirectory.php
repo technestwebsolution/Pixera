@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Modules\CRM\Services;
+
+use App\Modules\CRM\Contracts\ClientCatalog;
+use App\Modules\CRM\Repositories\ClientRepository;
+use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+
+final class ClientDirectory implements ClientCatalog
+{
+    public function __construct(private ClientRepository $records, private ClientWrites $writes) {}
+
+    public function lookup(MemberContext $actor, string $search, int $page = 1): array
+    {
+        abort_unless(config('clients.enabled'), 404);
+        $this->writes->authorize($actor, 'clients.view');
+        abort_if(mb_strlen($search) > 160 || $page < 1 || $page > 10000, 422);
+
+        return $this->records->listing($actor, ['search' => $search, 'status' => 'active', 'sort' => 'name', 'page' => $page]);
+    }
+
+    public function create(MemberContext $actor, array $validatedInput): string
+    {
+        return $this->writes->create($actor, $validatedInput);
+    }
+
+    public function resolve(MemberContext $actor, string $id, bool $allowArchived = false): array
+    {
+        abort_unless(config('clients.enabled'), 404);
+        $this->writes->authorize($actor, 'clients.view');
+        $row = $this->records->find($actor, $id);
+        abort_if(! $allowArchived && $row->archived_at !== null, 422, 'Select an active client.');
+
+        return array_intersect_key((array) $row, array_flip(['id', 'name', 'phone', 'email', 'city', 'archived_at', 'revision']));
+    }
+}

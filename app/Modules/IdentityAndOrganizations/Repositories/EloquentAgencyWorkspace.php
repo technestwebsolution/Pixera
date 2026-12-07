@@ -75,6 +75,8 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
         $agency = $membership->agency;
 
         return [
+            'quotations_enabled' => config('quotations.enabled') === true,
+            'workforce_enabled' => config('workforce.enabled') === true,
             'agency' => ['id' => $agency->id, 'name' => $agency->name, 'timezone' => $agency->timezone ?? 'UTC',
                 'logo_url' => in_array('agency.settings.view', $capabilities, true) ? AgencyLogos::url($agency) : null],
             'roles' => $membership->roles->where('agency_id', $context->agencyReference)->where('status', 'active')->pluck('name')->values()->all(),

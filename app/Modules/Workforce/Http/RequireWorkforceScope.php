@@ -13,6 +13,7 @@ final class RequireWorkforceScope
 {
     public function handle(Request $request, Closure $next): Response
     {
+        abort_unless(config('workforce.enabled') === true, 404);
         $actor = $request->attributes->get(MemberContext::class);
         abort_unless($actor instanceof MemberContext, 403);
         abort_unless($request->header('X-Pixera-Agency') === $actor->agencyReference, 409);

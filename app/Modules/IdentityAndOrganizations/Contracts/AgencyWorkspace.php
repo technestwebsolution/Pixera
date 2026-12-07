@@ -16,6 +16,6 @@ interface AgencyWorkspace
     /** @return list<string> Fresh, scoped presentation capabilities; not cached authority. */
     public function capabilities(MemberContext $context): array;
 
-    /** @return array{agency: array{id: string, name: string, timezone: string, logo_url: ?string}, roles: list<string>, capabilities: list<string>, onboarding: array{studio_created: bool}} */
+    /** @return array{workforce_enabled: bool, agency: array{id: string, name: string, timezone: string, logo_url: ?string}, roles: list<string>, capabilities: list<string>, onboarding: array{studio_created: bool}} */
     public function dashboard(MemberContext $context): array;
 }

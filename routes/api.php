@@ -1,6 +1,10 @@
 <?php
 
+use App\Modules\CRM\Http\ClientAccess;
+use App\Modules\CRM\Http\Controllers\ClientController;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
 // The starter /api/user route is superseded by the versioned identity resource.
 // Do not enable identity endpoints before the exact database activation is approved.
@@ -14,4 +18,17 @@ if (config('platform.enabled') === true) {
 
 if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('workforce.enabled')) {
     Route::middleware('web')->prefix('v1/workforce')->group(app_path('Modules/Workforce/Routes/api.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('leads.enabled')) {
+    Route::middleware('web')->prefix('v1/leads')->group(app_path('Modules/CRM/Routes/api.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('clients.enabled')) {
+    Route::middleware('web')->prefix('v1/clients')->group(app_path('Modules/CRM/Routes/clients-api.php'));
+    Route::post('v1/leads/{lead}/convert', [ClientController::class, 'write'])->whereUuid('lead')->defaults('operation', 'convert')->middleware(['web', 'auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, ClientAccess::class, 'throttle:120,1']);
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('quotations.enabled')) {
+    Route::middleware('web')->prefix('v1/quotations')->group(app_path('Modules/Finance/Routes/api.php'));
 }

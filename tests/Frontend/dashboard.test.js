@@ -11,9 +11,9 @@ test('sidebar uses every approved group and navigation label in order',()=>{
 });
 test('future links have no route and implemented links require current capabilities',()=>{
  const links=visibleStudioNavigation(['dashboard.view']).flatMap(g=>g.items);
- assert.deepEqual(links.filter(i=>i.path).map(i=>i.label),['Dashboard', 'Settings']);
+ assert.deepEqual(links.filter(i=>i.path).map(i=>i.label),['Dashboard', 'Crew', 'Settings']);
  assert.ok(links.find(i=>i.label==='AI Photo Selection')&&!links.find(i=>i.label==='AI Photo Selection').path);
- assert.deepEqual(visibleStudioNavigation([]).flatMap(g=>g.items).filter(i=>i.path).map(i=>i.path),['/settings/notifications']);
+ assert.deepEqual(visibleStudioNavigation([]).flatMap(g=>g.items).filter(i=>i.path).map(i=>i.path),['/crew', '/settings']);
 });
 test('invitations never highlight Crew and child routes highlight the owning item',()=>{
  const links=studioNavigation.flatMap(g=>g.items);
@@ -84,4 +84,31 @@ test('complete workspace bootstrap avoids a duplicate dashboard API request',asy
  let calls=0;const workspace={agency:{id:'a',name:'Actual Studio',timezone:'UTC'},roles:['Agency Admin'],capabilities:['dashboard.view'],onboarding:{studio_created:true}};
  const session=useIdentitySession({enabled:true,initialPath:'/dashboard',api:{me:async()=>({data:{user:{id:1,name:'Member'},context:{agency_id:'a'},workspace}}),dashboard:async()=>{calls++;throw Error('Duplicate request');}}});
  await session.restore();assert.equal(calls,0);assert.equal(session.dashboard.value.agency.name,'Actual Studio');assert.equal(session.page.value,'/dashboard');
+});
+
+test('Crew always targets scheduling and never highlights employee administration', () => {
+ const links=visibleStudioNavigation(['employees.view']).flatMap(group=>group.items);
+ const crew=links.find(link=>link.label==='Crew');
+ assert.equal(crew.path,'/crew');
+ assert.equal(links.find(link=>link.label==='Settings').path,'/settings');
+ for(const path of ['/crew','/crew/one-day','/crew/freelancer-requests','/crew/attendance','/crew/attendance/month','/crew/attendance/leave','/crew/attendance/holidays']) assert.equal(isStudioRouteActive(crew,path),true);
+ for(const path of ['/employees','/employees/create','/employees/invitations']) assert.equal(isStudioRouteActive(crew,path),false);
+});
+
+test('disabled Crew navigation preserves authenticated agency context without extra bootstrap reads',async()=>{
+ let meCalls=0, featureCalls=0;
+ const workspace={agency:{id:'fixture'},capabilities:['employees.view'],workforce_enabled:false,onboarding:{studio_created:true}};
+ const api={
+  me:async()=>{meCalls++;return {data:{user:{id:1},context:{agency_id:'fixture'},workspace}};},
+  dashboard:async()=>{featureCalls++;throw Error('Unexpected dashboard request');}
+ };
+ const session=useIdentitySession({api,enabled:true,initialPath:'/crew'});
+ await session.restore();
+ assert.equal(session.page.value,'/crew');
+ session.navigate('/crew/attendance');
+ assert.equal(session.page.value,'/crew/attendance');
+ assert.equal(meCalls,1);
+ assert.equal(featureCalls,0);
+ assert.equal(session.dashboard.value.agency.id,'fixture');
+ session.dispose();
 });

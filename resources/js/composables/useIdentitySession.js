@@ -1,7 +1,7 @@
 import { canOpenSettingsPath } from '../features/settings/settingsCatalog.js';
 import { ref } from 'vue';
 import { isLifecyclePath } from '../features/auth/identityLifecycle.js';
-import { routePermissions, workspacePath } from '../features/administration/administration.js';
+import { routePermissions, workspacePath, workspacePermission } from '../features/administration/administration.js';
 
 // Server responses remain authoritative. Epochs prevent stale in-flight responses from restoring cleared views.
 export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate = () => {} }) {
@@ -41,7 +41,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         dashboard.value = null;
         try {
             if (workspace) {
-                path = workspacePath(path, workspace.capabilities || []);
+                path = workspacePath(path, workspace.capabilities || [], workspace.workforce_enabled !== false, workspace.quotations_enabled !== false);
                 if (path !== '/dashboard' || workspace.onboarding) {
                     if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); if (path === '/agencies') await fetchAgencies(ticket); }
                     return;
@@ -122,9 +122,12 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         } finally { if (ticket === epoch) busy.value = false; }
     }
     function navigate(path) {
-        if (Object.hasOwn(routePermissions, path) && user.value) {
-            if (dashboard.value && (canOpenSettingsPath(path, dashboard.value.capabilities || [])
-                || (path.startsWith('/crew') && dashboard.value.capabilities?.includes(routePermissions[path])))) {
+        if (workspacePermission(path) && user.value) {
+            const workspace = dashboard.value;
+            const workforcePath = path === '/crew' || path.startsWith('/crew/');
+            const canNavigate = workspace && ((workspace.quotations_enabled === false && workspacePermission(path) === 'quotations.view') || (['leads.view','clients.view','quotations.view'].includes(workspacePermission(path)) && workspace.capabilities?.includes(workspacePermission(path))) || canOpenSettingsPath(path, workspace.capabilities || [])
+                || (workforcePath && (workspace.workforce_enabled === false || workspace.capabilities?.includes(routePermissions[path]))));
+            if (canNavigate) {
                 go(path);
                 return;
             }

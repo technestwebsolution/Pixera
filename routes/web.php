@@ -50,6 +50,18 @@ if (config('platform.enabled') === true) {
     Route::view('/platform/agencies/{agency}', 'app')->whereUuid('agency')->middleware(['auth:sanctum', AuthenticateSession::class, RequirePlatformContext::class.':platform.agencies.view']);
 }
 
-if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('workforce.enabled')) {
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
     require app_path('Modules/Workforce/Routes/web.php');
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('leads.enabled')) {
+    require app_path('Modules/CRM/Routes/web.php');
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('clients.enabled')) {
+    Route::group([], app_path('Modules/CRM/Routes/clients-web.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
+    Route::group([], app_path('Modules/Finance/Routes/web.php'));
 }

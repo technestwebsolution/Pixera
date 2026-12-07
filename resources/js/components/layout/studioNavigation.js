@@ -1,5 +1,3 @@
-import { workforcePermissions } from '../../features/workforce/routes.js';
-
 const item = (label, icon, path = null, permission = null) => ({
     label, icon, path, permission,
 });
@@ -10,14 +8,14 @@ export const studioNavigation = [
         item('Tasks', 'checklist'),
     ] },
     { label: 'SALES', items: [
-        item('Leads', 'spark'),
-        item('Quotations', 'document'),
-        item('Clients', 'people'),
+        item('Leads', 'spark', '/leads', 'leads.view'),
+        item('Quotations', 'document', '/quotations', 'quotations.view'),
+        item('Clients', 'people', '/clients', 'clients.view'),
         item('Payments', 'wallet'),
     ] },
     { label: 'WORKSPACE', items: [
         item('Projects', 'folder'),
-        item('Crew', 'people', '/employees', 'employees.view'),
+        item('Crew', 'people', '/crew'),
         item('Cash Book', 'book'),
         item('Galleries', 'image'),
         item('Partners', 'handshake'),
@@ -31,27 +29,22 @@ export const studioNavigation = [
     { label: 'TEAM', items: [
         item('Invitations', 'mail', '/employees/invitations', 'employees.invite'),
         item('Roles & Permissions', 'shield', '/roles', 'roles.view'),
-        item('Settings', 'settings', '/settings/studio', 'agency.settings.view'),
+        item('Settings', 'settings', '/settings'),
     ] },
 ];
 
 export function visibleStudioNavigation(capabilities = []) {
     return studioNavigation.map(group => ({
         ...group,
-        items: group.items.map(link => {
-            if (link.label === 'Settings') return { ...link, path: capabilities.includes('agency.settings.view') ? '/settings/studio' : '/settings/notifications', permission: null };
-            if (link.label !== 'Crew') return link;
-            const entry = Object.entries(workforcePermissions).find(([, permission]) => capabilities.includes(permission));
-            return entry ? { ...link, path: entry[0], permission: entry[1] } : link;
-        }).filter(link => !link.path || link.permission === null || capabilities.includes(link.permission)),
+        items: group.items.filter(link => !link.path || link.permission === null || capabilities.includes(link.permission)),
     }));
 }
 
 export function isStudioRouteActive(link, path = '') {
+    path = path.split('?')[0];
     if (!link.path) return false;
     if (link.label === 'Settings') return path === '/settings' || path.startsWith('/settings/');
     if (link.label === 'Crew' && link.path.startsWith('/crew')) return path === '/crew' || path.startsWith('/crew/');
-    if (link.label === 'Crew' && path.startsWith('/employees/invitations')) return false;
 
     return path === link.path || (link.path !== '/dashboard' && path.startsWith(link.path + '/'));
 }

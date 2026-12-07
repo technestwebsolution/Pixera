@@ -19,6 +19,16 @@
         </include>
     </source>
     <php>
+        <server name="PIXERA_QUOTATIONS_ENABLED" value="false"/>
+        <env name="PIXERA_QUOTATIONS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_CLIENTS_ENABLED" value="false"/>
+        <env name="PIXERA_CLIENTS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_WORKFORCE_ENABLED" value="false"/>
+        <server name="PIXERA_ATTENDANCE_ENABLED" value="false"/>
+        <server name="PIXERA_LEADS_ENABLED" value="false"/>
+        <env name="PIXERA_WORKFORCE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ATTENDANCE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_LEADS_ENABLED" value="false" force="true"/>
         <server name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false"/>
         <env name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false" force="true"/>
         <server name="PIXERA_PLATFORM_ENABLED" value="false"/>

@@ -217,3 +217,11 @@ Obtain owner screenshots or an approved written layout before design and create 
 The mounted pages already used shared buttons, text fields, selects, cards, pagination, confirmation dialogs, and loading indicators. The audit found repeated navigation links, unlabeled-style calendar inputs, locally styled badges, repeated scrollable table shells, handwritten empty states and a repeated Crew heading. Settings also imported loading and request state from Workforce, and the same upload picker was used across feature boundaries.
 
 Crew and Settings now share page links, accessible table regions, long text fields, image uploads, and request feedback. Crew and Attendance share status badges, initials, native date controls through `TextInput`, pagination, and empty states. The legacy platform and administration pages retain their domain-specific renderers. Reuse the canonical components when those pages are in scope. The global sidebar, authentication layouts and vertical Settings navigation remain in place.
+
+### Global module navigation regression
+
+Test the actual sidebar destination and mounted page for every implemented module. Verify direct access, refresh, history navigation, current agency and selected navigation. Crew targets `/crew` and Settings targets `/settings`. Employee administration stays at `/employees` and Settings → People. A disabled module opens an authenticated, agency-scoped availability shell without requesting its gated APIs. Enabled operational pages enforce their current server permissions. Never fall back to an unrelated module because runtime capabilities are missing.
+
+### Shared drawer and Leads form composition
+
+Use `components/ui/UiDrawer.vue` for reusable right-side modal forms. Pass `open`, `title` and `busy`, handle its `close` event, and put actions in its `footer` slot. The native dialog owns modality and focus restoration. Feature parents own draft state, unsaved-change confirmation, API submission, errors and field validation. The Leads create and edit flows share `LeadForm.vue` and the canonical input/button controls. See [Leads developer examples](leads-module.md#shared-vue-components).

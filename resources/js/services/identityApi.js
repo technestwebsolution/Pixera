@@ -8,7 +8,7 @@ export class IdentityApiError extends Error {
 
 export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
     let agencyReference = null;
-    async function request(path, method = 'GET', body, extraHeaders = {}, responseType = 'json') {
+    async function request(path, method = 'GET', body, extraHeaders = {}, responseType = 'json', signal) {
         if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
         const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
         try {
@@ -21,7 +21,7 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
                 headers['X-XSRF-TOKEN'] = decodeURIComponent(token.slice('XSRF-TOKEN='.length));
                 if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
             }
-            const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
+            const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', signal, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
             if (response.ok && responseType === 'blob') return response.blob();
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
@@ -32,6 +32,22 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        quotationsRequest: (path = '', method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid quotation request.');
+            return request('/api/v1/quotations' + (path ? '/' + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);
+        },
+        quotationsBlob: (path, agency) => {
+            if (!agency || !/^[a-z0-9-]+(?:\/[a-z0-9-]+)*(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid document request.');
+            return request('/api/v1/quotations/'+path,'GET',undefined,{'X-Pixera-Agency':agency},'blob');
+        },
+        clientsRequest: (path, method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Clients request.');
+            return request('/api/v1/clients' + (path ? '/' + path : ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
+        },
+        leadsRequest: (path, method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Leads request.');
+            return request('/api/v1/leads' + (path ? '/' + path : ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
+        },
         workforceRequest: (path, method, body, agency) => {
             if (!agency || !/^(crew\/(schedule|day|requests)|attendance\/(today|month|in|out)|(?:leave|holidays)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) {
                 throw new IdentityApiError(400, 'Invalid workforce request.');

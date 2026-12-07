@@ -1,9 +1,16 @@
+import {quotationPath} from '../quotations/routes.js';
+import { leadPath } from '../leads/format.js';
 import { canOpenSettingsPath, settingsRoutePermissions } from '../settings/settingsCatalog.js';
 import { workforcePermissions } from '../workforce/routes.js';
 
 export const routePermissions = { '/dashboard': 'dashboard.view', '/employees': 'employees.view', '/employees/create': 'employees.create', '/employees/invitations': 'employees.invite', '/roles': 'roles.view', '/roles/create': 'roles.create', ...settingsRoutePermissions, ...workforcePermissions };
-export function workspacePath(requested, capabilities) {
-    if (canOpenSettingsPath(requested, capabilities) || capabilities.includes(routePermissions[requested])) return requested;
+export function workspacePermission(path) {
+    return quotationPath(path) ? 'quotations.view' : /^\/clients(?:\/[0-9a-f-]{36})?(?:\?[^#]*)?$/.test(path || '') ? 'clients.view' : leadPath(path) ? 'leads.view' : routePermissions[path];
+}
+export function workspacePath(requested, capabilities, workforceEnabled = true, quotationsEnabled = true) {
+    if(quotationsEnabled===false&&quotationPath(requested))return requested;
+    if (workforceEnabled === false && Object.hasOwn(workforcePermissions, requested)) return requested;
+    if (canOpenSettingsPath(requested, capabilities) || capabilities.includes(workspacePermission(requested))) return requested;
     return Object.keys(routePermissions).find(path => capabilities.includes(routePermissions[path])) || '/agencies';
 }
 export function validateEmployee(input) {
