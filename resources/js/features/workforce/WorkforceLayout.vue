@@ -1,5 +1,6 @@
 <script setup>
 import { computed, defineAsyncComponent } from 'vue';
+import UiPageLink from '../../components/ui/UiPageLink.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import { workforcePages } from './routes.js';
 
@@ -25,14 +26,12 @@ const other = computed(() => available.value.find(([path]) => isAttendance(path)
 <template>
     <div class="workforce-shell">
         <header class="workforce-heading">
-            <div><h2>{{ attendance ? 'Attendance' : 'Crew' }}</h2>
-                <p>{{ attendance ? 'Office and venue check-ins, leave and holidays.' : 'Schedule shoots and manage crew availability.' }}</p>
-            </div>
-            <UiButton v-if="other" variant="secondary" @click="emit('navigate', other)">{{ attendance ? 'Crew' : 'Attendance' }}</UiButton>
+            <p>{{ attendance ? 'Office and venue check-ins, leave and holidays.' : 'Schedule shoots and manage crew availability.' }}</p>
+            <UiButton v-if="other" variant="secondary" @click="emit('navigate', other)">{{ attendance ? 'Back to Crew' : 'Attendance' }}</UiButton>
         </header>
         <nav aria-label="Workspace tabs" class="workforce-tabs">
-            <a v-for="[path, item] in tabs" :key="path" :href="path" :aria-current="page === path ? 'page' : undefined"
-                @click.exact.prevent="emit('navigate', path)">{{ item.label }}</a>
+            <UiPageLink v-for="[path, item] in tabs" :key="path" :href="path" :active="page === path"
+                @navigate="emit('navigate', $event)">{{ item.label }}</UiPageLink>
         </nav>
         <component :is="pages[page]" :key="page" :page="page" :agency="agency" :api="api" :capabilities="capabilities"
             @navigate="emit('navigate', $event)" />

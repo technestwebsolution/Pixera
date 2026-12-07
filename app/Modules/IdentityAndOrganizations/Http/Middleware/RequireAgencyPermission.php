@@ -19,7 +19,7 @@ final class RequireAgencyPermission
         abort_unless(config('identity.administration_enabled') === true, 404);
         $context = $request->attributes->get(MemberContext::class);
         abort_unless($context instanceof MemberContext && $this->workspace->allows($context, $permission), 403);
-        if ($request->is('api/*') && ! $request->isMethodSafe()) {
+        if ($request->is('api/*') && (! $request->isMethodSafe() || $request->hasHeader('X-Pixera-Agency'))) {
             abort_unless($request->header('X-Pixera-Agency') === $context->agencyReference, 409, 'The selected agency changed. Reload before saving.');
         }
 

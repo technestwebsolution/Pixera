@@ -197,3 +197,23 @@ The [subsequent focused checkpoint](identity-runtime-activation.md#authenticatio
 ### Settings implementation conventions
 
 See [Settings architecture and API inventory](settings-module.md). Reuse shared components and monochrome tokens; do not duplicate employee, invitation, role or logo workflows. Load only the active authorized tab, capture its agency scope, deduplicate submissions and ignore stale responses. Project explicitly editable fields into drafts and preserve recoverable edits. Navigation visibility never grants server authority. Never display fabricated commercial or integration state. Settings visual implementation is currently deferred by the owner until screenshots are supplied; the headless helpers are not visual acceptance.
+
+## Vue component architecture and acceptance
+
+Use Vue single-file components and the Composition API. Shared UI belongs in `resources/js/components/ui`, workspace navigation and shell components belong in `resources/js/components/layout` or `resources/js/layouts`, and domain composition belongs in `resources/js/features/<feature>`. Keep generic request state in `resources/js/composables`. Presentational primitives take explicit props, emit documented events, use slots for content and use `v-model` for editable fields. Keep data fetching, agency scope and mutations in the consuming features. Use native semantic controls directly when a reusable wrapper adds no behavior.
+
+| Need | Canonical implementation |
+| --- | --- |
+| Buttons, fields, choices and forms | `UiButton`, `TextInput` for text, search, telephone, email, numbers and native date/time controls, `UiTextarea`, `UiSelect`, `FormError`, and `UiImageUpload` for local image selection. Use native checkboxes and radios and the feature's shared selection control for compound choices. |
+| Content, tables and status | `UiCard`, `UiDataTable` with caller-owned scoped headers and row actions, `UiStatusBadge`, `UiPerson`, `ListPagination`, and the existing dashboard `StatisticCard` for dashboard metrics. |
+| Navigation, overlays and feedback | `UiPageLink` for internal sections, `DashboardLayout` for the workspace heading and content, the existing global sidebar drawer and account menu, `ConfirmDialog`, `UiRequestState`, `LoadingIndicator`, and `EmptyState`. Compose secondary navigation and filter controls around these primitives. |
+
+Use `resources/css/app.css` for palette, type, spacing, borders, radii, shadows, dimensions, responsive rules and interaction states. White, black and neutral grey remain the application theme. Reserve semantic status colors for supported states. Studio client-brand preferences are separate data and must never change the application palette. Preserve visible focus, labels, keyboard controls, disabled states, and scroll regions for wide tables. Preserve the approved sidebar, authentication and Settings layouts.
+
+Obtain owner screenshots or an approved written layout before design and create an original Pixera interface. For functional work, connect the Laravel endpoint and mounted Vue route with current server-side authorization, tenant scope, validation and loading, error and empty states. Verify the actual mounted pages across desktop, tablet and mobile and measure relevant request, query and bundle behavior. API tests complement browser verification. Owner visual acceptance is required before proceeding to the next module.
+
+### Crew and Settings component audit
+
+The mounted pages already used shared buttons, text fields, selects, cards, pagination, confirmation dialogs, and loading indicators. The audit found repeated navigation links, unlabeled-style calendar inputs, locally styled badges, repeated scrollable table shells, handwritten empty states and a repeated Crew heading. Settings also imported loading and request state from Workforce, and the same upload picker was used across feature boundaries.
+
+Crew and Settings now share page links, accessible table regions, long text fields, image uploads, and request feedback. Crew and Attendance share status badges, initials, native date controls through `TextInput`, pagination, and empty states. The legacy platform and administration pages retain their domain-specific renderers. Reuse the canonical components when those pages are in scope. The global sidebar, authentication layouts and vertical Settings navigation remain in place.

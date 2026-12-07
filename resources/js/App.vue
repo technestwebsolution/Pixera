@@ -17,8 +17,9 @@ const DashboardPage = defineAsyncComponent(() => import('./features/dashboard/pa
 const AdministrationPage = defineAsyncComponent(() => import('./features/administration/pages/AdministrationPage.vue'));
 
 const WorkforceLayout = defineAsyncComponent(() => import('./features/workforce/WorkforceLayout.vue'));
+const SettingsLayout = defineAsyncComponent(() => import('./features/settings/SettingsLayout.vue'));
+const settingsEnabled = document.getElementById('app').dataset.settingsConfiguration === 'true';
 const attendancePreferences = document.getElementById('app').dataset.attendancePreferences === 'true';
-const AttendancePreferences = defineAsyncComponent(() => import('./features/workforce/components/AttendancePreferences.vue'));
 
 const lifecycleProof = reactive(takeLifecycleProof(window.location,window.history));
 const lifecycleEnabled = document.getElementById('app').dataset.lifecycleEnabled === 'true';
@@ -37,6 +38,7 @@ const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview, i
     onNavigate: path => { if (window.location.pathname !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const settingsPath = computed(() => page.value === '/settings' || page.value.startsWith('/settings/'));
 const workforcePath = computed(() => page.value === '/crew' || page.value.startsWith('/crew/'));
 watch(page, (current,previous) => { if(isLifecyclePath(previous) && !isLifecyclePath(current)) clearLifecycleProof(); });
 function popState() { if (dirty.value && !window.confirm('Discard unsaved agency settings?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname); }
@@ -62,7 +64,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :user-label="dashboard.user.name"
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
-            :title="page === '/dashboard' ? 'Dashboard' : workforcePath ? (page.startsWith('/crew/attendance') ? 'Attendance' : 'Crew') : 'Agency administration'"
+            :title="page === '/dashboard' ? 'Dashboard' : settingsPath ? 'Settings' : workforcePath ? (page.startsWith('/crew/attendance') ? 'Attendance' : 'Crew') : 'Agency administration'"
             :interactive="true"
             :working="busy"
             @navigate="safeNavigate"
@@ -89,6 +91,13 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :capabilities="dashboard.capabilities || []"
                 @navigate="safeNavigate"
             />
+            <SettingsLayout
+                v-else-if="settingsPath"
+                :key="dashboard.agency.id"
+                :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []"
+                :enabled="settingsEnabled" :attendance-preferences="attendancePreferences"
+                @navigate="safeNavigate" @dirty="dirty = $event"
+            />
             <AdministrationPage
                 v-else
                 :api="api"
@@ -98,13 +107,6 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 @expired="session.restore(page)"
                 @refresh="notice = $event; session.restore(page)"
                 @dirty="dirty = $event"
-            />
-            <AttendancePreferences
-                v-if="page === '/settings/agency' && attendancePreferences"
-                :key="dashboard.agency.id"
-                :api="api"
-                :agency="dashboard.agency.id"
-                :editable="dashboard.capabilities.includes('agency.settings.update')"
             />
         </DashboardLayout>
         <LoginPage v-else :api="api" :runtime-enabled="runtimeEnabled" :notice="notice" :service-error="error" :lifecycle-enabled="lifecycleEnabled" @authenticated="authenticated" @navigate="navigate" />

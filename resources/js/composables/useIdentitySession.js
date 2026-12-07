@@ -1,3 +1,4 @@
+import { canOpenSettingsPath } from '../features/settings/settingsCatalog.js';
 import { ref } from 'vue';
 import { isLifecyclePath } from '../features/auth/identityLifecycle.js';
 import { routePermissions, workspacePath } from '../features/administration/administration.js';
@@ -122,7 +123,8 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
     }
     function navigate(path) {
         if (Object.hasOwn(routePermissions, path) && user.value) {
-            if (path.startsWith('/crew') && dashboard.value?.capabilities?.includes(routePermissions[path])) {
+            if (dashboard.value && (canOpenSettingsPath(path, dashboard.value.capabilities || [])
+                || (path.startsWith('/crew') && dashboard.value.capabilities?.includes(routePermissions[path])))) {
                 go(path);
                 return;
             }

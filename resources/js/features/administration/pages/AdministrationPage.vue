@@ -9,16 +9,15 @@ import EmptyState from '../../../components/ui/EmptyState.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
-import SettingsPanel from '../components/SettingsPanel.vue';
 import EmployeeForm from '../components/EmployeeForm.vue';
 import RoleForm from '../components/RoleForm.vue';
-const props = defineProps({ api: Object, page: String, capabilities: Array });
+const props = defineProps({ api: Object, page: String, capabilities: Array, agencyScope: String, peopleSummary: Boolean });
 const emit = defineEmits(['navigate','expired','dirty','refresh']);
-const rows = ref([]), roles = ref([]), permissions = ref([]), settings = ref(null), options = ref(null), meta = ref(null);
+const rows = ref([]), roles = ref([]), permissions = ref([]), summary = ref(null), meta = ref(null);
 const loading = ref(true), busy = ref(false), message = ref(''), error = ref(''), errors = ref({}), editing = ref(null), invitationForm = ref(false), confirmation = ref(null);
 const filters = ref({ search:'', status:'', role_id:'', page:1, per_page:20 });
 let ticket = 0;
-const kind = computed(() => props.page.startsWith('/settings') ? 'settings' : props.page.startsWith('/roles') ? 'roles' : props.page.includes('invitations') ? 'invitations' : 'employees');
+const kind = computed(() => props.page.startsWith('/roles') ? 'roles' : props.page.includes('invitations') ? 'invitations' : 'employees');
 const creating = computed(() => props.page.endsWith('/create'));
 const can = key => props.capabilities.includes(key);
 function failure(reason) { error.value = reason.message; errors.value = reason.fields || {}; if ([401,409,419].includes(reason.status)) emit('expired'); }
@@ -26,11 +25,11 @@ async function load(reset = false) {
  const current = ++ticket; loading.value = true; error.value = '';
  if (reset) { filters.value = { search:'', status:'', role_id:'', page:1, per_page:20 }; editing.value = null; invitationForm.value = false; }
  try {
-  const result = kind.value === 'settings' ? await props.api.settings() : await props.api.list(kind.value, filters.value);
+  const result = await props.api.list(kind.value, filters.value, props.agencyScope);
   if (current !== ticket) return;
-  if (kind.value === 'settings') { settings.value = result.data; options.value = result.options; } else { rows.value = result.data; meta.value = result.meta; }
+  rows.value = result.data; meta.value = result.meta; summary.value = result.summary || null;
   if (can('roles.view')) {
-   const result = await props.api.list('roles', { per_page:100 });
+   const result = await props.api.list('roles', { per_page:100 }, props.agencyScope);
    if (current !== ticket) return;
    roles.value = result.data;
   }
@@ -63,18 +62,18 @@ watch(() => props.page, () => { message.value = ''; load(true); }, { immediate:t
 onBeforeUnmount(() => { ticket++; emit('dirty',false); });
 </script>
 <template>
- <div class="admin-workspace"><div class="admin-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>{{ kind === 'settings' ? 'Agency settings' : kind === 'roles' ? 'Roles and permissions' : kind === 'invitations' ? 'Employee invitations' : 'Employees' }}</h2><p>Current agency only. Changes require your active membership and permissions.</p></div><div class="admin-actions">
+ <div class="admin-workspace"><div class="admin-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>{{ kind === 'roles' ? 'Roles and permissions' : kind === 'invitations' ? 'Employee invitations' : 'Employees' }}</h2><p>Current agency only. Changes require your active membership and permissions.</p></div><div class="admin-actions">
  <template v-if="kind === 'employees' && !creating && !editing"><UiButton v-if="can('employees.create') && can('roles.assign') && can('roles.view')" @click="emit('navigate','/employees/create')">Add employee</UiButton><UiButton v-if="can('employees.invite')" variant="secondary" @click="emit('navigate','/employees/invitations')">Invitations</UiButton></template>
  <UiButton v-if="kind === 'roles' && !creating && !editing && can('roles.create')" @click="emit('navigate','/roles/create')">Create role</UiButton>
  <UiButton v-if="kind === 'invitations' && can('roles.assign') && can('roles.view')" @click="invitationForm = !invitationForm">Invite employee</UiButton>
  </div></div>
  <p v-if="message" role="status" class="success-callout">{{ message }}</p><div v-if="error" class="error-callout" role="alert"><p>{{ error }}</p><p v-for="(items,key) in errors" :key="key">{{ items.join(' ') }}</p><UiButton variant="secondary" :disabled="busy" @click="load()">Reload</UiButton></div>
  <div v-if="loading" class="admin-loading" role="status"><LoadingIndicator />Loading agency data…</div>
- <template v-else-if="!error || rows.length || settings">
- <UiCard v-if="kind === 'settings' && settings"><SettingsPanel :key="JSON.stringify(settings)" :data="settings" :options="options" :busy="busy" :errors="errors" :can-edit="can('agency.settings.update')" @dirty="emit('dirty',$event)" @save="input => run(() => api.updateSettings(input),'Agency settings saved.')" @upload="file => run(() => api.uploadLogo(file),'Logo uploaded.')" @remove-logo="confirm('Remove this agency logo?',() => run(() => api.removeLogo(),'Logo removed.'))" /></UiCard>
- <UiCard v-else-if="(kind === 'employees' && (creating || editing)) || (kind === 'invitations' && invitationForm)"><EmployeeForm :key="editing?.id || page" :employee="editing" :invitation="kind === 'invitations'" :roles="roles" :can-assign="can('roles.assign')" :can-edit="!editing || can('employees.update')" :busy="busy" :errors="errors" @save="saveEmployee" @cancel="resetForm" /></UiCard>
+ <template v-else-if="!error || rows.length">
+ <UiCard v-if="(kind === 'employees' && (creating || editing)) || (kind === 'invitations' && invitationForm)"><EmployeeForm :key="editing?.id || page" :employee="editing" :invitation="kind === 'invitations'" :roles="roles" :can-assign="can('roles.assign')" :can-edit="!editing || can('employees.update')" :busy="busy" :errors="errors" @save="saveEmployee" @cancel="resetForm" /></UiCard>
  <UiCard v-else-if="kind === 'roles' && (creating || editing)"><RoleForm :key="editing?.id || page" :role="editing" :permissions="permissions" :capabilities="capabilities" :busy="busy" :errors="errors" @save="saveRole" @cancel="resetForm" /></UiCard>
  <UiCard v-else><form v-if="kind === 'employees' || kind === 'invitations'" class="admin-toolbar" @submit.prevent="filters.page = 1; load()"><TextInput v-if="kind === 'employees'" id="employee-search" v-model="filters.search" label="Search name or email" /><UiSelect id="employee-status" v-model="filters.status" label="Status"><option value="">All statuses</option><template v-if="kind === 'employees'"><option value="active">Active</option><option value="suspended">Suspended</option><option value="removed">Removed</option></template><template v-else><option v-for="status in ['pending','expired','revoked','accepted']" :key="status" :value="status">{{ status }}</option></template></UiSelect><UiSelect v-if="kind === 'employees' && roles.length" id="role-filter" v-model="filters.role_id" label="Role"><option value="">All roles</option><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></UiSelect><UiButton type="submit" variant="secondary" :disabled="busy">Apply filters</UiButton></form>
+ <dl v-if="peopleSummary && summary" class="workforce-facts"><div><dt>All records</dt><dd>{{ summary.total }}</dd></div><div><dt>Applicable members</dt><dd>{{ summary.applicable }}</dd></div><div><dt>Joined</dt><dd>{{ summary.joined }}</dd></div></dl>
  <div v-if="rows.length" class="table-scroll" tabindex="0" aria-label="Agency records"><table class="admin-table"><thead><tr><template v-if="kind === 'employees'"><th>Employee</th><th>Roles</th><th>Membership / onboarding</th><th>Joined</th></template><template v-else-if="kind === 'roles'"><th>Role</th><th>Permissions</th><th>Members</th><th>Status</th></template><template v-else><th>Recipient</th><th>Roles</th><th>Status / delivery</th><th>Expires</th></template><th>Actions</th></tr></thead><tbody><tr v-for="row in rows" :key="row.id">
  <template v-if="kind === 'employees'"><td><strong>{{ row.name }}</strong><small>{{ row.email }}</small><small>{{ row.contact_phone }}</small></td><td>{{ row.roles.map(role => role.name).join(', ') || 'None assigned' }}</td><td><span class="status-pill">{{ row.status }}</span><small>{{ row.onboarding_status }}</small><small v-if="row.invitation_status">Invitation: {{ row.invitation_status }}</small></td><td>{{ new Date(row.joined_at).toLocaleDateString() }}</td></template>
  <template v-else-if="kind === 'roles'"><td><strong>{{ row.name }}</strong><small>{{ row.description }}</small></td><td><details><summary>{{ row.permission_keys.length }} permissions</summary><ul><li v-for="key in row.permission_keys" :key="key">{{ key }}</li></ul></details></td><td>{{ row.members_count }}</td><td>{{ row.status }}</td></template>

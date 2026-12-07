@@ -250,3 +250,24 @@ test('people summary counts joining eligibility without treating a sent invitati
     expect(strlen($response->getContent()))->toBeLessThan(8192);
     $this->getJson('/api/v1/employees?search=Synthetic%20Settings')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('summary.total', 2);
 });
+
+test('every Settings tab and both Studio aliases resolve through the authenticated Vue shell', function (): void {
+    $this->withoutVite();
+    Route::middleware('web')->group(app_path('Modules/IdentityAndOrganizations/Routes/settings-web.php'));
+    foreach (['', '/agency', '/studio', '/plan', '/referrals', '/people', '/notifications', '/watermark',
+        '/lists', '/google-drive', '/import', '/ai-assistant', '/activity-log'] as $path) {
+        $this->get('/settings'.$path)->assertOk()->assertSee('id="app"', false);
+    }
+    $this->withHeader('X-Pixera-Agency', 'stale')->getJson('/api/v1/agency/settings')->assertConflict();
+    $this->withHeader('X-Pixera-Agency', 'stale')->getJson('/api/v1/agency/audit')->assertConflict();
+});
+
+test('a legacy email-like phone can be corrected without a silent profile rewrite', function (): void {
+    Agency::whereKey($this->settingsAgency)->update(['phone' => 'legacy@example.test']);
+    $this->getJson('/api/v1/agency/settings')->assertOk()->assertJsonPath('data.phone', 'legacy@example.test');
+    $this->patchJson('/api/v1/agency/settings', ['name' => 'Updated Synthetic Studio'])->assertOk();
+    $this->patchJson('/api/v1/agency/settings', ['phone' => 'other@example.test'])->assertUnprocessable()->assertJsonValidationErrors('phone');
+    expect(Agency::findOrFail($this->settingsAgency)->phone)->toBe('legacy@example.test');
+    $this->patchJson('/api/v1/agency/settings', ['phone' => '+91 12345 67890'])->assertOk();
+    $this->getJson('/api/v1/agency/settings')->assertOk()->assertJsonPath('data.phone', '+91 12345 67890');
+});

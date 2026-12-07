@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
-import WorkforceStatus from '../components/WorkforceStatus.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import AttendanceTable from '../components/AttendanceTable.vue';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 import { formatDate } from '../routes.js';
@@ -24,11 +24,16 @@ function clock() {
 </script>
 
 <template>
-    <WorkforceStatus :loading="loading" :error="error" />
+    <UiRequestState :loading="loading" :error="error" />
     <template v-if="data">
         <UiCard>
             <div class="workforce-toolbar">
-                <div><h3>Today</h3><p>{{ formatDate(data.date, { weekday: 'long', month: 'long', day: 'numeric' }) }}</p></div>
+                <div class="workforce-today">
+                    <time class="workforce-date-tile" :datetime="data.date" aria-hidden="true">
+                        <strong>{{ Number(data.date.slice(-2)) }}</strong>{{ formatDate(data.date, { month: 'short' }) }}
+                    </time>
+                    <div><h3>Today</h3><p>{{ formatDate(data.date, { weekday: 'long', month: 'long', day: 'numeric' }) }}</p></div>
+                </div>
                 <UiButton :disabled="!data.can_record || (!data.office_location && !data.open_session)" @click="confirming = true">
                     {{ data.open_session ? 'Check out' : 'Check in' }}
                 </UiButton>

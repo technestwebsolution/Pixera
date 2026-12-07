@@ -1,15 +1,20 @@
 <script setup>
+import UiStatusBadge from '../../../components/ui/UiStatusBadge.vue';
+import UiTextarea from '../../../components/ui/UiTextarea.vue';
 import { computed, reactive, ref } from 'vue';
+import EmptyState from '../../../components/ui/EmptyState.vue';
+import ListPagination from '../../../components/ui/ListPagination.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import UiSelect from '../../../components/ui/UiSelect.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
-import WorkforceStatus from '../components/WorkforceStatus.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 import { formatDate } from '../routes.js';
 
 const props = defineProps({ agency: Object, api: Object });
+const leaveTone = { pending: 'warning', approved: 'success', rejected: 'error', cancelled: 'neutral' };
 const page = ref(1);
 const typePage = ref(1);
 const form = reactive({ from_date: '', to_date: '', leave_type_id: '', reason: '' });
@@ -31,14 +36,14 @@ function decide() {
 </script>
 
 <template>
-    <WorkforceStatus :loading="loading" :error="error" />
+    <UiRequestState :loading="loading" :error="error" />
     <div v-if="data" class="workforce-split">
         <UiCard>
             <div class="workforce-toolbar"><h3>Requests</h3><span>{{ data.requests.total }}</span></div>
-            <p v-if="!data.requests.data.length" class="workforce-muted">No leave requests.</p>
+            <EmptyState v-if="!data.requests.data.length" title="No leave requests" description="Requests you can access will appear here." icon="calendar" />
             <ul class="workforce-list">
                 <li v-for="row in data.requests.data" :key="row.id">
-                    <div class="workforce-toolbar"><strong>{{ row.name }} · {{ row.leave_type }}</strong><span class="workforce-status" :data-status="row.status">{{ row.status }}</span></div>
+                    <div class="workforce-toolbar"><strong>{{ row.name }} · {{ row.leave_type }}</strong><UiStatusBadge :tone="leaveTone[row.status]">{{ row.status }}</UiStatusBadge></div>
                     <p>{{ formatDate(row.from_date) }} – {{ formatDate(row.to_date) }}</p>
                     <p class="workforce-muted">{{ row.reason }}</p>
                     <div v-if="row.status === 'pending'" class="workforce-controls">
@@ -50,10 +55,7 @@ function decide() {
                     </div>
                 </li>
             </ul>
-            <div v-if="data.requests.last_page > 1" class="workforce-controls">
-                <UiButton variant="secondary" :disabled="page === 1" @click="page--">Previous</UiButton>
-                <UiButton variant="secondary" :disabled="page >= data.requests.last_page" @click="page++">Next</UiButton>
-            </div>
+            <ListPagination v-if="data.requests.last_page > 1" :meta="data.requests" :loading="loading || saving" @page="page = $event" />
         </UiCard>
         <UiCard><h3>Ask for leave</h3>
             <p v-if="!data.types_available || !data.types?.total" class="workforce-muted">Active leave types from Settings are required to send a request.</p>
@@ -67,8 +69,7 @@ function decide() {
                     <UiButton variant="secondary" :disabled="typePage === 1" @click="typePage--; form.leave_type_id = ''">Previous types</UiButton>
                     <UiButton variant="secondary" :disabled="typePage >= data.types.last_page" @click="typePage++; form.leave_type_id = ''">More types</UiButton>
                 </div>
-                <label for="leave-reason">Reason</label><textarea id="leave-reason" v-model="form.reason" maxlength="1000" required />
-                <p v-if="fields.reason" role="alert">{{ fields.reason[0] }}</p>
+                <UiTextarea id="leave-reason" label="Reason" v-model="form.reason" maxlength="1000" required :error="fields.reason?.[0]" />
                 <UiButton type="submit" :disabled="!complete" :loading="saving">Send</UiButton>
             </form>
         </UiCard>

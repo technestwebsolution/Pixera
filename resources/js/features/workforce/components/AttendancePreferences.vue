@@ -3,8 +3,8 @@ import { onMounted, reactive } from 'vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
-import WorkforceStatus from './WorkforceStatus.vue';
-import { useWorkforceRequest } from '../useWorkforceRequest.js';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
+import { useRequestState } from '../../../composables/useRequestState.js';;
 
 const props = defineProps({ api: Object, agency: String, editable: Boolean });
 const form = reactive({ shift_start: '', shift_end: '', office_location: '' });
@@ -15,7 +15,7 @@ async function fetchPreferences() {
     form.shift_end = form.shift_end.slice(0, 5);
     return response;
 }
-const { data, error, fields, loading, saving, load, save } = useWorkforceRequest(fetchPreferences);
+const { data, error, fields, loading, saving, load, save } = useRequestState(fetchPreferences);
 onMounted(load);
 function submit() {
     const input = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, value || null]));
@@ -26,7 +26,7 @@ function submit() {
 <template>
     <UiCard class="workforce-settings"><h3>Attendance preferences</h3>
         <p class="workforce-muted">Set same-day shift hours and an office label. Location verification is pending.</p>
-        <WorkforceStatus :loading="loading" :error="error" />
+        <UiRequestState :loading="loading" :error="error" />
         <form v-if="data" class="workforce-form" @submit.prevent="submit">
             <fieldset :disabled="!editable || saving" class="workforce-form">
                 <div class="workforce-split">

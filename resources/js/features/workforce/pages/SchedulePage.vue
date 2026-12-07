@@ -1,8 +1,13 @@
 <script setup>
+import UiStatusBadge from '../../../components/ui/UiStatusBadge.vue';
+import UiPerson from '../../../components/ui/UiPerson.vue';
+import UiDataTable from '../../../components/ui/UiDataTable.vue';
 import { computed, ref } from 'vue';
 import UiCard from '../../../components/ui/UiCard.vue';
+import EmptyState from '../../../components/ui/EmptyState.vue';
+import TextInput from '../../../components/ui/TextInput.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
-import WorkforceStatus from '../components/WorkforceStatus.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 import { addDays, formatDate, localDate } from '../routes.js';
 
@@ -25,19 +30,19 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
 <template>
     <UiCard>
         <div class="workforce-toolbar">
-            <strong>{{ range.length ? formatDate(range[0]) : 'Schedule' }}<template v-if="range.length > 1"> – {{ formatDate(range.at(-1)) }}</template></strong>
+            <h3 class="workforce-period">{{ range.length ? formatDate(range[0]) : 'Schedule' }}<template v-if="range.length > 1"> – {{ formatDate(range.at(-1)) }}</template></h3>
             <div class="workforce-controls">
                 <UiButton variant="secondary" aria-label="Previous period" @click="move(-step)">‹</UiButton>
                 <UiButton v-if="!oneDay" variant="secondary" @click="reset()">Today</UiButton>
-                <input v-else :value="date" type="date" aria-label="Shoot date" min="1900-01-01" max="2199-12-31" @change="date = $event.target.value || date">
+                <TextInput v-else id="shoot-date" :model-value="date" type="date" label="Shoot date" min="1900-01-01" max="2199-12-31" @update:model-value="value => { if (value) date = value; }" />
                 <UiButton variant="secondary" aria-label="Next period" @click="move(step)">›</UiButton>
             </div>
         </div>
-        <WorkforceStatus :loading="loading" :error="error" />
+        <UiRequestState :loading="loading" :error="error" />
         <template v-if="data">
             <h3>{{ oneDay ? 'Scheduled shoots' : 'Open slots' }}</h3>
-            <p v-if="!data.bookings_available" class="workforce-muted">The Bookings integration is pending. Shoot details and assignment actions are unavailable.</p>
-            <p v-else-if="!data.shoots.length">{{ oneDay ? 'Nothing on ' + formatDate(range[0]) : 'No shoots in this date range.' }}</p>
+            <EmptyState v-if="!data.bookings_available" title="Bookings unavailable" description="Shoot details and assignment actions will appear when the Bookings integration is ready." icon="calendar" />
+            <EmptyState v-else-if="!data.shoots.length" title="No scheduled shoots" :description="oneDay ? 'Nothing on ' + formatDate(range[0]) : 'No shoots in this date range.'" icon="calendar" />
             <template v-else-if="oneDay">
                 <ul class="workforce-list"><li v-for="shoot in data.shoots" :key="shoot.id">
                     <strong>{{ shoot.project }} · {{ shoot.event }}</strong>
@@ -53,30 +58,28 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
             </li></ul>
         </template>
     </UiCard>
-    <UiCard v-if="!oneDay && range.length">
+    <UiCard v-if="!oneDay && range.length" class="workforce-calendar-card">
         <h3>Who is where</h3>
-        <p>{{ data.roster.total }} active studio members</p>
+        <p>{{ data.roster.total }} active studio {{ data.roster.total === 1 ? 'member' : 'members' }}</p>
         <p class="workforce-muted">Assignment actions await the approved allocation and reservation rules.</p>
-        <div class="workforce-scroll" tabindex="0" aria-label="Fourteen-day scheduling calendar">
-            <table class="workforce-table workforce-grid">
+        <UiDataTable label="Fourteen-day scheduling calendar" calendar>
                 <thead><tr><th scope="col">Person</th><th v-for="day in range" :key="day" scope="col" :data-today="day === data.today">
                     {{ formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' }) }}
                 </th></tr></thead>
                 <tbody>
                     <tr><th scope="row">Open slots</th><td v-for="day in range" :key="day">{{ data.bookings_available ? (slotsByDate.get(day) || []).reduce((total, slot) => total + slot.remaining, 0) : '—' }}</td></tr>
-                    <tr v-for="person in data.roster.data" :key="person.id"><th scope="row">{{ person.name }}</th>
-                        <td v-for="day in range" :key="day">{{ onLeave(person, day) ? 'On leave' : '—' }}</td>
+                    <tr v-for="person in data.roster.data" :key="person.id"><th scope="row"><UiPerson :name="person.name" /></th>
+                        <td v-for="day in range" :key="day"><UiStatusBadge v-if="onLeave(person, day)">On leave</UiStatusBadge><span v-else>—</span></td>
                     </tr>
                 </tbody>
-            </table>
-        </div>
+            </UiDataTable>
         <div v-if="data.roster.last_page > 1" class="workforce-controls">
             <UiButton variant="secondary" :disabled="page === 1" @click="page--">Previous people</UiButton>
             <UiButton variant="secondary" :disabled="page >= data.roster.last_page" @click="page++">Next people</UiButton>
         </div>
         <ul class="workforce-legend"  aria-label="Assignment status legend">
-            <li class="workforce-status" data-status="complete">Confirmed</li><li class="workforce-status" data-status="open">Freelancer asked</li>
-            <li class="workforce-status">On leave</li><li class="workforce-status">Open slot</li>
+            <li><UiStatusBadge tone="success">Confirmed</UiStatusBadge></li><li><UiStatusBadge tone="warning">Freelancer asked</UiStatusBadge></li>
+            <li><UiStatusBadge>On leave</UiStatusBadge></li><li><UiStatusBadge>Open slot</UiStatusBadge></li>
         </ul>
     </UiCard>
 </template>

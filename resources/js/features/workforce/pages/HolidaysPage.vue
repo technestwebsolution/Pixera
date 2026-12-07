@@ -1,10 +1,12 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
+import EmptyState from '../../../components/ui/EmptyState.vue';
+import ListPagination from '../../../components/ui/ListPagination.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
-import WorkforceStatus from '../components/WorkforceStatus.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 import { formatDate } from '../routes.js';
 
@@ -30,10 +32,10 @@ function archive() {
 </script>
 
 <template>
-    <WorkforceStatus :loading="loading" :error="error" />
+    <UiRequestState :loading="loading" :error="error" />
     <div v-if="data" class="workforce-split">
         <UiCard><div class="workforce-toolbar"><h3>Studio holidays</h3><span>{{ data.total }}</span></div>
-            <p v-if="!data.data.length" class="workforce-muted">No holidays added.</p>
+            <EmptyState v-if="!data.data.length" title="No holidays added" description="Published studio holidays will appear here." icon="calendar" />
             <ul class="workforce-list">
                 <li v-for="item in data.data" :key="item.id" class="workforce-toolbar">
                     <div><strong>{{ item.name }}</strong><p>{{ formatDate(item.date) }}</p></div>
@@ -43,10 +45,7 @@ function archive() {
                     </div>
                 </li>
             </ul>
-            <div v-if="data.last_page > 1" class="workforce-controls">
-                <UiButton variant="secondary" :disabled="page === 1" @click="page--">Previous</UiButton>
-                <UiButton variant="secondary" :disabled="page >= data.last_page" @click="page++">Next</UiButton>
-            </div>
+            <ListPagination v-if="data.last_page > 1" :meta="data" :loading="loading || saving" @page="page = $event" />
         </UiCard>
         <UiCard v-if="canManage"><h3>{{ editing ? 'Edit holiday' : 'Add a holiday' }}</h3>
             <form class="workforce-form" @submit.prevent="submit">

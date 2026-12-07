@@ -1,9 +1,13 @@
 <script setup>
+import UiStatusBadge from '../../../components/ui/UiStatusBadge.vue';
+import UiPerson from '../../../components/ui/UiPerson.vue';
+import UiDataTable from '../../../components/ui/UiDataTable.vue';
 import { computed, ref, watch } from 'vue';
 import UiCard from '../../../components/ui/UiCard.vue';
+import TextInput from '../../../components/ui/TextInput.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import AttendanceTable from '../components/AttendanceTable.vue';
-import WorkforceStatus from '../components/WorkforceStatus.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import { addDays, formatDate, localDate } from '../routes.js';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 
@@ -37,33 +41,31 @@ function unavailableStatus(person, date) {
         <div class="workforce-toolbar">
             <h3>{{ formatDate(month + '-01', { month: 'long', year: 'numeric' }) }}</h3>
             <div class="workforce-controls">
-                <input :value="month" type="month" aria-label="Attendance month" min="1900-01" max="2199-12" @change="month = $event.target.value || month">
+                <TextInput id="attendance-month" :model-value="month" type="month" label="Attendance month" min="1900-01" max="2199-12" @update:model-value="value => { if (value) month = value; }" />
                 <UiButton variant="secondary" disabled>Excel export</UiButton>
             </div>
         </div>
         <p class="workforce-muted">Overtime rules and native Excel export are pending.</p>
-        <WorkforceStatus :loading="loading" :error="error" />
+        <UiRequestState :loading="loading" :error="error" />
         <template v-if="data">
-            <p>{{ data.people_total }} people · {{ data.recorded_days }} recorded days</p>
-            <div class="workforce-scroll" tabindex="0" aria-label="Monthly attendance">
-                <table class="workforce-table workforce-grid">
+            <p>{{ data.people_total }} {{ data.people_total === 1 ? 'person' : 'people' }} · {{ data.recorded_days }} recorded {{ data.recorded_days === 1 ? 'day' : 'days' }}</p>
+            <UiDataTable label="Monthly attendance" calendar>
                     <thead><tr><th scope="col">Person</th><th v-for="day in dates" :key="day" scope="col">
                         <button class="workforce-day" :aria-label="formatDate(day)" :aria-pressed="selected === day" @click="selected = day">{{ Number(day.slice(-2)) }}</button>
                     </th><th scope="col">Days attended</th><th scope="col">Overtime</th></tr></thead>
-                    <tbody><tr v-for="person in grid" :key="person.id"><th scope="row">{{ person.name }}</th>
+                    <tbody><tr v-for="person in grid" :key="person.id"><th scope="row"><UiPerson :name="person.name" /></th>
                         <td v-for="day in dates" :key="day">
-                            <span v-if="person.dates.has(day)" class="workforce-status" :data-status="person.dates.get(day).checked_out_at ? 'complete' : 'open'">{{ person.dates.get(day).checked_out_at ? 'In & out' : 'Open' }}</span>
+                            <UiStatusBadge v-if="person.dates.has(day)" :tone="person.dates.get(day).checked_out_at ? 'success' : 'warning'">{{ person.dates.get(day).checked_out_at ? 'In & out' : 'Open' }}</UiStatusBadge>
                             <span v-else :title="unavailableStatus(person, day)">{{ unavailableStatus(person, day) }}</span>
                         </td><td>{{ person.dates.size }}</td><td>—</td></tr></tbody>
-                </table>
-            </div>
+                </UiDataTable>
             <div v-if="data.people_last_page > 1" class="workforce-controls">
                 <UiButton variant="secondary" :disabled="page === 1" @click="page--">Previous people</UiButton>
                 <UiButton variant="secondary" :disabled="page >= data.people_last_page" @click="page++">Next people</UiButton>
             </div>
             <ul class="workforce-legend" aria-label="Attendance status legend">
-                <li class="workforce-status" data-status="complete">In & out</li><li class="workforce-status" data-status="open">Not out yet</li>
-                <li class="workforce-status">No record</li><li class="workforce-status">Venue pending</li>
+                <li><UiStatusBadge tone="success">In & out</UiStatusBadge></li><li><UiStatusBadge tone="warning">Not out yet</UiStatusBadge></li>
+                <li><UiStatusBadge>No record</UiStatusBadge></li><li><UiStatusBadge>Venue pending</UiStatusBadge></li>
             </ul>
         </template>
     </UiCard>

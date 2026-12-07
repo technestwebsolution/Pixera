@@ -25,7 +25,10 @@ test('all seven routed pages render their active tab and call only the selected 
             page, api, agency: { id: 'fixture', timezone: 'Asia/Kolkata' },
             capabilities: Object.values(workforcePages).map(item => item.permission),
         }));
-        assert.ok(html.includes('href="' + page + '" aria-current="page">' + definition.label), page);
+        assert.ok(html.includes('href="' + page + '" aria-current="page"'), page);
+        assert.match(html, new RegExp(definition.label), page);
+        assert.equal((html.match(/aria-current="page"/g) || []).length, 1, page);
+        assert.doesNotMatch(html, /<h2>(Crew|Attendance)<\/h2>/, page);
         assert.equal(calls.length, 1, page);
         assert.ok(calls[0][0].startsWith(endpoints[index]), page);
         assert.equal(calls[0][3], 'fixture');
@@ -45,4 +48,27 @@ test('Workforce transport sends the captured agency with cookies and CSRF', asyn
     assert.equal(calls[1][1].headers['X-XSRF-TOKEN'], 'test');
     assert.equal(calls[1][1].credentials, 'same-origin');
     assert.throws(() => api.workforceRequest('../auth/session', 'GET', undefined, 'selected-agency'));
+});
+
+test('shared table and status controls expose accessible attendance semantics and initials', async () => {
+    const { default: Table } = await server.ssrLoadModule('/resources/js/features/workforce/components/AttendanceTable.vue');
+    const name = 'Sample Member';
+    const html = await renderToString(createSSRApp(Table, { timezone: 'UTC', rows: [
+        { membership_id: 'sample', name, location: 'Office', checked_in_at: '2026-12-07T09:00:00Z' },
+    ] }));
+    assert.match(html, /role="region" tabindex="0" aria-label="Attendance records"/);
+    assert.match(html, /<th scope="row">/);
+    assert.match(html, /aria-hidden="true">SM</);
+    assert.match(html, /data-tone="warning">.*Checked in/);
+    const empty = await renderToString(createSSRApp(Table, { timezone: 'UTC', rows: [] }));
+    assert.match(empty, /No attendance records/);
+    assert.doesNotMatch(empty, /<table/);
+});
+
+test('shared long text field binds its label and validation error', async () => {
+    const { default: Textarea } = await server.ssrLoadModule('/resources/js/components/ui/UiTextarea.vue');
+    const html = await renderToString(createSSRApp(Textarea, { id: 'reason', label: 'Reason', error: 'Enter a reason.', required: true }));
+    assert.match(html, /<label for="reason">Reason/);
+    assert.match(html, /aria-invalid="true" aria-describedby="reason-error"/);
+    assert.match(html, /id="reason-error".*Enter a reason/);
 });

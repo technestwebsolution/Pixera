@@ -29,6 +29,17 @@ export function settingsNavigation(capabilities = []) {
 }
 
 export function settingsTabForPath(path) {
-    if (path === '/settings/agency') return settingsTabs[0];
+    if (path === '/settings/agency' || path === '/settings') return settingsTabs[0];
     return settingsTabs.find(tab => tab.path === path) ?? null;
+}
+
+export const settingsRoutePermissions = {
+    '/settings/agency': settingsTabs[0].permission,
+    '/settings': settingsTabs[0].permission,
+    ...Object.fromEntries(settingsTabs.map(tab => [tab.path, tab.permission])),
+};
+
+export function canOpenSettingsPath(path, capabilities) {
+    return Object.hasOwn(settingsRoutePermissions, path)
+        && (settingsRoutePermissions[path] === null || capabilities.includes(settingsRoutePermissions[path]));
 }

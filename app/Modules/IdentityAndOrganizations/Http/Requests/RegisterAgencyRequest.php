@@ -26,7 +26,7 @@ class RegisterAgencyRequest extends FormRequest
                     $fail('Registration could not be completed with these details.');
                 }
             }],
-            'phone' => ['nullable', 'string', 'max:32'],
+            'phone' => ['nullable', 'string', 'max:32', 'regex:/\A\+?(?=[0-9 ().-]*[0-9])[0-9 ().-]+\z/'],
             'password' => ['required', 'string', Password::min(12), 'confirmed', function ($attribute, $value, $fail): void {
                 if (is_string($value) && strlen($value) > 72) {
                     $fail('The password must not exceed 72 bytes.');

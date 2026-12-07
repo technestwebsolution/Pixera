@@ -11,9 +11,9 @@ test('sidebar uses every approved group and navigation label in order',()=>{
 });
 test('future links have no route and implemented links require current capabilities',()=>{
  const links=visibleStudioNavigation(['dashboard.view']).flatMap(g=>g.items);
- assert.deepEqual(links.filter(i=>i.path).map(i=>i.label),['Dashboard']);
+ assert.deepEqual(links.filter(i=>i.path).map(i=>i.label),['Dashboard', 'Settings']);
  assert.ok(links.find(i=>i.label==='AI Photo Selection')&&!links.find(i=>i.label==='AI Photo Selection').path);
- assert.equal(visibleStudioNavigation([]).flatMap(g=>g.items).filter(i=>i.path).length,0);
+ assert.deepEqual(visibleStudioNavigation([]).flatMap(g=>g.items).filter(i=>i.path).map(i=>i.path),['/settings/notifications']);
 });
 test('invitations never highlight Crew and child routes highlight the owning item',()=>{
  const links=studioNavigation.flatMap(g=>g.items);
