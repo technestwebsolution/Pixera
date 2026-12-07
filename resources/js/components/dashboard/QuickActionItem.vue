@@ -1,13 +1,13 @@
 <script setup>
 import AppIcon from '../ui/AppIcon.vue';
+import UiButton from '../ui/UiButton.vue';
 
 defineProps({ action: Object, working: Boolean });
 defineEmits(['navigate']);
 </script>
 <template>
-    <button
-        type="button"
-        class="studio-quick-action"
+    <UiButton
+        variant="tile"
         :disabled="!action.available||working"
         :title="!action.available?'Unavailable until implemented and authorized':undefined"
         @click="$emit('navigate',action.path)"
@@ -19,5 +19,5 @@ defineEmits(['navigate']);
         <small v-if="!action.path">Coming Soon</small>
         <small v-else-if="!action.available">Not available</small>
         <AppIcon v-else name="arrow"/>
-    </button>
+    </UiButton>
 </template>

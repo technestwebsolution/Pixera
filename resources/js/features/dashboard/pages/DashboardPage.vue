@@ -6,6 +6,7 @@ import GettingStartedCard from '../../../components/dashboard/GettingStartedCard
 import StudioSummary from '../../../components/dashboard/StudioSummary.vue';
 import TodayShoots from '../../../components/dashboard/TodayShoots.vue';
 import QuickActions from '../../../components/dashboard/QuickActions.vue';
+import UiButton from '../../../components/ui/UiButton.vue';
 
 const props = defineProps({
     preview: { type: Boolean, default: true },
@@ -39,7 +40,7 @@ function toggleChecklist() {
 <template>
     <div class="studio-dashboard">
         <DashboardGreeting :name="userName" :timezone="timezone" :setup-progress="setupProgress"/>
-        <button v-if="hidden" type="button" class="studio-reopen-checklist" @click="toggleChecklist">Show Getting Started checklist</button>
+        <UiButton v-if="hidden" variant="ghost" @click="toggleChecklist">Show Getting Started checklist</UiButton>
         <GettingStartedCard v-else :studio-created="!preview&&onboarding.studio_created===true" @hide="toggleChecklist"/>
         <StudioSummary/>
         <div class="studio-dashboard-bottom">

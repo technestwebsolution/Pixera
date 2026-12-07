@@ -34,6 +34,10 @@ Laravel 13, PostgreSQL, Eloquent, and Pest are approved technology choices. Vue 
 10. **Review all changes.** Inspect the complete tracked diff and untracked files, check compatibility and security, validate documentation links, and run `git diff --check`. Distinguish task changes from pre-existing changes.
 11. **Hand off evidence.** Report outcome, files changed, checks and results, skipped checks with reasons, limitations, open questions, and decisions needing approval. Stop at the requested phase. Claim only tests, benchmarks, or integration checks actually performed.
 
+### Permanent user-interface delivery
+
+For every user-facing implementation, follow the [permanent Vue UI system](frontend-standards.md#permanent-vue-ui-system) and its [component and route coverage guide](ui-design-system.md). Use centralized monochrome design tokens and canonical shared Vue components; preserve approved layouts and obtain design references before designing a new business page. Deliver functional frontends with their authorized API/backend behavior, test both layers, and verify mounted pages in a browser at desktop, tablet and mobile sizes before claiming visual completion. Keep components/pages/functions focused, avoid redundant requests and dependencies, and record route/component coverage and remaining gates. A compile or isolated fixture is not browser acceptance.
+
 ## Implementation guardrails
 
 Use the [coding standards index](coding-standards.md) to find the single maintained standard for PHP/API/database/security, [module boundaries](module-development-guide.md), [repositories](repository-pattern-guide.md) and [Vue](frontend-standards.md). Do not duplicate those rules into agent configuration. These standards remain provisional; actual task authority and accepted ADRs take precedence over an illustrative example.

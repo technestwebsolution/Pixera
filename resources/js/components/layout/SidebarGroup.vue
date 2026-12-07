@@ -1,5 +1,6 @@
 <script setup>
 import AppIcon from '../ui/AppIcon.vue';
+import UiButton from '../ui/UiButton.vue';
 import { isStudioRouteActive } from './studioNavigation.js';
 
 defineProps({
@@ -9,7 +10,8 @@ defineEmits(['toggle', 'navigate']);
 </script>
 <template>
     <section class="studio-nav-group">
-        <button
+        <UiButton
+            variant="ghost"
             type="button"
             class="studio-group-toggle"
             :aria-expanded="expanded"
@@ -21,7 +23,7 @@ defineEmits(['toggle', 'navigate']);
             <span v-else class="studio-group-abbreviation" aria-hidden="true">{{group.label==='AI'?'AI':group.label.slice(0,1)}}</span>
             <AppIcon v-if="!collapsed" name="chevron" :class="{'is-collapsed':!expanded}"/>
             <span v-if="collapsed" class="sr-only">{{group.label}}</span>
-        </button>
+        </UiButton>
         <div v-show="expanded" :id="'studio-group-'+group.label">
             <span
                 v-for="link in group.items"
@@ -29,7 +31,8 @@ defineEmits(['toggle', 'navigate']);
                 class="studio-nav-row"
                 :title="collapsed?link.label+(!link.path?' — Coming Soon':''):undefined"
             >
-                <button
+                <UiButton
+                    variant="ghost"
                     type="button"
                     class="studio-nav-link"
                     :class="{'is-active':isStudioRouteActive(link,currentPath)}"
@@ -41,7 +44,7 @@ defineEmits(['toggle', 'navigate']);
                     <AppIcon :name="link.icon"/>
                     <span v-if="!collapsed" class="studio-nav-text">{{link.label}}</span>
                     <span v-if="!link.path&&!collapsed" class="studio-coming-soon">Coming Soon</span>
-                </button>
+                </UiButton>
             </span>
         </div>
     </section>

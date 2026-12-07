@@ -51,7 +51,7 @@ function unavailableStatus(person, date) {
             <p>{{ data.people_total }} {{ data.people_total === 1 ? 'person' : 'people' }} · {{ data.recorded_days }} recorded {{ data.recorded_days === 1 ? 'day' : 'days' }}</p>
             <UiDataTable label="Monthly attendance" calendar>
                     <thead><tr><th scope="col">Person</th><th v-for="day in dates" :key="day" scope="col">
-                        <button class="workforce-day" :aria-label="formatDate(day)" :aria-pressed="selected === day" @click="selected = day">{{ Number(day.slice(-2)) }}</button>
+                        <UiButton variant="ghost" class="workforce-day" :aria-label="formatDate(day)" :aria-pressed="selected === day" @click="selected = day">{{ Number(day.slice(-2)) }}</UiButton>
                     </th><th scope="col">Days attended</th><th scope="col">Overtime</th></tr></thead>
                     <tbody><tr v-for="person in grid" :key="person.id"><th scope="row"><UiPerson :name="person.name" /></th>
                         <td v-for="day in dates" :key="day">
@@ -72,9 +72,9 @@ function unavailableStatus(person, date) {
     <div v-if="data" class="workforce-split">
         <UiCard><h3>Day by day</h3><p>{{ data.rows.length }} check-ins for the displayed people</p>
             <div class="workforce-list">
-                <button v-for="[date, records] in days" :key="date" class="workforce-date-card" :aria-pressed="selected === date" @click="selected = date">
+                <UiButton v-for="[date, records] in days" :key="date" variant="ghost" class="workforce-date-card" :aria-pressed="selected === date" @click="selected = date">
                     {{ formatDate(date) }} <span>{{ records.length }} checked in</span>
-                </button>
+                </UiButton>
             </div>
         </UiCard>
         <UiCard><h3>{{ formatDate(selected) }}</h3><p>{{ days.get(selected)?.length || 0 }} checked in</p>

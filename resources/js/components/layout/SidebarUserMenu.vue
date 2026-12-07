@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import AppIcon from '../ui/AppIcon.vue';
+import UiButton from '../ui/UiButton.vue';
 import { initials } from './studioNavigation.js';
 
 const props = defineProps({
@@ -32,8 +33,8 @@ watch(() => props.working, close);
                 <span class="sr-only">Workspace actions for {{name}}</span>
             </summary>
             <div class="studio-user-actions">
-                <button type="button" :disabled="working||!interactive" @click="close();$emit('switch-agency')"><AppIcon name="switch"/>Switch agency</button>
-                <button type="button" :disabled="working||!interactive" @click="close();$emit('logout')"><AppIcon name="logout"/>Logout</button>
+                <UiButton variant="ghost" :disabled="working||!interactive" @click="close();$emit('switch-agency')"><AppIcon name="switch"/>Switch agency</UiButton>
+                <UiButton variant="ghost" :disabled="working||!interactive" @click="close();$emit('logout')"><AppIcon name="logout"/>Logout</UiButton>
             </div>
         </details>
     </div>

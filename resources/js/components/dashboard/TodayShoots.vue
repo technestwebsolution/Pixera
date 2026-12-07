@@ -2,18 +2,21 @@
 import UiCard from '../ui/UiCard.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import LoadingIndicator from '../ui/LoadingIndicator.vue';
+import UiButton from '../ui/UiButton.vue';
+import UiSectionHeader from '../ui/UiSectionHeader.vue';
 
 defineProps({ state: { type: String, default: 'unavailable' } });
 </script>
 <template>
     <UiCard class="studio-card studio-today-shoots">
-        <header class="studio-section-header">
-            <h2>Today's Shoots</h2>
+        <UiSectionHeader title="Today's Shoots">
+            <template #actions>
             <div class="studio-card-actions">
-                <button type="button" class="studio-outline-button" disabled title="Calendar — Coming Soon"><AppIcon name="calendar"/>Calendar</button>
-                <button type="button" class="studio-primary-button" disabled title="Add Shoot — Coming Soon"><AppIcon name="plus"/>Add Shoot</button>
+                <UiButton variant="outline" disabled title="Calendar — Coming Soon"><AppIcon name="calendar"/>Calendar</UiButton>
+                <UiButton disabled title="Add Shoot — Coming Soon"><AppIcon name="plus"/>Add Shoot</UiButton>
             </div>
-        </header>
+            </template>
+        </UiSectionHeader>
         <div class="studio-shoots-state" :aria-busy="state==='loading'||undefined">
             <LoadingIndicator v-if="state==='loading'"/>
             <span v-else class="studio-empty-icon">

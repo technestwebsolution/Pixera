@@ -203,6 +203,8 @@ Obtain screenshots or approved written layouts before designing pages and create
 
 Every implemented module must have a regression test proving its intended global sidebar destination opens its mounted browser page, including direct access, refresh, active navigation and disabled-runtime behavior. Crew must open `/crew`; employee administration belongs to Settings → People and `/employees`.
 
+Follow the [permanent Pixera Vue UI system](docs/development/frontend-standards.md#permanent-vue-ui-system) and its [component API and page coverage guide](docs/development/ui-design-system.md) for every user-facing page. Keep colors, typography, spacing and responsive breakpoints centralized in `resources/css/app.css`; use canonical components in `resources/js/components/ui` for recurring buttons, fields, cards, tables, navigation, dialogs and feedback. Every route must work at desktop, tablet and mobile sizes. Preserve approved layouts, obtain design references before designing new business pages, verify actual mounted browser pages before claiming completion, and keep feature backend/API implementation paired with the UI. Keep functions and pages focused; avoid duplicated requests, logic, dependencies and styling. Complete each module as one coherent implementation and report exact automated and browser evidence plus remaining gates.
+
 <!-- pixera-project-instructions:end -->
 
 ### Settings configuration delivery

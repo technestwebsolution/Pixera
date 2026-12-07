@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import AppSidebar from '../components/layout/AppSidebar.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import UiPageHeader from '../components/ui/UiPageHeader.vue';
 
 const props = defineProps({
     agencyId: String,
@@ -74,9 +75,9 @@ onBeforeUnmount(() => {
         />
         <div class="studio-main" :inert="mobileOpen||undefined">
             <header class="studio-mobile-header">
-                <button
+                <UiButton
                     ref="menuButton"
-                    type="button"
+                    variant="icon"
                     class="studio-icon-button"
                     aria-label="Open navigation"
                     :aria-expanded="mobileOpen"
@@ -84,13 +85,10 @@ onBeforeUnmount(() => {
                     @click="mobileOpen=true"
                 >
                     <AppIcon name="menu"/>
-                </button>
+                </UiButton>
                 <span>{{agencyName}}</span>
             </header>
-            <header v-if="currentPath!=='/dashboard'" class="studio-page-heading">
-                <p class="studio-eyebrow">{{agencyName}}</p>
-                <h1>{{title}}</h1>
-            </header>
+            <UiPageHeader v-if="currentPath!=='/dashboard'" :eyebrow="agencyName" :title="title" />
             <main id="studio-main-content" class="studio-content">
                 <slot/>
             </main>

@@ -9,7 +9,7 @@ defineEmits(['open', 'stage']);
 
 <template>
     <article class="lead-card">
-        <button class="lead-title" @click="$emit('open', lead)">{{ lead.name }}</button>
+        <UiButton variant="ghost" class="lead-title" @click="$emit('open', lead)">{{ lead.name }}</UiButton>
         <p>{{ lead.event_name || 'Event not specified' }}<span v-if="lead.event_date"> · {{ lead.event_date }}</span></p>
         <strong>{{ amount(lead.estimated_value, lead.currency) }}</strong>
         <p>{{ lead.source_name || 'Source not specified' }}</p>

@@ -4,6 +4,7 @@ import SidebarBrand from './SidebarBrand.vue';
 import SidebarGroup from './SidebarGroup.vue';
 import SidebarUserMenu from './SidebarUserMenu.vue';
 import AppIcon from '../ui/AppIcon.vue';
+import UiButton from '../ui/UiButton.vue';
 import { visibleStudioNavigation } from './studioNavigation.js';
 import { useSidebarPreferences } from '../../composables/useSidebarPreferences.js';
 
@@ -65,7 +66,8 @@ defineExpose({ collapsed: preferences.collapsed });
     >
         <header class="studio-sidebar-top">
             <SidebarBrand :agency-id="agencyId" :name="agencyName" :role="role" :logo-url="logoUrl" :collapsed="compact"/>
-            <button
+            <UiButton
+                variant="icon"
                 ref="closeButton"
                 type="button"
                 class="studio-mobile-close"
@@ -73,9 +75,10 @@ defineExpose({ collapsed: preferences.collapsed });
                 @click="emit('close')"
             >
                 <AppIcon name="close"/>
-            </button>
+            </UiButton>
         </header>
-        <button
+        <UiButton
+            variant="ghost"
             type="button"
             class="studio-sidebar-collapse"
             :aria-expanded="!compact"
@@ -86,7 +89,7 @@ defineExpose({ collapsed: preferences.collapsed });
         >
             <AppIcon :name="compact?'panelOpen':'panelClose'"/>
             <span v-if="!compact">Collapse sidebar</span>
-        </button>
+        </UiButton>
         <nav id="studio-sidebar-navigation" class="studio-sidebar-navigation" aria-label="Studio navigation">
             <SidebarGroup
                 v-for="group in navigation"

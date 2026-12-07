@@ -48,7 +48,7 @@ const { conversion, data, summary, loading, error, fields, saving, options, draw
                     </div>
                 </div>
                 <nav class="workforce-tabs" aria-label="Lead stages">
-                    <button v-for="stage in ['', ...stages]" :key="stage" type="button" class="lead-stage-filter" :aria-pressed="(query.stage || '') === stage" @click="navigateQuery({ stage, page: 1 })">{{ stage ? label(stage) : 'All' }}</button>
+                    <UiButton v-for="stage in ['', ...stages]" :key="stage" variant="secondary" class="lead-stage-filter" :aria-pressed="(query.stage || '') === stage" @click="navigateQuery({ stage, page: 1 })">{{ stage ? label(stage) : 'All' }}</UiButton>
                 </nav>
                 <LeadFilters :value="query" :busy="loading" :options="options" @options="!options && lookups()" @apply="navigateQuery({ ...$event, view }, true)" />
             </UiCard>
@@ -62,7 +62,7 @@ const { conversion, data, summary, loading, error, fields, saving, options, draw
                 <EmptyState v-if="!data.data.length" title="No matching follow-ups" description="Scheduled follow-ups matching this filter will appear here." icon="calendar" />
                 <UiDataTable v-else label="Lead follow-ups">
                     <thead><tr><th scope="col">Lead</th><th scope="col">Due date</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-                    <tbody><tr v-for="row in data.data" :key="row.follow_id"><th scope="row"><button class="lead-title" @click="openLead(row)">{{ row.name }}</button></th><td>{{ row.follow_date }}</td><td>{{ row.status === 'active' ? followStatus(row.follow_date, summary?.today) : label(row.status) }}</td>
+                    <tbody><tr v-for="row in data.data" :key="row.follow_id"><th scope="row"><UiButton variant="ghost" class="lead-title" @click="openLead(row)">{{ row.name }}</UiButton></th><td>{{ row.follow_date }}</td><td>{{ row.status === 'active' ? followStatus(row.follow_date, summary?.today) : label(row.status) }}</td>
                         <td><UiButton v-if="row.status === 'active' && can('follow-ups.manage')" variant="secondary" @click="openAction('complete', row, row.follow_id)">Complete</UiButton></td></tr></tbody>
                 </UiDataTable>
                 <ListPagination :meta="data" :loading="loading" @page="navigateQuery({ page: $event })" />

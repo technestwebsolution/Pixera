@@ -3,18 +3,17 @@ import { ref } from 'vue';
 import PeriodFilter from './PeriodFilter.vue';
 import StatisticCard from './StatisticCard.vue';
 import { summaryMetrics } from '../../features/dashboard/dashboardPresentation.js';
+import UiSectionHeader from '../ui/UiSectionHeader.vue';
 
 const period = ref('Monthly');
 </script>
 <template>
     <section class="studio-summary" aria-labelledby="studio-summary-heading">
-        <header class="studio-section-header">
-            <div>
-                <p class="studio-eyebrow">THE BIG PICTURE</p>
-                <h2 id="studio-summary-heading">Studio Summary</h2>
-            </div>
+        <UiSectionHeader eyebrow="THE BIG PICTURE" title="Studio Summary" heading-id="studio-summary-heading">
+            <template #actions>
             <PeriodFilter v-model="period"/>
-        </header>
+            </template>
+        </UiSectionHeader>
         <div class="studio-statistics-grid">
             <StatisticCard
                 v-for="metric in summaryMetrics"

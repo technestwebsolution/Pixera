@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import UiPageLink from '../../../components/ui/UiPageLink.vue';
 import AppIcon from '../../../components/ui/AppIcon.vue';
+import UiButton from '../../../components/ui/UiButton.vue';
 
 const props = defineProps({ items: Array, active: Object });
 const emit = defineEmits(['navigate']);
@@ -29,12 +30,12 @@ watch(() => props.active?.key, close);
 
 <template>
     <nav class="settings-navigation" aria-label="Settings sections" :data-expanded="open" @keydown.esc="close">
-        <button ref="toggle" class="settings-navigation-toggle" type="button"
+        <UiButton ref="toggle" variant="ghost" class="settings-navigation-toggle"
             :aria-expanded="open" aria-controls="settings-sections" @click="open = !open">
             <AppIcon :name="icons[active?.key] || 'settings'" />
             <span>{{ active?.label || 'Choose a section' }}</span>
             <AppIcon name="chevron" />
-        </button>
+        </UiButton>
         <ul id="settings-sections" class="settings-navigation-list">
             <li v-for="item in items" :key="item.key">
                 <UiPageLink :href="item.path" :active="item.key === active?.key" :disabled="!item.visible"
