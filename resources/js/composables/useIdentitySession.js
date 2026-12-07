@@ -120,7 +120,18 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             else { logoutFailed.value = true; error.value = 'Sign-out could not be confirmed. Please retry.'; }
         } finally { if (ticket === epoch) busy.value = false; }
     }
-    function navigate(path) { if (permissionForWorkspacePath(path) && user.value) { restore(path); return; } epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path); }
+    function navigate(path) {
+        const required = permissionForWorkspacePath(path);
+        if (required && user.value) {
+            if (path.startsWith('/crew') && dashboard.value?.capabilities?.includes(required)) {
+                go(path);
+                return;
+            }
+            restore(path);
+            return;
+        }
+        epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path);
+    }
     function registered() { navigate('/login'); notice.value = 'Your studio account was created. Verify your email before signing in. Use Verify email to request another link if needed.'; }
     function dispose() { epoch++; }
     return { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,

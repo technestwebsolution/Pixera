@@ -32,6 +32,12 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        workforceRequest: (path, method, body, agency) => {
+            if (!agency || !/^(crew\/(schedule|day|requests)|attendance\/(today|month|in|out)|(?:leave|holidays)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) {
+                throw new IdentityApiError(400, 'Invalid workforce request.');
+            }
+            return request('/api/v1/workforce/' + path, method, body, { 'X-Pixera-Agency': agency });
+        },
         settingsRequest: (path, method = 'GET', body, agency, responseType = 'json') => {
             if (typeof agency !== 'string' || !agency || !/^(studio(?:\/cover)?|notifications|watermark|lists\/(lead_sources|teams|crew_roles|deliverable_types|leave_types)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) throw new IdentityApiError(400, 'Invalid settings request.');
             return request('/api/v1/settings/' + path, method, body, { 'X-Pixera-Agency': agency }, responseType);

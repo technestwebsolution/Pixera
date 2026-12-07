@@ -1,3 +1,5 @@
+import { workforcePermissions } from '../workforce/routes.js';
+
 export const routePermissions = {
     '/dashboard': 'dashboard.view',
     '/employees': 'employees.view',
@@ -9,6 +11,7 @@ export const routePermissions = {
     '/settings/google-drive': 'agency.settings.view',
     '/galleries': 'agency.settings.view',
     '/galleries/create': 'agency.settings.update',
+    ...workforcePermissions,
 };
 export function permissionForWorkspacePath(path) {
     if (Object.hasOwn(routePermissions, path)) return routePermissions[path];

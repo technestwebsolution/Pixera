@@ -3,7 +3,7 @@ import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue';
 import LoginPage from './features/auth/pages/LoginPage.vue';
 import RegisterPage from './features/auth/pages/RegisterPage.vue';
 import AgencySelector from './components/auth/AgencySelector.vue';
-import { ref, reactive, watch, computed } from 'vue';
+import { computed, ref, reactive, watch } from 'vue';
 import IdentityLifecyclePage from './features/auth/pages/IdentityLifecyclePage.vue';
 import { isLifecyclePath, takeLifecycleProof } from './features/auth/identityLifecycle.js';
 import GuestGalleryPage from './features/guestGallery/pages/GuestGalleryPage.vue';
@@ -21,6 +21,10 @@ const DashboardPage = defineAsyncComponent(() => import('./features/dashboard/pa
 const AdministrationPage = defineAsyncComponent(() => import('./features/administration/pages/AdministrationPage.vue'));
 const GalleryListPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryListPage.vue'));
 const GalleryDetailPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryDetailPage.vue'));
+
+const WorkforceLayout = defineAsyncComponent(() => import('./features/workforce/WorkforceLayout.vue'));
+const attendancePreferences = document.getElementById('app').dataset.attendancePreferences === 'true';
+const AttendancePreferences = defineAsyncComponent(() => import('./features/workforce/components/AttendancePreferences.vue'));
 
 const lifecycleProof = reactive(takeLifecycleProof(window.location,window.history));
 const lifecycleEnabled = document.getElementById('app').dataset.lifecycleEnabled === 'true';
@@ -62,12 +66,14 @@ const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview &&
     onNavigate: path => { if (window.location.pathname !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const workforcePath = computed(() => page.value === '/crew' || page.value.startsWith('/crew/'));
 const activeGalleryId = computed(() => {
     const match = page.value.match(/^\/galleries\/([0-9a-f-]+)\/?$/i);
     return match ? match[1] : '';
 });
 const pageTitle = computed(() => {
     if (page.value === '/dashboard') return 'Dashboard';
+    if (workforcePath.value) return page.value.startsWith('/crew/attendance') ? 'Attendance' : 'Crew';
     if (page.value === '/galleries/create') return 'Create gallery';
     if (page.value === '/galleries') return 'Galleries';
     if (activeGalleryId.value) return 'Gallery details';
@@ -128,6 +134,15 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :working="busy"
                 @navigate="safeNavigate"
             />
+            <WorkforceLayout
+                v-else-if="workforcePath"
+                :key="dashboard.agency.id"
+                :api="api"
+                :page="page"
+                :agency="dashboard.agency"
+                :capabilities="dashboard.capabilities || []"
+                @navigate="safeNavigate"
+            />
             <GalleryListPage
                 v-else-if="page === '/galleries' || page === '/galleries/create'"
                 :gallery-api="galleryApi"
@@ -155,6 +170,13 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 @expired="session.restore(page)"
                 @refresh="notice = $event; session.restore(page)"
                 @dirty="dirty = $event"
+            />
+            <AttendancePreferences
+                v-if="page === '/settings/agency' && attendancePreferences"
+                :key="dashboard.agency.id"
+                :api="api"
+                :agency="dashboard.agency.id"
+                :editable="dashboard.capabilities.includes('agency.settings.update')"
             />
         </DashboardLayout>
         <LoginPage v-else :api="api" :runtime-enabled="runtimeEnabled" :notice="notice" :service-error="error" :lifecycle-enabled="lifecycleEnabled" @authenticated="authenticated" @navigate="navigate" />

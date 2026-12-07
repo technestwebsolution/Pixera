@@ -12,7 +12,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>
-        <div id="app" data-runtime-enabled="{{ config('identity.runtime_enabled') ? 'true' : 'false' }}" data-platform-enabled="{{ config('platform.enabled') ? 'true' : 'false' }}" data-lifecycle-enabled="{{ config('identity.runtime_enabled') && config('identity.lifecycle_enabled') ? 'true' : 'false' }}" data-proof-approved="{{ config('identity.email_link_proof_approved') ? 'true' : 'false' }}" data-delivery-mode="{{ app(\App\Modules\IdentityAndOrganizations\Services\IdentityLifecycleGate::class)->smtpAllowed() ? 'smtp' : 'simulated' }}"></div>
+        <div id="app" data-runtime-enabled="{{ config('identity.runtime_enabled') ? 'true' : 'false' }}" data-platform-enabled="{{ config('platform.enabled') ? 'true' : 'false' }}" data-lifecycle-enabled="{{ config('identity.runtime_enabled') && config('identity.lifecycle_enabled') ? 'true' : 'false' }}" data-proof-approved="{{ config('identity.email_link_proof_approved') ? 'true' : 'false' }}" data-delivery-mode="{{ app(\App\Modules\IdentityAndOrganizations\Services\IdentityLifecycleGate::class)->smtpAllowed() ? 'smtp' : 'simulated' }}"@if (config('workforce.enabled') && config('identity.settings_configuration_enabled')) data-attendance-preferences="true"@endif></div>
         <noscript>Enable JavaScript to use Pixera registration and sign-in.</noscript>
     </body>
 </html>

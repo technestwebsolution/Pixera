@@ -16,7 +16,7 @@ class AgencySettings extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['whatsapp_phone', 'instagram_username', 'client_brand_color', 'short_description', 'about_us', 'show_deliverable_deadlines'];
+    protected $fillable = ['whatsapp_phone', 'instagram_username', 'client_brand_color', 'short_description', 'about_us', 'show_deliverable_deadlines', 'shift_start', 'shift_end', 'office_location'];
 
     protected $hidden = ['cover_path'];
 
