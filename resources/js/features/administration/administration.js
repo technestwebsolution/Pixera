@@ -1,4 +1,6 @@
-export const routePermissions = { '/dashboard': 'dashboard.view', '/employees': 'employees.view', '/employees/create': 'employees.create', '/employees/invitations': 'employees.invite', '/roles': 'roles.view', '/roles/create': 'roles.create', '/settings/agency': 'agency.settings.view' };
+import { workforcePermissions } from '../workforce/routes.js';
+
+export const routePermissions = { '/dashboard': 'dashboard.view', '/employees': 'employees.view', '/employees/create': 'employees.create', '/employees/invitations': 'employees.invite', '/roles': 'roles.view', '/roles/create': 'roles.create', '/settings/agency': 'agency.settings.view', ...workforcePermissions };
 export function workspacePath(requested, capabilities) {
     if (capabilities.includes(routePermissions[requested])) return requested;
     return Object.keys(routePermissions).find(path => capabilities.includes(routePermissions[path])) || '/agencies';

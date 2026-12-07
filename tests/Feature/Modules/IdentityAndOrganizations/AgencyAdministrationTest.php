@@ -322,3 +322,30 @@ test('stale agency form headers cannot redirect an update after switching contex
     $this->patchJson('/api/v1/agency/settings', ['name' => 'Do not change'])->assertConflict();
     expect(Agency::find($this->agency)->name)->toBe('Synthetic Studio');
 });
+
+test('role reactivation cannot restore capabilities the acting member cannot delegate', function () {
+    $limited = extraMember($this->agency, ['dashboard.view', 'roles.update']);
+    $dormant = AgencyRole::create(['agency_id' => $this->agency, 'name' => 'Dormant privileged role', 'status' => 'inactive']);
+    $dormant->permissions()->attach('roles.assign', ['agency_id' => $this->agency]);
+    $limited->roles()->attach($dormant->id, ['agency_id' => $this->agency]);
+    app('session.store')->flush();
+    app('auth')->forgetGuards();
+    $this->actingAs($limited->user, 'web')->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agency])->assertOk();
+
+    $this->patchJson('/api/v1/roles/'.$dormant->id, ['status' => 'active'])->assertForbidden();
+
+    expect($dormant->fresh()->status)->toBe('inactive');
+    expect(IdentityAuditEvent::where('event', 'role.updated')->where('target_reference', $dormant->id)->exists())->toBeFalse();
+});
+
+test('last administrator protection does not count an identity barred from signing in', function (bool $localFlag) {
+    config(['identity.allow_unverified_local' => $localFlag]);
+    $unverified = extraMember($this->agency, PermissionCatalog::critical());
+    $unverified->user->forceFill(['email_verified_at' => null])->save();
+    $role = $this->member->roles()->firstOrFail();
+
+    $this->patchJson('/api/v1/roles/'.$role->id, ['permission_keys' => ['dashboard.view']])
+        ->assertUnprocessable()->assertJsonValidationErrors('administration');
+
+    expect($role->fresh()->permissions()->count())->toBe(count(PermissionCatalog::all()));
+})->with([false, true]);

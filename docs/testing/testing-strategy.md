@@ -274,3 +274,34 @@ No new browser/plugin/runner is selected. Frontend tests follow [frontend standa
 [Administration implementation evidence](../development/agency-administration.md) records the new M01 feature suite and pure simulated-delivery suite. The feature suite opts into the existing UsesIsolatedIdentityDatabase guard before RefreshDatabase; no global refresh was enabled. Both XML profiles force PIXERA_ADMINISTRATION_ENABLED and PIXERA_LOCAL_ONBOARDING_ENABLED off in server and environment namespaces, preserving isolation from locally activated runtime flags.
 
 Coverage includes private logo validation/replacement/cleanup and tenant paths, current permissions/delegation, last-administrator rollback and legitimate transfer, pending-account login rejection, no implicit existing-user linking, scoped membership edits, invitation expiry/rotation/revocation, safe resources, stale-tab context guards, rollback on audit/simulation failure and SQLite constraint negatives. Simulation remains no proof; acceptance/activation tests are gated by an approved proof flow. PostgreSQL contention, concurrent acceptance and actual constraint-violation tests remain unexecuted until isolated target approval; SQLite passing is not evidence of PostgreSQL concurrency compatibility.
+
+## Employee onboarding and recovery coverage — 2026-12-03
+
+The lifecycle feature suites use the existing opt-in SQLite refresh guard. Native password broker, purpose/identity/agency-bound grants, one-use signed verification, replay/resend/revocation, rollback, pending login denial, session/remember-token invalidation, tenant role constraints, global audit isolation, SMTP policy/TLS/origin checks, sanitized delivery failures and encrypted SQLite queue payloads have synthetic coverage. Frontend tests use the existing native Node runner and actual Vue composable/API boundaries.
+
+Both profiles force lifecycle/proof/SMTP flags off in server/env namespaces; explicit test configuration plus Mail/Queue fakes permits isolated source verification only. No simulated receipt is proof. No SMTP endpoint, PostgreSQL cluster, real user account or production session is used by these tests. [Implementation/gates](../development/identity-runtime-activation.md#employee-onboarding-and-recovery-source-milestone--2026-12-03) distinguishes passing source tests from unexecuted PostgreSQL concurrency, external delivery and owner-deferred browser acceptance.
+
+## Platform administration source tests — 2026-12-03
+
+[Platform coverage and results](../development/platform-administration.md#verification-and-remaining-gates) adds sealed bootstrap/rollback, explicit proof policy, platform sessions/capabilities, separate agency context, scoped mutations, stale authority/agency rejection, pending/last-admin invariants, audit/settings and frontend request-generation tests. All writes execute only in isolated SQLite fixtures. Guarded PostgreSQL source is prepared but unexecuted; full concurrency and live proof/SMTP/browser acceptance are separate gates. Private profiles and PGSQL_TEST_APPROVED=no remain unchanged.
+
+## Authentication verification and runner location (2026-12-04)
+
+The focused [checkpoint](../development/identity-runtime-activation.md#authentication-verification-checkpoint-2026-12-04) resolves the reported bootstrap blocker for the actual checkout without altering phpunit.xml or reinstalling dependencies. The historical failing invocation was unavailable, so its cause is not asserted. The old desktop Storix root is absent; explicitly use the Pixera repository and verify its branch.
+
+After applying the existing [test-process isolation procedure](../development/quality-gates.md#executable-checks-and-isolation), the verified relative command is:
+
+~~~powershell
+Set-Location -LiteralPath 'D:\Technest web solution\Pixera'
+php vendor/bin/pest --configuration=phpunit.xml --compact
+~~~
+
+An absolute configuration/test path also executed successfully:
+
+~~~powershell
+php 'D:\Technest web solution\Pixera\vendor\bin\pest' --configuration='D:\Technest web solution\Pixera\phpunit.xml' 'D:\Technest web solution\Pixera\tests\Unit\ExampleTest.php' --compact
+~~~
+
+These commands assume process-only testing settings, uncached configuration, SQLite :memory:, empty database URL and array session/cache/mail substitutes. They are not instructions to edit private environments, use the Composer setup/test scripts, clear shared caches, or connect to PostgreSQL.
+
+New security regressions cover role reactivation delegation, login-eligible administrator continuity, case-insensitive but unambiguous global identity lookup, immutable legacy email/recipient attribution, and mandatory platform membership-read auditing with failure denial. The full suite passes 458 tests / 1,540 assertions. SQLite cannot certify PostgreSQL collation, expression-index uniqueness, locking or concurrency. Its guarded profile and PGSQL_TEST_APPROVED=no remain unchanged.

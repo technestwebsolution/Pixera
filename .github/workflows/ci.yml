@@ -103,7 +103,7 @@ jobs:
         run: php vendor/bin/pest --configuration=phpunit.xml --compact
 
       - name: Run PHPStan level 5
-        run: php vendor/bin/phpstan analyse --configuration=phpstan.neon --no-progress --memory-limit=512M
+        run: php vendor/bin/phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=512M
 
       - name: Check Laravel Pint formatting
         run: php vendor/bin/pint --test

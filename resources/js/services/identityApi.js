@@ -8,12 +8,12 @@ export class IdentityApiError extends Error {
 
 export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
     let agencyReference = null;
-    async function request(path, method = 'GET', body) {
+    async function request(path, method = 'GET', body, extraHeaders = {}, responseType = 'json') {
         if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
-        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
         try {
             if (method !== 'GET') {
-                if (agencyReference) headers['X-Pixera-Agency'] = agencyReference;
+                if (agencyReference && !headers['X-Pixera-Agency']) headers['X-Pixera-Agency'] = agencyReference;
                 const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
                 if (!csrf.ok) throw new IdentityApiError(csrf.status, 'Session initialization failed. Please try again.');
                 const token = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
@@ -22,6 +22,7 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
                 if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
             }
             const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
+            if (response.ok && responseType === 'blob') return response.blob();
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
             return payload;
@@ -31,6 +32,23 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        workforceRequest: (path, method, body, agency) => {
+            if (!agency || !/^(crew\/(schedule|day|requests)|attendance\/(today|month|in|out)|(?:leave|holidays)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) {
+                throw new IdentityApiError(400, 'Invalid workforce request.');
+            }
+            return request('/api/v1/workforce/' + path, method, body, { 'X-Pixera-Agency': agency });
+        },
+        settingsRequest: (path, method = 'GET', body, agency, responseType = 'json') => {
+            if (typeof agency !== 'string' || !agency || !/^(studio(?:\/cover)?|notifications|watermark|lists\/(lead_sources|teams|crew_roles|deliverable_types|leave_types)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) throw new IdentityApiError(400, 'Invalid settings request.');
+            return request('/api/v1/settings/' + path, method, body, { 'X-Pixera-Agency': agency }, responseType);
+        },
+        platformRequest: (path,method='GET',body,agency=null) => request('/api/v1/platform' + path,method,body,agency ? {'X-Pixera-Platform-Agency':agency} : {}),
+        requestPasswordReset: email => request('/api/v1/auth/password/forgot','POST',{email}),
+        resetPassword: input => request('/api/v1/auth/password/reset','POST',input),
+        requestEmailVerification: email => request('/api/v1/auth/email/verification-notification','POST',{email}),
+        verifyEmail: verificationUrl => request('/api/v1/auth/email/verify','POST',{verification_url:verificationUrl}),
+        activateEmployee: input => request('/api/v1/auth/activation','POST',input),
+        acceptInvitation: (id,token) => request('/api/v1/auth/invitations/' + encodeURIComponent(id) + '/accept','POST',{token}),
         register: data => request('/api/v1/auth/register', 'POST', data),
         login: (email, password) => request('/api/v1/auth/session', 'POST', { email, password }),
         me: async () => { const result = await request('/api/v1/me'); agencyReference = result.data?.context?.agency_id || null; return result; },

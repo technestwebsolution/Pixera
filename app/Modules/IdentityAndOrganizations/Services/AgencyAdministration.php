@@ -44,7 +44,7 @@ final class AgencyAdministration
     {
         $members = AgencyMembership::query()->with('user')->where('agency_id', $agency)->where('status', 'active')->where('onboarding_status', 'ready')->get();
         foreach ($members as $member) {
-            if ($member->user?->identity_status !== 'active') {
+            if ($member->user === null || ! MemberSessions::eligible($member->user)) {
                 continue;
             }
             $context = new MemberContext($member->user_id, $agency, $member->id);

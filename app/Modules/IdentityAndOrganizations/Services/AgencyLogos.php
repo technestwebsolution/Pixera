@@ -14,6 +14,16 @@ final class AgencyLogos
 {
     public function __construct(private readonly AgencyAdministration $administration, private readonly AgencyAudit $audit) {}
 
+    /** Versioned, context-bound private URL; serving still requires current authorization. */
+    public static function url(Agency $agency): ?string
+    {
+        if (! $agency->logo_path) {
+            return null;
+        }
+
+        return '/api/v1/agency/logo?'.http_build_query(['agency' => $agency->id, 'v' => hash('sha256', $agency->logo_path)]);
+    }
+
     public function safePath(string $agency, ?string $path): bool
     {
         return is_string($path) && preg_match('~\Aagencies/'.preg_quote($agency, '~').'/logos/[a-zA-Z0-9]+\.(png|jpg|jpeg|webp)\z~D', $path) === 1;

@@ -1,5 +1,6 @@
 import { ref } from 'vue';
-import { workspacePath } from '../features/administration/administration.js';
+import { isLifecyclePath } from '../features/auth/identityLifecycle.js';
+import { routePermissions, workspacePath } from '../features/administration/administration.js';
 
 // Server responses remain authoritative. Epochs prevent stale in-flight responses from restoring cleared views.
 export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate = () => {} }) {
@@ -40,7 +41,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         try {
             if (workspace) {
                 path = workspacePath(path, workspace.capabilities || []);
-                if (path !== '/dashboard') {
+                if (path !== '/dashboard' || workspace.onboarding) {
                     if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); if (path === '/agencies') await fetchAgencies(ticket); }
                     return;
                 }
@@ -55,6 +56,7 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
     async function restore(path = page.value) {
         const ticket = ++epoch;
         page.value = path;
+        if (isLifecyclePath(path)) { clear(); checking.value = false; return; }
         if (!enabled) { checking.value = false; return; }
         checking.value = true;
         error.value = '';
@@ -118,8 +120,18 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             else { logoutFailed.value = true; error.value = 'Sign-out could not be confirmed. Please retry.'; }
         } finally { if (ticket === epoch) busy.value = false; }
     }
-    function navigate(path) { if (Object.hasOwn({ '/dashboard':1, '/employees':1, '/employees/create':1, '/employees/invitations':1, '/roles':1, '/roles/create':1, '/settings/agency':1 },path) && user.value) { restore(path); return; } epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path); }
-    function registered() { navigate('/login'); notice.value = 'Your studio account was created. Sign in to continue.'; }
+    function navigate(path) {
+        if (Object.hasOwn(routePermissions, path) && user.value) {
+            if (path.startsWith('/crew') && dashboard.value?.capabilities?.includes(routePermissions[path])) {
+                go(path);
+                return;
+            }
+            restore(path);
+            return;
+        }
+        epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path);
+    }
+    function registered() { navigate('/login'); notice.value = 'Your studio account was created. Verify your email before signing in. Use Verify email to request another link if needed.'; }
     function dispose() { epoch++; }
     return { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
         restore, authenticated, selectAgency, switchAgency, logout, navigate, registered, dispose };

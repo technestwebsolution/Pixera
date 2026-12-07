@@ -3,7 +3,12 @@
 use App\Modules\IdentityAndOrganizations\Services\ProvisionRoleTemplates;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
+
+if (config('queue.default') === 'redis' && app()->environment('production')) {
+    Schedule::command('horizon:snapshot')->everyFiveMinutes();
+}
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

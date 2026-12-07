@@ -80,3 +80,15 @@ Observed on 2026-11-23: branch `richa`, initially clean tree, local PHP CLI 8.5.
 - When will joint owners approve the Phase 0.4 addendum, resolve or fence foundation details and review the provisional Phase 0.5 standards?
 - Do both developers' actual Antigravity versions load the root instructions and existing Boost integration? Verify locally using the steps above.
 - Vue/router/store/test-runner choices, additional master/feature responsibilities and exact deployment runtime policy remain open; no dependency or branch role is selected by these standards.
+
+## Permanent user-facing delivery rules — owner approved 2026-12-04
+
+Apply [the canonical design/delivery/performance standard](frontend-standards.md#owner-approved-delivery-and-performance-standards) to every current and future user-facing task. Obtain design screenshots or explicit design approval before changing a page; preserve approved existing designs. Deliver the backend and frontend together through actual APIs, with honest unavailable states for unimplemented work.
+
+Use reusable Vue components and centralized monochrome tokens; keep functions, controllers and pages focused without arbitrary fragmentation. Avoid repeated queries/API requests, N+1 loading and expensive request-time external work. Measure relevant performance and test backend/frontend security and behavior together. Cache only justified scoped data with appropriate invalidation; never cache authority across required checks or bypass tenant isolation.
+
+A redesign does not close independent security findings, authorize future modules, install dependencies or enable gated runtime features. Inspect and preserve pending developer corrections and report unresolved security/operational and browser-verification limitations separately.
+
+### Settings configuration work
+
+Follow [the Settings source/activation record](settings-module.md). Keep tenant configuration and personal preferences distinct; use existing capabilities, scoped APIs and bounded queries. Pair actual backend/frontend behavior and tests, use shared components/tokens, load only active tabs and preserve approved designs. When design references are explicitly pending, continue independently authorized source work without presenting it as a completed interface. Do not activate source-only migrations or dependent commercial/integration features.

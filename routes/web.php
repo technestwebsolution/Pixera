@@ -3,6 +3,7 @@
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequirePlatformContext;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
@@ -31,4 +32,20 @@ if (config('identity.runtime_enabled') === true && config('identity.administrati
     foreach (['/employees' => 'employees.view', '/employees/create' => 'employees.create', '/employees/invitations' => 'employees.invite', '/roles' => 'roles.view', '/roles/create' => 'roles.create', '/settings/agency' => 'agency.settings.view'] as $path => $permission) {
         Route::view($path, 'app')->middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, RequireAgencyPermission::class.':'.$permission]);
     }
+}
+
+foreach (['/forgot-password' => 'identity.forgot', '/reset-password' => 'identity.reset', '/activate' => 'identity.activate', '/accept-invitation' => 'identity.invitation', '/verify-email' => 'identity.verify-page', '/verify-email/{id}/{hash}' => 'identity.verification'] as $path => $name) {
+    Route::view($path, 'app')->name($name)->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
+}
+
+Route::view('/platform/login', 'app')->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
+if (config('platform.enabled') === true) {
+    foreach (['dashboard' => 'platform.dashboard.view', 'agencies' => 'platform.agencies.view', 'audit' => 'platform.audit.view', 'settings' => 'platform.settings.view'] as $page => $permission) {
+        Route::view('/platform/'.$page, 'app')->middleware(['auth:sanctum', AuthenticateSession::class, RequirePlatformContext::class.':'.$permission]);
+    }
+    Route::view('/platform/agencies/{agency}', 'app')->whereUuid('agency')->middleware(['auth:sanctum', AuthenticateSession::class, RequirePlatformContext::class.':platform.agencies.view']);
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('workforce.enabled')) {
+    require app_path('Modules/Workforce/Routes/web.php');
 }
