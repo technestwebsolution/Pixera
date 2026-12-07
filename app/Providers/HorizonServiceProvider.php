@@ -9,35 +9,20 @@ use Laravel\Horizon\HorizonApplicationServiceProvider;
 class HorizonServiceProvider extends HorizonApplicationServiceProvider
 {
     /**
-
-     * Bootstrap any application services.
+     * Bootstrap application services.
      */
     public function boot(): void
     {
         parent::boot();
 
-        // Horizon::routeSmsNotificationsTo('15556667777');
-        // Horizon::routeMailNotificationsTo('example@example.com');
-        // Horizon::routeSlackNotificationsTo('slack-webhook-url', '#channel');
+        Horizon::auth(fn() => Gate::allows('viewHorizon'));
     }
 
     /**
-     * Register the Horizon gate.
-     *
-     * This gate determines who can access Horizon in non-local environments.
+     * Register the Horizon authorization gate.
      */
     protected function gate(): void
     {
-        Gate::define('viewHorizon', function ($user = null) {
-            return in_array(optional($user)->email, [
-                //
-            ]);
-        });
-     * Bootstrap services.
-     */
-    public function boot(): void
-    {
-        Gate::define('viewHorizon', fn () => false);
-        Horizon::auth(fn () => Gate::allows('viewHorizon'));
+        Gate::define('viewHorizon', fn() => false);
     }
 }
