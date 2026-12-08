@@ -9,6 +9,7 @@ use App\Modules\MediaAndGalleries\Http\Controllers\GalleryManagementController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveGalleryController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveOAuthController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveSyncController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GuestShareController;
 use App\Modules\MediaAndGalleries\Http\Controllers\PrivateMediaDeliveryController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
@@ -43,10 +44,38 @@ if (config('identity.runtime_enabled') === true || config('media.google_drive.en
         Route::post('galleries/{gallery}/grants', [$galleries, 'issueGrant'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/share-link/rotate', [$galleries, 'rotateShareLink'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
         Route::delete('galleries/{gallery}/grants/{grant}', [$galleries, 'revokeGrant'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid(['gallery', 'grant']);
     });
+
+    Route::prefix('guest-shares/{shareReference}')
+        ->where(['shareReference' => '[A-Za-z0-9_-]{12,64}'])
+        ->group(function (): void {
+            $shares = GuestShareController::class;
+
+            Route::post('session', [$shares, 'redeemSession'])->middleware('throttle:60,1');
+            Route::get('session', [$shares, 'showSession'])->middleware('throttle:120,1');
+            Route::delete('session', [$shares, 'destroySession'])->middleware('throttle:60,1');
+
+            Route::get('full', [$shares, 'showFullGallery'])->middleware('throttle:120,1');
+            Route::get('assets/{asset}/thumbnail', [$shares, 'streamThumbnail'])
+                ->whereUuid('asset')
+                ->middleware('throttle:240,1');
+            Route::get('assets/{asset}/media', [$shares, 'streamAsset'])
+                ->whereUuid('asset')
+                ->middleware('throttle:120,1');
+
+            Route::post('consent', [$shares, 'grantConsent'])->middleware('throttle:60,1');
+            Route::post('consent/withdraw', [$shares, 'withdrawConsent'])->middleware('throttle:60,1');
+            Route::post('selfie-searches', [$shares, 'submitSearch'])->middleware('throttle:guest-face-search');
+            Route::get('selfie-searches/{searchSession}', [$shares, 'showSearchPage'])
+                ->whereUuid('searchSession')
+                ->middleware('throttle:120,1');
+        });
 }
 
 if (config('media.google_drive.enabled') === true) {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGalleryApi, GalleryApiError } from '../../resources/js/services/galleryApi.js';
+import {
+    buildWhatsAppShareUrl,
+    formatIndexingStatusLabel,
+    formatShareModeLabel,
+} from '../../resources/js/features/galleries/utils.js';
 import { permissionForWorkspacePath, workspacePath } from '../../resources/js/features/administration/administration.js';
 import { visibleStudioNavigation } from '../../resources/js/components/layout/studioNavigation.js';
 import { useIdentitySession } from '../../resources/js/composables/useIdentitySession.js';
@@ -71,4 +76,21 @@ test('galleryApi binds server agency header, CSRF protection, and refuses disabl
         () => disabledApi.listGalleries(),
         err => err instanceof GalleryApiError && err.status === 503,
     );
+
+    await galleryApi.listGalleries({ search: 'Winter Gala', status: 'published' });
+    assert.equal(calls.at(-1).url, '/api/v1/galleries?search=Winter+Gala&status=published');
+
+    await galleryApi.rotateShareLink('gal-1', { allowed_mode: 'both', download_allowed: true });
+    assert.equal(calls.at(-1).url, '/api/v1/galleries/gal-1/share-link/rotate');
+    assert.equal(calls.at(-1).options.method, 'POST');
+});
+
+test('gallery sharing and status helpers produce concise photographer labels', () => {
+    assert.equal(formatIndexingStatusLabel('ready'), 'Ready for guest search');
+    assert.equal(formatIndexingStatusLabel('indexing'), 'Processing photos');
+    assert.equal(formatShareModeLabel('personalized'), 'Find My Photos only');
+
+    const wa = buildWhatsAppShareUrl('Kapoor Gala', 'http://127.0.0.1:8010/g/sh_synthetic#c=px');
+    assert.equal(wa.startsWith('https://wa.me/?text='), true);
+    assert.equal(wa.includes('Kapoor'), true);
 });

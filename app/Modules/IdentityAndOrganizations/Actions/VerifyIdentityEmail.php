@@ -43,12 +43,13 @@ final class VerifyIdentityEmail
                 if ($this->gate->smtpAllowed()) {
                     DeliverIdentityMail::dispatch('email_verification', (string) $user->id, $hash, $relative)->afterCommit();
                     $this->audit->identity(null, 'email.verification_requested', 'user', (string) $user->id);
-                } elseif ($this->gate->demoLocalCaptureAllowed()) {
+                } elseif ($this->gate->demoLocalCaptureAllowed() || $this->gate->localCaptureAllowed()) {
                     DB::table('identity_email_verifications')->where('user_id', $user->id)->update([
                         'delivery_status' => 'transport_accepted',
                         'transport_accepted_at' => now(),
                     ]);
-                    $this->captureLocalDemoLink($user->email, $relative, $expires->toIso8601String());
+                    $outboxPath = $this->gate->demoLocalCaptureAllowed() ? 'demo-state/local-outbox.json' : 'local-state/local-outbox.json';
+                    $this->captureLocalDemoLink($user->email, $relative, $expires->toIso8601String(), $outboxPath);
                     $this->audit->identity(null, 'email.verification_captured_local', 'user', (string) $user->id);
                 } else {
                     $this->audit->identity(null, 'email.verification_requested', 'user', (string) $user->id);
@@ -102,9 +103,12 @@ final class VerifyIdentityEmail
         });
     }
 
-    private function captureLocalDemoLink(string $email, #[\SensitiveParameter] string $relative, string $expiresAt): void
-    {
-        $path = 'demo-state/local-outbox.json';
+    private function captureLocalDemoLink(
+        string $email,
+        #[\SensitiveParameter] string $relative,
+        string $expiresAt,
+        string $path = 'demo-state/local-outbox.json',
+    ): void {
         $entries = [];
         if (Storage::disk('local')->exists($path)) {
             $decoded = json_decode((string) Storage::disk('local')->get($path), true);

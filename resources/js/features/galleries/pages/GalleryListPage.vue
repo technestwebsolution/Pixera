@@ -5,8 +5,10 @@ import UiButton from '../../../components/ui/UiButton.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 import UiSelect from '../../../components/ui/UiSelect.vue';
 import EmptyState from '../../../components/ui/EmptyState.vue';
-import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
+import CreateGalleryModal from '../components/CreateGalleryModal.vue';
+import ShareGalleryModal from '../components/ShareGalleryModal.vue';
+import { formatGalleryDate, formatIndexingStatusLabel } from '../utils.js';
 
 const props = defineProps({
     galleryApi: { type: Object, required: true },
@@ -23,30 +25,26 @@ const notice = ref('');
 const galleries = ref([]);
 const meta = ref(null);
 const filters = reactive({
+    search: '',
     status: '',
     page: 1,
-    per_page: 18,
+    per_page: 16,
 });
 
 const createOpen = ref(props.page === '/galleries/create');
-const createForm = reactive({
-    title: '',
-    full_gallery_enabled: true,
-    face_recognition_enabled: true,
-    biometric_indexing_authorized: true,
-    download_allowed_default: true,
-    expires_at: '',
-});
 const createErrors = ref({});
+const createError = ref('');
 
+const shareTarget = ref(null);
 const coverBlobUrls = reactive({});
 let loadAbort = null;
 let loadTicket = 0;
+let searchDebounce = null;
 
 const canManage = computed(() => props.capabilities.includes('agency.settings.update'));
 
 const statusOptions = [
-    { value: '', label: 'All statuses' },
+    { value: '', label: 'All galleries' },
     { value: 'published', label: 'Published' },
     { value: 'draft', label: 'Draft' },
     { value: 'archived', label: 'Archived' },
@@ -79,7 +77,7 @@ async function hydrateCovers(items, ticket, signal) {
             }
             coverBlobUrls[item.id] = url;
         } catch {
-            // Keep placeholder frame if a cover thumbnail fails or is aborted.
+            // Leave crisp monochrome cover placeholder when unavailable or aborted.
         }
     }
 }
@@ -93,7 +91,12 @@ async function loadGalleries() {
     revokeCoverUrls();
 
     try {
-        const result = await props.galleryApi.listGalleries(filters);
+        const result = await props.galleryApi.listGalleries({
+            status: filters.status,
+            search: filters.search.trim(),
+            page: filters.page,
+            per_page: filters.per_page,
+        });
         if (ticket !== loadTicket) return;
         galleries.value = result.data || [];
         meta.value = result.meta || null;
@@ -111,29 +114,14 @@ async function loadGalleries() {
     }
 }
 
-async function submitCreate() {
+async function handleCreateGallery(payload) {
     if (!canManage.value || busy.value) return;
     createErrors.value = {};
-    error.value = '';
-
-    if (!createForm.title.trim()) {
-        createErrors.value = { title: 'Enter an event or gallery title.' };
-        return;
-    }
-
+    createError.value = '';
     busy.value = true;
+
     try {
-        const payload = {
-            title: createForm.title.trim(),
-            full_gallery_enabled: Boolean(createForm.full_gallery_enabled),
-            face_recognition_enabled: Boolean(createForm.face_recognition_enabled),
-            biometric_indexing_authorized: Boolean(createForm.biometric_indexing_authorized),
-            download_allowed_default: Boolean(createForm.download_allowed_default),
-            ...(createForm.expires_at ? { expires_at: new Date(createForm.expires_at).toISOString() } : {}),
-        };
         const result = await props.galleryApi.createGallery(payload);
-        createForm.title = '';
-        createForm.expires_at = '';
         createOpen.value = false;
         notice.value = 'Gallery draft created.';
         if (result?.data?.id) {
@@ -142,11 +130,20 @@ async function submitCreate() {
             await loadGalleries();
         }
     } catch (failure) {
-        error.value = failure?.message || 'Unable to create gallery.';
+        createError.value = failure?.message || 'Unable to create gallery.';
         createErrors.value = failure?.fields || {};
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
         busy.value = false;
+    }
+}
+
+function closeCreateModal() {
+    createOpen.value = false;
+    createError.value = '';
+    createErrors.value = {};
+    if (props.page === '/galleries/create') {
+        emit('navigate', '/galleries');
     }
 }
 
@@ -161,7 +158,7 @@ async function togglePublication(item) {
             notice.value = `"${item.title}" moved to Draft.`;
         } else {
             await props.galleryApi.publishGallery(item.id);
-            notice.value = `"${item.title}" published for authorized access.`;
+            notice.value = `"${item.title}" is now Published.`;
         }
         await loadGalleries();
     } catch (failure) {
@@ -172,15 +169,13 @@ async function togglePublication(item) {
     }
 }
 
-function indexingLabel(status) {
-    switch (status) {
-        case 'ready': return 'Face index ready';
-        case 'indexing': return 'Indexing in progress';
-        case 'paused': return 'Indexing paused';
-        case 'attention_required': return 'Needs attention';
-        case 'disabled': return 'Face search off';
-        default: return 'No indexed photos';
-    }
+function handleSearchInput(val) {
+    filters.search = val;
+    filters.page = 1;
+    if (searchDebounce) clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+        void loadGalleries();
+    }, 220);
 }
 
 watch(() => props.page, (current) => {
@@ -192,6 +187,7 @@ watch(() => [filters.status, filters.page], () => {
 }, { immediate: true });
 
 onBeforeUnmount(() => {
+    if (searchDebounce) clearTimeout(searchDebounce);
     loadTicket++;
     abortLoads();
     revokeCoverUrls();
@@ -204,12 +200,27 @@ onBeforeUnmount(() => {
         <p v-if="notice" role="status" class="success-callout">{{ notice }}</p>
 
         <UiCard>
-            <div class="gallery-toolbar">
+            <div class="gallery-list-header">
                 <div>
-                    <h2>Client galleries</h2>
-                    <p class="gallery-subtitle">Manage published collections, guest credentials, and SightRadar face indexing.</p>
+                    <h2>Event galleries</h2>
+                    <p class="gallery-subtitle">Organize client collections, AI face search readiness, and private share links.</p>
                 </div>
-                <div class="admin-actions">
+                <UiButton v-if="canManage" @click="createOpen = true">
+                    Create gallery
+                </UiButton>
+            </div>
+
+            <div class="gallery-filter-bar">
+                <div class="gallery-search-field">
+                    <TextInput
+                        id="gallery-search-input"
+                        :model-value="filters.search"
+                        label="Search galleries"
+                        placeholder="Filter by event or gallery title…"
+                        @update:model-value="handleSearchInput"
+                    />
+                </div>
+                <div class="gallery-status-field">
                     <UiSelect
                         id="gallery-status-filter"
                         v-model="filters.status"
@@ -218,66 +229,28 @@ onBeforeUnmount(() => {
                     >
                         <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                     </UiSelect>
-                    <UiButton v-if="canManage" @click="createOpen = !createOpen">
-                        {{ createOpen ? 'Close form' : 'Create gallery' }}
-                    </UiButton>
                 </div>
             </div>
-
-            <form v-if="createOpen && canManage" class="gallery-subpanel admin-form" @submit.prevent="submitCreate">
-                <h3>New gallery draft</h3>
-                <div class="gallery-form-grid">
-                    <TextInput
-                        id="create-gallery-title"
-                        v-model="createForm.title"
-                        label="Gallery title"
-                        placeholder="e.g. Studio Showcase Event"
-                        :error="createErrors.title || ''"
-                    />
-                    <TextInput
-                        id="create-gallery-expiry"
-                        v-model="createForm.expires_at"
-                        label="Expiration (optional)"
-                        type="datetime-local"
-                        :error="createErrors.expires_at || ''"
-                    />
-                </div>
-                <div class="gallery-check-row">
-                    <label class="checkbox-label">
-                        <input v-model="createForm.full_gallery_enabled" type="checkbox" />
-                        <span>Enable full gallery browsing</span>
-                    </label>
-                    <label class="checkbox-label">
-                        <input v-model="createForm.face_recognition_enabled" type="checkbox" />
-                        <span>Enable guest selfie search</span>
-                    </label>
-                    <label class="checkbox-label">
-                        <input v-model="createForm.biometric_indexing_authorized" type="checkbox" />
-                        <span>Biometric indexing authorized</span>
-                    </label>
-                    <label class="checkbox-label">
-                        <input v-model="createForm.download_allowed_default" type="checkbox" />
-                        <span>Allow original downloads by default</span>
-                    </label>
-                </div>
-                <div class="admin-actions">
-                    <UiButton type="submit" :loading="busy">Create draft gallery</UiButton>
-                    <UiButton type="button" variant="secondary" @click="createOpen = false">Cancel</UiButton>
-                </div>
-            </form>
         </UiCard>
 
         <UiCard>
-            <div v-if="loading" class="admin-loading" role="status">
-                <LoadingIndicator />
-                <span>Loading agency galleries…</span>
+            <div v-if="loading" class="gallery-card-grid" role="status" aria-label="Loading galleries">
+                <div v-for="n in 4" :key="n" class="gallery-skeleton-card">
+                    <div class="gallery-skeleton-cover" />
+                    <div class="gallery-skeleton-body">
+                        <div class="gallery-skeleton-line wide" />
+                        <div class="gallery-skeleton-line" />
+                    </div>
+                </div>
             </div>
 
             <EmptyState
                 v-else-if="galleries.length === 0"
                 title="No galleries match this view"
-                description="Create a draft gallery or clear the status filter to see existing event collections."
-            />
+                description="Create a new gallery or clear your search and status filters."
+            >
+                <UiButton v-if="canManage" @click="createOpen = true">Create gallery</UiButton>
+            </EmptyState>
 
             <template v-else>
                 <div class="gallery-card-grid">
@@ -287,23 +260,50 @@ onBeforeUnmount(() => {
                                 v-if="coverBlobUrls[item.id]"
                                 :src="coverBlobUrls[item.id]"
                                 :alt="item.title"
+                                loading="lazy"
                                 class="gallery-cover-img"
                             />
                             <span v-else class="gallery-cover-placeholder">
-                                {{ item.photo_count > 0 ? 'Loading preview…' : 'No photos yet' }}
+                                {{ item.photo_count > 0 ? 'Loading cover preview…' : 'Empty gallery' }}
                             </span>
+                            <div class="gallery-cover-badges">
+                                <span class="status-pill status-pill-overlay">{{ item.status }}</span>
+                                <span v-if="item.share_summary?.has_active_link" class="status-pill status-pill-overlay">Shared</span>
+                            </div>
                         </button>
+
                         <div class="gallery-card-body">
                             <div class="gallery-card-head">
-                                <h3>{{ item.title }}</h3>
-                                <span class="status-pill">{{ item.status }}</span>
+                                <h3 class="gallery-card-title" @click="emit('navigate', `/galleries/${item.id}`)">
+                                    {{ item.title }}
+                                </h3>
                             </div>
+
                             <p class="gallery-meta-line">
-                                {{ item.photo_count }} {{ item.photo_count === 1 ? 'photo' : 'photos' }} · {{ indexingLabel(item.face_indexing?.status) }}
+                                <span v-if="item.event_date || item.created_at">
+                                    {{ formatGalleryDate(item.event_date || item.created_at) }} ·
+                                </span>
+                                {{ item.photo_count }} {{ item.photo_count === 1 ? 'photo' : 'photos' }}
                             </p>
+
+                            <p class="gallery-ai-pill-line">
+                                <span class="status-pill">
+                                    {{ item.face_indexing?.human_status || formatIndexingStatusLabel(item.face_indexing?.status) }}
+                                </span>
+                                <small v-if="(item.face_indexing?.eligible_photos ?? 0) > 0" class="gallery-meta-line">
+                                    {{ item.face_indexing.indexed_photos }} indexed
+                                </small>
+                            </p>
+
                             <div class="gallery-card-actions">
                                 <UiButton variant="primary" @click="emit('navigate', `/galleries/${item.id}`)">
-                                    Open gallery
+                                    Open
+                                </UiButton>
+                                <UiButton
+                                    variant="secondary"
+                                    @click="shareTarget = item"
+                                >
+                                    Share
                                 </UiButton>
                                 <UiButton
                                     v-if="canManage"
@@ -325,5 +325,25 @@ onBeforeUnmount(() => {
                 />
             </template>
         </UiCard>
+
+        <CreateGalleryModal
+            :open="createOpen"
+            :busy="busy"
+            :server-errors="createErrors"
+            :server-error="createError"
+            @close="closeCreateModal"
+            @create="handleCreateGallery"
+        />
+
+        <ShareGalleryModal
+            :open="Boolean(shareTarget)"
+            :gallery-api="galleryApi"
+            :gallery="shareTarget"
+            :can-manage="canManage"
+            :cover-url="shareTarget ? (coverBlobUrls[shareTarget.id] || '') : ''"
+            @close="shareTarget = null"
+            @updated="loadGalleries"
+            @expired="emit('expired')"
+        />
     </div>
 </template>

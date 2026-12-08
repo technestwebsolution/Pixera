@@ -22,6 +22,11 @@ Route::view('/gallery/{gallery}', 'app')
     ->whereUuid('gallery')
     ->name('gallery.guest')
     ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
+
+Route::view('/g/{shareReference}', 'app')
+    ->where('shareReference', '[A-Za-z0-9_-]{12,64}')
+    ->name('gallery.share')
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
 if (config('identity.runtime_enabled') === true) {
     Route::view('/agencies', 'app')->middleware(['auth:sanctum', AuthenticateSession::class])->name('agency-selection');
     Route::get('/dashboard', function (Request $request) {

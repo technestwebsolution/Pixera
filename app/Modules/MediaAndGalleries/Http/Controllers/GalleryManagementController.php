@@ -7,7 +7,6 @@ namespace App\Modules\MediaAndGalleries\Http\Controllers;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
-use App\Modules\FaceRecognition\Services\FaceCollectionManager;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
@@ -22,6 +21,7 @@ use App\Modules\MediaAndGalleries\Services\PrivateMediaDeliveryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -36,7 +36,6 @@ final class GalleryManagementController
         RequestMemberContext $contexts,
         FaceIndexingRepository $indexing,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -45,6 +44,7 @@ final class GalleryManagementController
 
         $validated = $request->validate([
             'status' => ['nullable', 'string', 'in:draft,published,archived'],
+            'search' => ['nullable', 'string', 'max:120'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
@@ -60,12 +60,19 @@ final class GalleryManagementController
         if (isset($validated['status'])) {
             $query->where('status', (string) $validated['status']);
         }
+        $searchTerm = trim((string) ($validated['search'] ?? ''));
+        if ($searchTerm !== '') {
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $searchTerm);
+            $operator = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $query->where('title', $operator, '%'.$escaped.'%');
+        }
 
         $paginator = $query->paginate($perPage, ['*'], 'page', (int) ($validated['page'] ?? 1));
         $galleryModels = $paginator->getCollection();
         $galleryIds = $galleryModels->pluck('id')->map(static fn ($id): string => (string) $id)->all();
 
         $coversByGallery = [];
+        $activeGrantsByGallery = [];
         if ($galleryIds !== []) {
             $coverRows = GalleryAsset::query()
                 ->where('agency_id', $agencyId)
@@ -81,10 +88,26 @@ final class GalleryManagementController
                     $coversByGallery[$gId] = $assetRow;
                 }
             }
+
+            $grantRows = GalleryGrant::query()
+                ->where('agency_id', $agencyId)
+                ->whereIn('gallery_id', $galleryIds)
+                ->where('authorization_kind', 'guest')
+                ->whereNull('revoked_at')
+                ->where(static function ($q): void {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                })
+                ->orderByDesc('created_at')
+                ->get(['id', 'gallery_id', 'allowed_mode', 'download_allowed', 'share_reference', 'expires_at']);
+
+            foreach ($grantRows as $grantRow) {
+                $gId = (string) $grantRow->gallery_id;
+                $activeGrantsByGallery[$gId][] = $grantRow;
+            }
         }
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $recognitionEnabled = config('face_recognition.enabled') === true;
 
         $items = [];
@@ -102,6 +125,7 @@ final class GalleryManagementController
                 coverAsset: $cover,
                 counts: $counts,
                 indexingStatus: $this->deriveIndexingStatus($recognitionEnabled, $gallery, $counts),
+                activeGrants: $activeGrantsByGallery[$galleryId] ?? [],
             );
         }
 
@@ -125,8 +149,10 @@ final class GalleryManagementController
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:2', 'max:200'],
+            'event_date' => ['nullable', 'date'],
             'full_gallery_enabled' => ['nullable', 'boolean'],
             'face_recognition_enabled' => ['nullable', 'boolean'],
+            'biometric_indexing_authorized' => ['nullable', 'boolean'],
             'download_allowed_default' => ['nullable', 'boolean'],
             'expires_at' => ['nullable', 'date', 'after:now'],
         ]);
@@ -139,12 +165,13 @@ final class GalleryManagementController
             'agency_id' => $agencyId,
             'event_id' => null,
             'title' => $title,
+            'event_date' => isset($validated['event_date']) ? CarbonImmutable::parse((string) $validated['event_date'])->startOfDay() : null,
             'slug' => $slug,
             'status' => 'draft',
             'access_policy' => 'link_only',
             'full_gallery_enabled' => (bool) ($validated['full_gallery_enabled'] ?? true),
             'face_recognition_enabled' => (bool) ($validated['face_recognition_enabled'] ?? false),
-            'biometric_indexing_authorized' => false,
+            'biometric_indexing_authorized' => (bool) ($validated['biometric_indexing_authorized'] ?? false),
             'download_allowed_default' => (bool) ($validated['download_allowed_default'] ?? true),
             'watermark_required_default' => false,
             'lifecycle_generation' => 1,
@@ -160,6 +187,7 @@ final class GalleryManagementController
                 coverAsset: null,
                 counts: $emptyCounts,
                 indexingStatus: $this->deriveIndexingStatus(config('face_recognition.enabled') === true, $gallery, $emptyCounts),
+                activeGrants: [],
             ),
         ], 201);
     }
@@ -170,7 +198,6 @@ final class GalleryManagementController
         RequestMemberContext $contexts,
         FaceIndexingRepository $indexing,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -198,19 +225,26 @@ final class GalleryManagementController
             ->first(['id', 'gallery_id', 'current_version']);
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
         $generation = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
         $counts = $indexing->galleryStateCounts($agencyId, (string) $galleryModel->id, $generation);
         $recognitionEnabled = config('face_recognition.enabled') === true;
 
-        $grants = GalleryGrant::query()
+        $grantModels = GalleryGrant::query()
             ->where('agency_id', $agencyId)
             ->where('gallery_id', $galleryModel->id)
             ->with('subject')
             ->orderByDesc('created_at')
             ->limit(25)
-            ->get()
+            ->get();
+
+        $activeGrants = $grantModels
+            ->filter(static fn (GalleryGrant $g): bool => $g->revoked_at === null && ($g->expires_at === null || $g->expires_at->isFuture()))
+            ->values()
+            ->all();
+
+        $grants = $grantModels
             ->map(fn (GalleryGrant $grant): array => $this->formatGrantSummary($grant))
             ->all();
 
@@ -229,6 +263,7 @@ final class GalleryManagementController
                     coverAsset: $coverAsset,
                     counts: $counts,
                     indexingStatus: $this->deriveIndexingStatus($recognitionEnabled, $galleryModel, $counts),
+                    activeGrants: $activeGrants,
                 ),
                 'google_drive_enabled' => config('media.google_drive.enabled') === true,
                 'google_drive_connected' => $driveConnected,
@@ -259,6 +294,7 @@ final class GalleryManagementController
 
         $validated = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'min:2', 'max:200'],
+            'event_date' => ['sometimes', 'nullable', 'date'],
             'full_gallery_enabled' => ['sometimes', 'boolean'],
             'face_recognition_enabled' => ['sometimes', 'boolean'],
             'biometric_indexing_authorized' => ['sometimes', 'boolean'],
@@ -268,6 +304,11 @@ final class GalleryManagementController
 
         if (isset($validated['title'])) {
             $galleryModel->title = trim((string) $validated['title']);
+        }
+        if (array_key_exists('event_date', $validated)) {
+            $galleryModel->event_date = $validated['event_date'] !== null
+                ? CarbonImmutable::parse((string) $validated['event_date'])->startOfDay()
+                : null;
         }
         foreach (['full_gallery_enabled', 'face_recognition_enabled', 'biometric_indexing_authorized', 'download_allowed_default'] as $boolField) {
             if (array_key_exists($boolField, $validated)) {
@@ -285,6 +326,7 @@ final class GalleryManagementController
             'data' => [
                 'id' => (string) $galleryModel->id,
                 'title' => (string) $galleryModel->title,
+                'event_date' => $galleryModel->event_date?->toDateString(),
                 'status' => (string) $galleryModel->status,
                 'full_gallery_enabled' => (bool) $galleryModel->full_gallery_enabled,
                 'face_recognition_enabled' => (bool) $galleryModel->face_recognition_enabled,
@@ -311,7 +353,6 @@ final class GalleryManagementController
         string $gallery,
         RequestMemberContext $contexts,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -342,7 +383,7 @@ final class GalleryManagementController
         $assetIds = $assets->pluck('id')->map(static fn ($id): string => (string) $id)->all();
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
 
         $statesByAssetVersion = [];
@@ -451,7 +492,7 @@ final class GalleryManagementController
 
         $validated = $request->validate([
             'subject_label' => ['nullable', 'string', 'max:120'],
-            'allowed_mode' => ['nullable', 'string', 'in:full,personalized_only,both'],
+            'allowed_mode' => ['nullable', 'string', 'in:full,personalized,personalized_only,both'],
             'download_allowed' => ['nullable', 'boolean'],
             'watermark_required' => ['nullable', 'boolean'],
             'expires_in_hours' => ['nullable', 'integer', 'min:1', 'max:720'],
@@ -462,6 +503,9 @@ final class GalleryManagementController
                 'message' => 'Watermarked media rendering is not yet enabled; issue grants with watermark_required disabled.',
             ], 422);
         }
+
+        $requestedMode = (string) ($validated['allowed_mode'] ?? 'both');
+        $normalizedMode = $requestedMode === 'personalized_only' ? 'personalized' : $requestedMode;
 
         $expiresInHours = (int) ($validated['expires_in_hours'] ?? 48);
         $expiresAt = CarbonImmutable::now()->addHours($expiresInHours);
@@ -475,7 +519,7 @@ final class GalleryManagementController
             'subject_type' => 'guest',
             'display_label' => isset($validated['subject_label']) && trim((string) $validated['subject_label']) !== ''
                 ? trim((string) $validated['subject_label'])
-                : 'Guest visitor',
+                : 'Gallery link',
             'lifecycle_generation' => (int) $galleryModel->lifecycle_generation,
             'status' => 'active',
         ]);
@@ -487,7 +531,7 @@ final class GalleryManagementController
             galleryId: (string) $galleryModel->id,
             subjectId: (string) $subject->id,
             rawCapability: $rawCapability,
-            allowedMode: (string) ($validated['allowed_mode'] ?? 'both'),
+            allowedMode: $normalizedMode,
             downloadAllowed: (bool) ($validated['download_allowed'] ?? $galleryModel->download_allowed_default),
             watermarkRequired: false,
             expiresAt: $expiresAt->toDateTimeImmutable(),
@@ -495,12 +539,89 @@ final class GalleryManagementController
         $grant->setRelation('subject', $subject);
 
         return response()->json([
-            'data' => [
-                'grant' => $this->formatGrantSummary($grant),
-                'guest_url' => url('/gallery/'.$galleryModel->id),
-                'agency_reference' => $agencyId,
-                'access_credential' => $rawCapability,
-            ],
+            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability),
+        ], 201);
+    }
+
+    public function rotateShareLink(
+        Request $request,
+        string $gallery,
+        RequestMemberContext $contexts,
+        EloquentGalleryAccess $galleryAccess,
+    ): JsonResponse {
+        $actor = $contexts->current($request);
+        if ($actor === null) {
+            return response()->json(['message' => 'Agency context is required.'], 409);
+        }
+
+        $agencyId = $actor->agencyReference;
+        $galleryModel = $this->findAgencyGallery($agencyId, $gallery);
+        if ($galleryModel === null) {
+            return response()->json(['message' => 'Gallery was not found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'subject_label' => ['nullable', 'string', 'max:120'],
+            'allowed_mode' => ['nullable', 'string', 'in:full,personalized,personalized_only,both'],
+            'download_allowed' => ['nullable', 'boolean'],
+            'expires_in_hours' => ['nullable', 'integer', 'min:1', 'max:720'],
+        ]);
+
+        $requestedMode = (string) ($validated['allowed_mode'] ?? 'both');
+        $normalizedMode = $requestedMode === 'personalized_only' ? 'personalized' : $requestedMode;
+        $expiresInHours = (int) ($validated['expires_in_hours'] ?? 48);
+        $expiresAt = CarbonImmutable::now()->addHours($expiresInHours);
+        if ($galleryModel->expires_at !== null && $expiresAt->greaterThan($galleryModel->expires_at)) {
+            $expiresAt = $galleryModel->expires_at;
+        }
+
+        $rawCapability = 'px_g_'.bin2hex(random_bytes(20));
+
+        /** @var GalleryGrant $grant */
+        $grant = DB::transaction(function () use (
+            $agencyId,
+            $galleryModel,
+            $validated,
+            $normalizedMode,
+            $expiresAt,
+            $rawCapability,
+            $galleryAccess,
+        ): GalleryGrant {
+            GalleryGrant::query()
+                ->where('agency_id', $agencyId)
+                ->where('gallery_id', $galleryModel->id)
+                ->where('authorization_kind', 'guest')
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => now()]);
+
+            $subject = GallerySubject::query()->create([
+                'agency_id' => $agencyId,
+                'gallery_id' => $galleryModel->id,
+                'subject_type' => 'guest',
+                'display_label' => isset($validated['subject_label']) && trim((string) $validated['subject_label']) !== ''
+                    ? trim((string) $validated['subject_label'])
+                    : 'Gallery share link',
+                'lifecycle_generation' => (int) $galleryModel->lifecycle_generation,
+                'status' => 'active',
+            ]);
+
+            $issued = $galleryAccess->issueGuestGrant(
+                agencyId: $agencyId,
+                galleryId: (string) $galleryModel->id,
+                subjectId: (string) $subject->id,
+                rawCapability: $rawCapability,
+                allowedMode: $normalizedMode,
+                downloadAllowed: (bool) ($validated['download_allowed'] ?? $galleryModel->download_allowed_default),
+                watermarkRequired: false,
+                expiresAt: $expiresAt->toDateTimeImmutable(),
+            );
+            $issued->setRelation('subject', $subject);
+
+            return $issued;
+        });
+
+        return response()->json([
+            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability),
         ], 201);
     }
 
@@ -573,6 +694,15 @@ final class GalleryManagementController
             ->first();
     }
 
+    private function defaultCollectionNamespace(string $providerName): string
+    {
+        if ($providerName === 'fake') {
+            return 'fake-default';
+        }
+
+        return trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default';
+    }
+
     private function uniqueSlugForAgency(string $agencyId, string $title): string
     {
         $base = Str::slug($title);
@@ -617,6 +747,7 @@ final class GalleryManagementController
 
     /**
      * @param  array{pending: int, processing: int, indexed: int, no_faces: int, rejected_quality: int, failed: int, reconciliation_required: int}  $counts
+     * @param  list<GalleryGrant>  $activeGrants
      * @return array<string, mixed>
      */
     private function formatGallerySummary(
@@ -625,6 +756,7 @@ final class GalleryManagementController
         ?GalleryAsset $coverAsset,
         array $counts,
         string $indexingStatus,
+        array $activeGrants = [],
     ): array {
         $cover = null;
         if ($coverAsset !== null) {
@@ -636,9 +768,15 @@ final class GalleryManagementController
             ];
         }
 
+        $eligiblePhotos = $counts['indexed'] + $counts['no_faces'] + $counts['pending'] + $counts['processing'] + $counts['rejected_quality'] + $counts['failed'] + $counts['reconciliation_required'];
+        $processedPhotos = $counts['indexed'] + $counts['no_faces'] + $counts['rejected_quality'];
+        $remainingPhotos = $counts['pending'] + $counts['processing'];
+        $primaryGrant = $activeGrants[0] ?? null;
+
         return [
             'id' => (string) $gallery->id,
             'title' => (string) $gallery->title,
+            'event_date' => $gallery->event_date?->toDateString(),
             'slug' => (string) $gallery->slug,
             'status' => (string) $gallery->status,
             'access_policy' => (string) $gallery->access_policy,
@@ -650,13 +788,58 @@ final class GalleryManagementController
             'watermark_required_default' => (bool) $gallery->watermark_required_default,
             'photo_count' => $photoCount,
             'cover' => $cover,
+            'share_summary' => [
+                'has_active_link' => $primaryGrant instanceof GalleryGrant,
+                'active_links_count' => count($activeGrants),
+                'allowed_mode' => $primaryGrant instanceof GalleryGrant ? (string) $primaryGrant->allowed_mode : null,
+                'download_allowed' => $primaryGrant instanceof GalleryGrant ? (bool) $primaryGrant->download_allowed : (bool) $gallery->download_allowed_default,
+                'expires_at' => $primaryGrant instanceof GalleryGrant ? $primaryGrant->expires_at?->toIso8601String() : null,
+            ],
             'face_indexing' => [
                 'status' => $indexingStatus,
+                'human_status' => $this->humanIndexingStatus($indexingStatus),
+                'eligible_photos' => $eligiblePhotos,
+                'processed_photos' => $processedPhotos,
+                'indexed_photos' => $counts['indexed'],
+                'remaining_photos' => $remainingPhotos,
                 'counts' => $counts,
             ],
             'published_at' => $gallery->published_at?->toIso8601String(),
             'expires_at' => $gallery->expires_at?->toIso8601String(),
             'created_at' => $gallery->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function humanIndexingStatus(string $indexingStatus): string
+    {
+        return match ($indexingStatus) {
+            'ready' => 'Ready for guest search',
+            'indexing' => 'Processing photos',
+            'paused' => 'Indexing paused',
+            'attention_required' => 'Needs review',
+            'disabled' => 'Face search off',
+            default => 'Pending setup',
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function formatIssuedShareResponse(
+        Gallery $gallery,
+        GalleryGrant $grant,
+        string $agencyId,
+        string $rawCapability,
+    ): array {
+        $shareReference = (string) ($grant->share_reference ?? '');
+        $sharePath = '/g/'.$shareReference;
+
+        return [
+            'grant' => $this->formatGrantSummary($grant),
+            'share_reference' => $shareReference,
+            'share_path' => $sharePath,
+            'share_url' => url($sharePath).'#c='.$rawCapability,
+            'guest_url' => url('/gallery/'.$gallery->id),
+            'agency_reference' => $agencyId,
+            'access_credential' => $rawCapability,
         ];
     }
 
@@ -671,7 +854,8 @@ final class GalleryManagementController
 
         return [
             'id' => (string) $grant->id,
-            'subject_label' => $subject instanceof GallerySubject ? (string) $subject->display_label : 'Guest visitor',
+            'share_reference' => $grant->share_reference,
+            'subject_label' => $subject instanceof GallerySubject ? (string) $subject->display_label : 'Gallery share link',
             'allowed_mode' => (string) $grant->allowed_mode,
             'download_allowed' => (bool) $grant->download_allowed,
             'watermark_required' => (bool) $grant->watermark_required,

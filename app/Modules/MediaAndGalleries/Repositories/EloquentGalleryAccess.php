@@ -16,6 +16,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryGrant;
 use App\Modules\MediaAndGalleries\Models\GallerySubject;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
+use Illuminate\Support\Str;
 
 final class EloquentGalleryAccess implements GalleryAccess
 {
@@ -28,6 +29,15 @@ final class EloquentGalleryAccess implements GalleryAccess
         return hash('sha256', $rawCapability);
     }
 
+    public function generateUniqueShareReference(): string
+    {
+        do {
+            $candidate = 'sh_'.bin2hex(random_bytes(12));
+        } while (GalleryGrant::query()->where('share_reference', $candidate)->exists());
+
+        return $candidate;
+    }
+
     public function issueGuestGrant(
         string $agencyId,
         string $galleryId,
@@ -37,6 +47,7 @@ final class EloquentGalleryAccess implements GalleryAccess
         ?bool $downloadAllowed = null,
         ?bool $watermarkRequired = null,
         ?DateTimeImmutable $expiresAt = null,
+        ?string $shareReference = null,
     ): GalleryGrant {
         $gallery = Gallery::query()
             ->where('agency_id', $agencyId)
@@ -59,18 +70,175 @@ final class EloquentGalleryAccess implements GalleryAccess
             throw new MediaAccessException('Active guest subject does not exist in target gallery.');
         }
 
+        $resolvedShareReference = $shareReference !== null && trim($shareReference) !== ''
+            ? trim($shareReference)
+            : $this->generateUniqueShareReference();
+
         return GalleryGrant::query()->create([
             'agency_id' => $agencyId,
             'gallery_id' => $galleryId,
             'subject_id' => $subjectId,
             'authorization_kind' => GalleryAuthorizationKind::Guest->value,
             'allowed_mode' => $allowedMode,
+            'share_reference' => $resolvedShareReference,
             'token_hash' => self::hashCapability($rawCapability),
             'download_allowed' => $downloadAllowed ?? (bool) $gallery->download_allowed_default,
             'watermark_required' => $watermarkRequired ?? (bool) $gallery->watermark_required_default,
             'lifecycle_generation' => (int) $gallery->lifecycle_generation,
             'expires_at' => $expiresAt,
         ]);
+    }
+
+    /**
+     * @return array{
+     *     grant: GalleryGrant,
+     *     gallery: Gallery,
+     *     fullContext: ?GalleryAccessContext,
+     *     personalizedContext: ?GalleryAccessContext,
+     *     context: ?GalleryAccessContext
+     * }
+     */
+    public function authorizeByShareCredential(
+        string $shareReference,
+        string $rawCapability,
+        ?GalleryAccessMode $requestedMode = null,
+    ): array {
+        $normalizedRef = trim($shareReference);
+        if ($normalizedRef === '' || ! Str::isMatch('/^[A-Za-z0-9_-]{12,64}$/', $normalizedRef)) {
+            throw new MediaAccessException('Gallery share reference is invalid.');
+        }
+
+        $digest = self::hashCapability($rawCapability);
+
+        $grant = GalleryGrant::query()
+            ->where('share_reference', $normalizedRef)
+            ->where('authorization_kind', GalleryAuthorizationKind::Guest->value)
+            ->first();
+
+        if ($grant === null || ! hash_equals((string) $grant->token_hash, $digest)) {
+            throw new MediaAccessException('Gallery share credential is invalid.');
+        }
+
+        return $this->authorizeResolvedShareGrant($grant, $requestedMode, touchUsage: true);
+    }
+
+    /**
+     * @return array{
+     *     grant: GalleryGrant,
+     *     gallery: Gallery,
+     *     fullContext: ?GalleryAccessContext,
+     *     personalizedContext: ?GalleryAccessContext,
+     *     context: ?GalleryAccessContext
+     * }
+     */
+    public function authorizeShareSessionGrant(
+        string $shareReference,
+        string $grantId,
+        string $agencyId,
+        string $galleryId,
+        string $tokenHash,
+        ?GalleryAccessMode $requestedMode = null,
+    ): array {
+        $grant = GalleryGrant::query()
+            ->where('id', $grantId)
+            ->where('agency_id', $agencyId)
+            ->where('gallery_id', $galleryId)
+            ->where('share_reference', $shareReference)
+            ->where('authorization_kind', GalleryAuthorizationKind::Guest->value)
+            ->first();
+
+        if ($grant === null || ! hash_equals((string) $grant->token_hash, $tokenHash)) {
+            throw new MediaAccessException('Gallery share session is no longer valid.');
+        }
+
+        return $this->authorizeResolvedShareGrant($grant, $requestedMode, touchUsage: false);
+    }
+
+    /**
+     * @return array{
+     *     grant: GalleryGrant,
+     *     gallery: Gallery,
+     *     fullContext: ?GalleryAccessContext,
+     *     personalizedContext: ?GalleryAccessContext,
+     *     context: ?GalleryAccessContext
+     * }
+     */
+    private function authorizeResolvedShareGrant(
+        GalleryGrant $grant,
+        ?GalleryAccessMode $requestedMode,
+        bool $touchUsage,
+    ): array {
+        if ($requestedMode !== null) {
+            [$gallery] = $this->validateActiveGrant($grant, $requestedMode, null);
+            if ($touchUsage) {
+                $grant->forceFill(['last_used_at' => now()])->save();
+            }
+            $context = $this->buildGuestContext($grant, $gallery, $requestedMode);
+
+            return [
+                'grant' => $grant,
+                'gallery' => $gallery,
+                'fullContext' => $requestedMode === GalleryAccessMode::Full ? $context : null,
+                'personalizedContext' => $requestedMode === GalleryAccessMode::Personalized ? $context : null,
+                'context' => $context,
+            ];
+        }
+
+        $gallery = null;
+        $fullContext = null;
+        $personalizedContext = null;
+        $lastException = null;
+
+        foreach ([GalleryAccessMode::Full, GalleryAccessMode::Personalized] as $mode) {
+            try {
+                [$validatedGallery] = $this->validateActiveGrant($grant, $mode, null);
+                $gallery = $validatedGallery;
+                $ctx = $this->buildGuestContext($grant, $validatedGallery, $mode);
+                if ($mode === GalleryAccessMode::Full) {
+                    $fullContext = $ctx;
+                } else {
+                    $personalizedContext = $ctx;
+                }
+            } catch (MediaAccessException $e) {
+                $lastException = $e;
+            }
+        }
+
+        if ($gallery === null || ($fullContext === null && $personalizedContext === null)) {
+            throw $lastException;
+        }
+
+        if ($touchUsage) {
+            $grant->forceFill(['last_used_at' => now()])->save();
+        }
+
+        return [
+            'grant' => $grant,
+            'gallery' => $gallery,
+            'fullContext' => $fullContext,
+            'personalizedContext' => $personalizedContext,
+            'context' => $fullContext ?? $personalizedContext,
+        ];
+    }
+
+    private function buildGuestContext(
+        GalleryGrant $grant,
+        Gallery $gallery,
+        GalleryAccessMode $mode,
+    ): GalleryAccessContext {
+        return new GalleryAccessContext(
+            agencyId: (string) $grant->agency_id,
+            galleryId: (string) $grant->gallery_id,
+            subjectId: (string) $grant->subject_id,
+            authorizationKind: GalleryAuthorizationKind::from((string) $grant->authorization_kind),
+            authorizationId: (string) $grant->id,
+            accessMode: $mode,
+            lifecycleGeneration: (int) $gallery->lifecycle_generation,
+            downloadAllowed: (bool) $grant->download_allowed,
+            watermarkRequired: (bool) $grant->watermark_required,
+            expiresAt: $grant->expires_at,
+            principalId: null,
+        );
     }
 
     public function authorizeByCapabilityToken(
