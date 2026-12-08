@@ -26,22 +26,22 @@ jobs:
     env:
       APP_NAME: Pixera
       APP_ENV: testing
-      APP_DEBUG: 'false'
+      APP_DEBUG: "false"
       APP_MAINTENANCE_DRIVER: file
       DB_CONNECTION: sqlite
-      DB_DATABASE: ':memory:'
-      DB_URL: ''
-      DB_HOST: ''
-      DB_PORT: ''
-      DB_USERNAME: ''
-      DB_PASSWORD: ''
+      DB_DATABASE: ":memory:"
+      DB_URL: ""
+      DB_HOST: ""
+      DB_PORT: ""
+      DB_USERNAME: ""
+      DB_PASSWORD: ""
       CACHE_STORE: array
       SESSION_DRIVER: array
       QUEUE_CONNECTION: sync
       MAIL_MAILER: array
-      BROADCAST_CONNECTION: 'null'
-      BCRYPT_ROUNDS: '4'
-      PGSQL_TEST_APPROVED: 'no'
+      BROADCAST_CONNECTION: "null"
+      BCRYPT_ROUNDS: "4"
+      PGSQL_TEST_APPROVED: "no"
 
     steps:
       - name: Check out source
@@ -63,7 +63,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
         with:
-          php-version: '8.5'
+          php-version: "8.5"
           extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, xml, zip
           coverage: none
           tools: composer:2.11.2

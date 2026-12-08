@@ -8,7 +8,7 @@ use Illuminate\Support\ServiceProvider;
 class HorizonServiceProvider extends ServiceProvider
 {
     /**
-     * Bootstrap services.
+     * Bootstrap application services.
      */
     public function boot(): void
     {

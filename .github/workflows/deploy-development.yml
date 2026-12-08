@@ -3,14 +3,33 @@ name: Pixera Development CI/CD
 on:
   push:
     branches: [development]
+
   pull_request:
     branches: [development]
+
+
+  pull_request:
+    branches: [development]
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
+  group: pixera-development-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ==========================================
+  # STAGE 1: TEST AND VALIDATE
+  # ==========================================
+
+  test:
+    name: Tests and Build Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
   group: pixera-dev-${{ github.ref }}
   cancel-in-progress: false
 
@@ -72,12 +91,176 @@ jobs:
   postgres-quality:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_DB: storix_testing
           POSTGRES_USER: postgres
+
+          POSTGRES_PASSWORD: ci_admin_password
+
+        ports:
+          - 5433:5432
+
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      APP_ENV: testing
+      APP_DEBUG: "false"
+      APP_MAINTENANCE_DRIVER: file
+
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      DB_URL: ""
+
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BROADCAST_CONNECTION: "null"
+      BCRYPT_ROUNDS: "4"
+
+      PGSQL_TEST_APPROVED: "no"
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: >
+            mbstring, dom, curl, zip,
+            pdo_pgsql, pgsql, redis,
+            pcntl, bcmath, intl
+          coverage: none
+          tools: composer:v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Prepare Testing Environment
+        run: cp .env.example .env
+
+      - name: Validate Composer Configuration
+        run: composer validate --strict
+
+      - name: Install Composer Dependencies
+        run: |
+          composer install \
+            --prefer-dist \
+            --no-interaction \
+            --no-progress
+
+      - name: Generate Temporary Testing App Key
+        run: php artisan key:generate
+
+      - name: Install NPM Dependencies
+        run: npm ci
+
+      - name: Build Frontend Assets
+        run: npm run build
+
+      - name: Clear Cached Configuration
+        run: php artisan config:clear
+
+      - name: Validate Database Migrations
+        run: php artisan migrate --force
+
+      - name: Run Laravel Tests
+        run: php artisan test
+
+      - name: Run PostgreSQL Integration Tests
+        run: |
+          vendor/bin/phpunit \
+            -c phpunit.pgsql.xml
+
+      - name: Run PHPStan
+        run: |
+          vendor/bin/phpstan analyse \
+            --no-progress \
+            --memory-limit=1G
+
+      - name: Check Laravel Code Formatting
+        run: vendor/bin/pint --test
+
+      - name: Run Frontend Tests
+        run: node --test tests/Frontend/*.test.js
+
+      - name: Composer Security Audit
+        run: composer audit
+
+      - name: NPM Security Audit
+        run: npm audit --audit-level=high
+
+  # ==========================================
+  # STAGE 2: DEPLOY DEVELOPMENT
+  # ==========================================
+
+  deploy:
+    name: Deploy Development Backend
+    needs: test
+
+    if: >-
+      github.ref == 'refs/heads/development' &&
+      github.event_name != 'pull_request' &&
+      vars.DEV_DEPLOY_ENABLED == 'true'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    environment:
+      name: development
+      url: https://dev.pixera.in
+
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" \
+            > ~/.ssh/dev_deploy
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" \
+            > ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/dev_deploy
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload Development Environment
+        env:
+          DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEV_ENV_FILE: ${{ secrets.DEV_ENV_FILE }}
+        run: |
+          set -euo pipefail
+
+          test -n "$DEV_ENV_FILE"
+
+          printf '%s\n' "$DEV_ENV_FILE" | \
+          ssh -i ~/.ssh/dev_deploy \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "pixera-api-dev@$DEV_HOST" \
+            'umask 077; cat > "$HOME/.pixera-dev-env.pending"'
+
+      - name: Deploy Laravel Application
+=======
           POSTGRES_PASSWORD: ci_admin_only_password
         ports:
           - 5433:5432
@@ -247,11 +430,205 @@ jobs:
           printf '%s\n' "$DEV_ENV" | tr -d '\r' | ssh "${opts[@]}" "$target" "umask 077; cat > '$remote_dir/env'"
           scp "${opts[@]}" vite-build.tar.gz "$target:$remote_dir/build.tar.gz"
       - name: Deploy exact tested development commit
+
         env:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          ssh -i ~/.ssh/dev_deploy \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "pixera-api-dev@$DEV_HOST" \
+            bash -s -- "$DEPLOY_SHA" <<'DEPLOY_SCRIPT'
+
+          set -euo pipefail
+          umask 027
+
+          DEPLOY_SHA="$1"
+
+          APP_DIR="/home/pixera-api-dev/htdocs/api-dev.pixera.in"
+
+          cd "$APP_DIR"
+
+          # Verify deployment location
+          test "$(whoami)" = "pixera-api-dev"
+          test "$(pwd -P)" = "$APP_DIR"
+          test -d .git
+
+          # Prevent overlapping server deployments
+          exec 9>"$HOME/.pixera-dev-deploy.lock"
+          flock -n 9
+
+          # Verify environment file
+          test -s "$HOME/.pixera-dev-env.pending"
+
+          grep -qx 'DB_CONNECTION=pgsql' \
+            "$HOME/.pixera-dev-env.pending"
+
+          grep -qx 'DB_DATABASE=dev_database' \
+            "$HOME/.pixera-dev-env.pending"
+
+          grep -qx 'DB_USERNAME=pixera_dev_user' \
+            "$HOME/.pixera-dev-env.pending"
+
+          # Fetch only the development branch
+          git fetch origin \
+            refs/heads/development:refs/remotes/origin/development
+
+          # Do not overwrite manual code changes
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+          # Verify tested commit
+          test "$DEPLOY_SHA" = \
+            "$(git rev-parse origin/development)"
+
+          # Prepare backup directory
+          BACKUP_DIR="$HOME/dev-backups"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+
+          TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+
+          if [ -f .env ]; then
+            install -m 600 .env \
+              "$BACKUP_DIR/env-$TIMESTAMP"
+          fi
+
+          # Enable maintenance mode if installed
+          if [ -f vendor/autoload.php ]; then
+            php8.5 artisan down --retry=60
+          fi
+
+          # Deploy exact tested commit
+          git checkout --detach "$DEPLOY_SHA"
+
+          # Install development environment
+          install -m 600 \
+            "$HOME/.pixera-dev-env.pending" .env
+
+          rm "$HOME/.pixera-dev-env.pending"
+
+          # Install production dependencies
+          php8.5 "$(command -v composer)" install \
+            --no-dev \
+            --prefer-dist \
+            --no-interaction \
+            --optimize-autoloader \
+            --no-scripts
+
+          # Clear only local config cache
+          php8.5 artisan config:clear
+
+          # Verify actual database and create backup
+          export BACKUP_FILE="$BACKUP_DIR/db-$TIMESTAMP.dump"
+
+          php8.5 <<'PHP'
+          <?php
+
+          require 'vendor/autoload.php';
+
+          $app = require 'bootstrap/app.php';
+
+          $app->make(
+              Illuminate\Contracts\Console\Kernel::class
+          )->bootstrap();
+
+          $config = config('database.connections.pgsql');
+
+          if (
+              config('database.default') !== 'pgsql' ||
+              $config['database'] !== 'dev_database' ||
+              $config['username'] !== 'pixera_dev_user' ||
+              $config['host'] !== '127.0.0.1'
+          ) {
+              throw new RuntimeException(
+                  'Unsafe database configuration.'
+              );
+          }
+
+          $actual = Illuminate\Support\Facades\DB::selectOne(
+              'SELECT current_database() AS db, current_user AS usr'
+          );
+
+          if (
+              $actual->db !== 'dev_database' ||
+              $actual->usr !== 'pixera_dev_user'
+          ) {
+              throw new RuntimeException(
+                  'Unexpected database connection.'
+              );
+          }
+
+          if (!config('app.key')) {
+              throw new RuntimeException('Missing APP_KEY.');
+          }
+
+          putenv('PGPASSWORD='.$config['password']);
+
+          $command = 'pg_dump -h 127.0.0.1 -p 5432'
+              .' -U pixera_dev_user'
+              .' -d dev_database'
+              .' --no-password'
+              .' --format=custom'
+              .' --file='.escapeshellarg(getenv('BACKUP_FILE'));
+
+          passthru($command, $status);
+
+          putenv('PGPASSWORD');
+
+          if ($status !== 0) {
+              throw new RuntimeException('Database backup failed.');
+          }
+
+          echo "Development database verified and backed up.\n";
+          PHP
+
+          # Laravel package discovery
+          php8.5 artisan package:discover
+
+          # Run pending migrations only
+          php8.5 artisan migrate --force
+
+          # Build Laravel/Vite assets
+          npm ci
+          npm run build
+
+          # Refresh application caches
+          php8.5 artisan config:cache
+          php8.5 artisan route:cache
+          php8.5 artisan view:cache
+
+          # Disable maintenance mode
+          php8.5 artisan up
+
+          echo "Development deployment completed."
+
+          DEPLOY_SCRIPT
+
+      - name: Backend Health Check
+        run: |
+          curl --fail \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-delay 5 \
+            https://api-dev.pixera.in/up
+
+      - name: Deployment Summary
+        run: |
+          echo "## Pixera Development Deployment" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+          echo "- Backend: https://api-dev.pixera.in" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+          echo "- Database: dev_database" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+          echo "- Commit: ${{ github.sha }}" \
+            >> "$GITHUB_STEP_SUMMARY"
+=======
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "pixera-api-dev@$DEV_HOST" bash -s -- "$DEPLOY_SHA" ".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" <<'REMOTE'
           set -euo pipefail
@@ -371,3 +748,4 @@ jobs:
         if: always()
         run: |
           printf '## Development deployment\n- Commit: %s\n- Job status: %s\n- Database: dev_database\n' "$GITHUB_SHA" '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+
