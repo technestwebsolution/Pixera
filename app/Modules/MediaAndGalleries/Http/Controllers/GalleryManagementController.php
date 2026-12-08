@@ -7,7 +7,6 @@ namespace App\Modules\MediaAndGalleries\Http\Controllers;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
-use App\Modules\FaceRecognition\Services\FaceCollectionManager;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
@@ -37,7 +36,6 @@ final class GalleryManagementController
         RequestMemberContext $contexts,
         FaceIndexingRepository $indexing,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -109,7 +107,7 @@ final class GalleryManagementController
         }
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $recognitionEnabled = config('face_recognition.enabled') === true;
 
         $items = [];
@@ -200,7 +198,6 @@ final class GalleryManagementController
         RequestMemberContext $contexts,
         FaceIndexingRepository $indexing,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -228,7 +225,7 @@ final class GalleryManagementController
             ->first(['id', 'gallery_id', 'current_version']);
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
         $generation = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
         $counts = $indexing->galleryStateCounts($agencyId, (string) $galleryModel->id, $generation);
@@ -356,7 +353,6 @@ final class GalleryManagementController
         string $gallery,
         RequestMemberContext $contexts,
         FaceCollectionRepository $collections,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -387,7 +383,7 @@ final class GalleryManagementController
         $assetIds = $assets->pluck('id')->map(static fn ($id): string => (string) $id)->all();
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
-        $namespace = $collectionManager->defaultNamespace($providerName);
+        $namespace = $this->defaultCollectionNamespace($providerName);
         $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
 
         $statesByAssetVersion = [];
@@ -696,6 +692,15 @@ final class GalleryManagementController
             ->where('agency_id', $agencyId)
             ->where('id', $galleryId)
             ->first();
+    }
+
+    private function defaultCollectionNamespace(string $providerName): string
+    {
+        if ($providerName === 'fake') {
+            return 'fake-default';
+        }
+
+        return trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default';
     }
 
     private function uniqueSlugForAgency(string $agencyId, string $title): string

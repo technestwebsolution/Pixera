@@ -125,6 +125,37 @@ Artisan::command('demo:verification-links {--email=}', function (): int {
     return 0;
 })->purpose('Display locally captured demo email verification links without sending external emails');
 
+Artisan::command('identity:local-verification-links {--email=}', function (): int {
+    if (! app()->environment('local')) {
+        $this->error('This command runs only in local development environments.');
+
+        return 1;
+    }
+
+    $path = 'local-state/local-outbox.json';
+    if (! Storage::disk('local')->exists($path)) {
+        $this->info('No local verification links captured yet.');
+
+        return 0;
+    }
+
+    $entries = json_decode((string) Storage::disk('local')->get($path), true);
+    if (! is_array($entries)) {
+        $this->info('No valid local verification entries.');
+
+        return 0;
+    }
+
+    $filter = strtolower(trim((string) $this->option('email')));
+    if ($filter !== '') {
+        $entries = array_values(array_filter($entries, static fn (mixed $row): bool => is_array($row) && strtolower((string) ($row['email'] ?? '')) === $filter));
+    }
+
+    $this->info(json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Display locally captured local-environment email verification links without sending external emails');
+
 Schedule::command('media:reconcile-drive')
     ->everyFifteenMinutes()
     ->withoutOverlapping(10)

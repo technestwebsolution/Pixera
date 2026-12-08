@@ -224,3 +224,39 @@ test('galleries routes enforce permission boundaries and strict cross-tenant iso
         ->postJson("/api/v1/galleries/{$galleryOneId}/publish")
         ->assertNotFound();
 });
+
+test('galleries API remains functional in local environment when face recognition is disabled', function () {
+    config([
+        'face_recognition.enabled' => false,
+        'face_recognition.provider' => 'sightradar',
+        'face_recognition.allow_local_fake' => false,
+    ]);
+
+    $this->app->detectEnvironment(fn (): string => 'local');
+    try {
+        $this->get('/sanctum/csrf-cookie')->assertNoContent();
+
+        $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
+            ->getJson('/api/v1/galleries')
+            ->assertOk();
+
+        $created = $this->withHeaders([
+            'X-Pixera-Agency' => $this->agencyId,
+            'X-CSRF-TOKEN' => csrf_token(),
+        ])
+            ->postJson('/api/v1/galleries', ['title' => 'Local No-Face Event'])
+            ->assertCreated();
+
+        $gid = (string) $created->json('data.id');
+        $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
+            ->getJson("/api/v1/galleries/{$gid}")
+            ->assertOk()
+            ->assertJsonPath('data.face_recognition_module_enabled', false);
+
+        $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
+            ->getJson("/api/v1/galleries/{$gid}/assets")
+            ->assertOk();
+    } finally {
+        $this->app->detectEnvironment(fn (): string => 'testing');
+    }
+});

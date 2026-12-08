@@ -43,6 +43,25 @@ final class IdentityLifecycleGate
             && ! $this->smtpAllowed();
     }
 
+    public function localCaptureAllowed(): bool
+    {
+        if (! app()->environment('local')
+            || ! $this->enabled()
+            || config('identity.email_link_proof_approved') !== true
+            || config('identity.local_verification_capture_enabled') !== true
+            || $this->smtpAllowed()) {
+            return false;
+        }
+
+        try {
+            $host = parse_url($this->origin(), PHP_URL_HOST);
+
+            return is_string($host) && in_array($host, ['127.0.0.1', 'localhost'], true);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function origin(): string
     {
         $origin = rtrim((string) config('app.url'), '/');
