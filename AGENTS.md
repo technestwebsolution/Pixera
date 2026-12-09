@@ -11,13 +11,19 @@ Follow the five [accepted ADRs](docs/architecture/decisions/README.md), [source 
 
 Verify actual runtime and package versions rather than treating generated summaries as deployment policy. Do not reinstall Boost or install dependencies, skills, or MCP servers without approval. Preserve useful integrations and installed skills.
 
+Follow the owner-approved [Pixera global design standard](docs/development/frontend-standards.md#pixera-global-design-standard): black, white and neutral grey, centralized theme tokens and reusable components across all existing and future frontend modules. Decorative colored accents require explicit owner approval.
+
+Apply the owner-approved [full-stack delivery, design, maintainability and performance rules](docs/development/frontend-standards.md#owner-approved-delivery-and-performance-standards): actual API-backed frontend/backend delivery together; design references or explicit design approval; shared monochrome components/tokens; focused readable functions; no oversized pages/controllers, duplicated work or fabricated facts; measured performance and joint backend/frontend verification. Preserve approved existing screens and fresh tenant authorization. This maintained generation input references the single detailed standard rather than duplicating it.
+
+For Settings, follow [the shared source/activation record](docs/development/settings-module.md): tenant-scoped configuration, personal preference separation, captured agency/revision checks, permission-aware presentation, lazy active-tab loading and honest unavailable states. Wait for owner design references before visual implementation; preserve approved screens.
+
 === foundation rules ===
 
 # Laravel Boost Guidelines
 
 ## Foundational Context
 
-This application is a Laravel application running on PHP 8.4. Always use the APIs that match the installed major version of each package — do not assume a version.
+This application is a Laravel application running on PHP 8.5. Always use the APIs that match the installed major version of each package — do not assume a version.
 
 Before relying on a package's API, confirm its installed version:
 - PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.
@@ -25,7 +31,7 @@ Before relying on a package's API, confirm its installed version:
 
 ## Skills Activation
 
-This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain—don't wait until you're stuck.
+This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain — don't wait until you're stuck.
 
 ## Conventions
 

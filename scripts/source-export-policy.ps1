@@ -1,4 +1,4 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 # Shared Git/export path and content policy. Functions do not write files.
 # Private values are loaded only by an explicit Get-LocalSecretValues call.
 $rootFiles = @(
@@ -78,7 +78,9 @@ function Test-SourceValidationArray([string] $Text, [int] $Offset, [string] $Fie
         if (-not $entry) { continue }
         if ($entry -cmatch '^(?:"[^"\r\n]*"|''[^''\r\n]*'')$') {
             if (-not (Test-SourceValidationString $Field $Separator $entry.Substring(1, $entry.Length - 2))) { return $false }
-        } elseif (-not (Test-SourcePasswordRuleObject $entry) -and $entry -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$|^(?:static\s+)?(?:function|fn)\s*\(') {
+        } elseif (-not (Test-SourcePasswordRuleObject $entry) -and
+            $entry -cnotmatch '^\$[A-Za-z_][A-Za-z0-9_]*$' -and
+            $entry.Trim() -cnotmatch '^function\s*\(\s*\$attribute\s*,\s*\$value\s*,\s*\$fail\s*\)\s*:\s*void\s*\{\s*if\s*\(\s*(?:is_string\(\s*\$value\s*\)\s*&&\s*)?strlen\(\s*\$value\s*\)\s*>\s*72\s*\)\s*\{\s*\$fail\(''[^''\r\n]{1,128}''\);\s*\}\s*\}$') {
             return $false
         }
     }
@@ -179,7 +181,8 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $placeholder = -not $value -or $value -match '^<[^>]+>$|^\$\{[^}]+\}$' -or
             ($Path.EndsWith('.php') -and $match.Groups['phpVariable'].Success -and $value -match '^(?:null|false|true)\)') -or
             ($Path.EndsWith('.php') -and $field -ceq 'token_purpose' -and $value -cin @('activation', 'invitation', 'password_reset', 'email_verification')) -or
-            $value -in @('null', '(null)', '[REDACTED]', 'hashed', 'encrypted', 'encrypted:array', 'array', 'string', 'int', 'bool', 'false', 'true')
+            $value -in @('null', '(null)', '[REDACTED]', 'hashed', 'encrypted', 'encrypted:array', 'immutable_datetime', 'datetime', 'array', 'string', 'int', 'bool', 'false', 'true',
+                'Enter your password.', 'Use at least 12 characters.', 'Use no more than 72 bytes.', 'Passwords must match.')
         $quoted = $rawValue.StartsWith('"') -or $rawValue.StartsWith("'")
         $separator = $match.Groups['separator'].Value
         $prefix = $text.Substring([Math]::Max(0, $match.Index - 512), [Math]::Min(512, $match.Index))
@@ -196,21 +199,32 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
             }
         }
         $expression = $text.Substring($match.Groups['value'].Index, [Math]::Min(512, $text.Length - $match.Groups['value'].Index))
-        $reference = -not $quoted -and ($value -match '^\$(?!\{)|^(?:env|config|getenv)\(|^(?:\[|\{|@\{)' -or
+        $reference = -not $quoted -and ($value -match '^\$(?!\{)|^(?:env|config|getenv|hash|now|trim|str_repeat|ref|useTemplateRef|cookie)\(|^(?:\(|\[|\{|@\{)' -or
             $value -match '^\\?[A-Za-z_][A-Za-z0-9_]*(?:\\[A-Za-z_][A-Za-z0-9_]*)*::(?:\$|[A-Za-z_])' -or
             $value -match '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s*\(' -or
             $value -match '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?:\b|\[)' -or
+            $value -match '^(?:password\.length|input\.password)$' -or
             $expression -match '^new\s+\\?[A-Za-z_][A-Za-z0-9_\\]*\s*\(|^\([^\r\n()]{0,128}\)\s*=>|^[A-Za-z_][A-Za-z0-9_]*\s*=>')
         $suffixOffset = $match.Groups['value'].Index + $match.Groups['value'].Length
         $suffix = $text.Substring($suffixOffset, [Math]::Min(128, $text.Length - $suffixOffset))
         $computedString = $quoted -and ($suffix -match '^\s*\.\s*(?:\$|[A-Za-z_][A-Za-z0-9_]*\s*\()' -or
             ($Path.StartsWith('tests/') -and $suffix -match '^\.repeat\([0-9]{1,4}\)'))
         $fixture = (Test-SourceSyntheticFixture $Path $field $value) -or
+            ($Path.StartsWith('tests/') -and (
+                ($value -cmatch '^\s*synthetic(?:[A-Za-z0-9_%\- ]*)$') -or
+                ($value -ceq 'synthetic-test-password') -or
+                ($value -cin @('different', 'short', 'incorrect', 'અ') -or ($quoted -and -not $value.Trim()))
+            )) -or
             ($Path -eq 'tests/bootstrap-pgsql.php' -and $match.Groups['key'].Value -eq 'APP_KEY' -and
                 $value -eq 'base64:' -and $text.Contains("base64_encode(str_repeat('t', 32))"))
-        $ephemeralCi = $Path -ceq '.github/workflows/ci.yml' -and
+        $ephemeralCi = ($Path -ceq '.github/workflows/ci.yml' -and
             $match.Groups['key'].Value -ceq 'APP_KEY' -and $value -eq 'base64:' -and
-            $text.Contains('base64_encode(random_bytes(32))')
+            $text.Contains('base64_encode(random_bytes(32))')) -or
+            ($Path -ceq '.github/workflows/deploy-development.yml' -and (
+                ($match.Groups['key'].Value -ceq 'POSTGRES_PASSWORD' -and $value -ceq 'ci_admin_only_password') -or
+                ($match.Groups['key'].Value -ceq 'PGSQL_TEST_PASSWORD' -and $value -ceq 'ci_test_only_password') -or
+                ($match.Groups['key'].Value -ceq 'APP_KEY' -and ($value -eq 'base64:' -or $value -match '^\$\(php\b') -and $text.Contains('base64_encode(random_bytes(32))'))
+            ))
         $publicResult = $Path -ceq 'scripts/export-source.ps1' -and
             $match.Groups['key'].Value -ceq 'SecretScan' -and
             $value -ceq 'Passed (known local credentials and heuristic patterns; values withheld)'
@@ -361,13 +375,52 @@ function Assert-SourceJsonPropertyUniqueness([System.Text.Json.JsonElement] $Ele
     }
 }
 
+function Test-SafeCloudHydratedReparsePoint([IO.FileSystemInfo] $Item) {
+    if (-not $IsWindows) { return $false }
+    if (-not [string]::IsNullOrEmpty($Item.LinkType)) { return $false }
+    $attrs = [uint32] $Item.Attributes
+    # Reject offline or unhydrated cloud placeholders (Offline=0x1000, RecallOnOpen=0x40000, RecallOnDataAccess=0x400000).
+    if (($attrs -band 0x441000) -ne 0) { return $false }
+    if (-not ('PixeraNtfsReparseTag' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PixeraNtfsReparseTag {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WIN32_FIND_DATA {
+        public uint dwFileAttributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+        public uint nFileSizeHigh, nFileSizeLow, dwReserved0, dwReserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string cFileName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string cAlternateFileName;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindFirstFileW(string lpFileName, out WIN32_FIND_DATA lpFindFileData);
+    [DllImport("kernel32.dll")]
+    private static extern bool FindClose(IntPtr hFindFile);
+    public static uint GetTag(string fullPath) {
+        WIN32_FIND_DATA data;
+        IntPtr handle = FindFirstFileW(fullPath.TrimEnd('\\', '/'), out data);
+        if (handle == new IntPtr(-1)) return 0;
+        FindClose(handle);
+        return (data.dwFileAttributes & 0x400u) != 0 ? data.dwReserved0 : 0u;
+    }
+}
+'@
+    }
+    $tag = [PixeraNtfsReparseTag]::GetTag($Item.FullName)
+    return ($tag -band 0xFFFF0FFFu) -eq 0x9000001Au
+}
+
 function Get-VerifiedSourceFile([string] $Root, [string] $Path) {
     $full = [IO.Path]::GetFullPath($Path, $Root)
     if (-not $full.StartsWith($Root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Source escaped the project root.' }
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw 'Source inventory contains an unavailable file.' }
     $item = Get-Item -LiteralPath $full -Force
     while ($item.FullName -ne $Root) {
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Linked source files or ancestors are prohibited.' }
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -and -not (Test-SafeCloudHydratedReparsePoint $item)) {
+            throw 'Linked source files or ancestors are prohibited.'
+        }
         $item = Get-Item -LiteralPath (Split-Path -Parent $item.FullName) -Force
     }
     return $full

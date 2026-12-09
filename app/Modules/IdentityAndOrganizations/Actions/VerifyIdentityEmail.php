@@ -12,6 +12,7 @@ use App\Modules\IdentityAndOrganizations\Services\IdentityLifecycleGate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
@@ -41,8 +42,18 @@ final class VerifyIdentityEmail
                 $relative = URL::temporarySignedRoute('identity.verification', $expires, ['id' => $user->id, 'hash' => sha1($user->getEmailForVerification()), 'nonce' => $nonce], absolute: false);
                 if ($this->gate->smtpAllowed()) {
                     DeliverIdentityMail::dispatch('email_verification', (string) $user->id, $hash, $relative)->afterCommit();
+                    $this->audit->identity(null, 'email.verification_requested', 'user', (string) $user->id);
+                } elseif ($this->gate->demoLocalCaptureAllowed() || $this->gate->localCaptureAllowed()) {
+                    DB::table('identity_email_verifications')->where('user_id', $user->id)->update([
+                        'delivery_status' => 'transport_accepted',
+                        'transport_accepted_at' => now(),
+                    ]);
+                    $outboxPath = $this->gate->demoLocalCaptureAllowed() ? 'demo-state/local-outbox.json' : 'local-state/local-outbox.json';
+                    $this->captureLocalDemoLink($user->email, $relative, $expires->toIso8601String(), $outboxPath);
+                    $this->audit->identity(null, 'email.verification_captured_local', 'user', (string) $user->id);
+                } else {
+                    $this->audit->identity(null, 'email.verification_requested', 'user', (string) $user->id);
                 }
-                $this->audit->identity(null, 'email.verification_requested', 'user', (string) $user->id);
             });
         }, 200000);
     }
@@ -90,6 +101,35 @@ final class VerifyIdentityEmail
             DB::table('identity_email_verifications')->where('user_id', $id)->delete();
             $this->audit->identity($id, 'email.verification_completed', 'user', (string) $id);
         });
+    }
+
+    private function captureLocalDemoLink(
+        string $email,
+        #[\SensitiveParameter] string $relative,
+        string $expiresAt,
+        string $path = 'demo-state/local-outbox.json',
+    ): void {
+        $entries = [];
+        if (Storage::disk('local')->exists($path)) {
+            $decoded = json_decode((string) Storage::disk('local')->get($path), true);
+            if (is_array($decoded)) {
+                $entries = array_values(array_filter($decoded, static fn (mixed $item): bool => is_array($item) && ($item['email'] ?? '') !== $email));
+            }
+        }
+
+        $entries[] = [
+            'email' => $email,
+            'purpose' => 'email_verification',
+            'verify_url' => $this->gate->origin().'/verify-email#'.http_build_query(['verification' => $relative]),
+            'expires_at' => $expiresAt,
+            'captured_at' => now()->toIso8601String(),
+        ];
+
+        if (count($entries) > 25) {
+            $entries = array_slice($entries, -25);
+        }
+
+        Storage::disk('local')->put($path, json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
     private function invalid(): never

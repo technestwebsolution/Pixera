@@ -6,15 +6,21 @@ import AgencySelector from './components/auth/AgencySelector.vue';
 import { computed, ref, reactive, watch } from 'vue';
 import IdentityLifecyclePage from './features/auth/pages/IdentityLifecyclePage.vue';
 import { isLifecyclePath, takeLifecycleProof } from './features/auth/identityLifecycle.js';
+import GuestGalleryPage from './features/guestGallery/pages/GuestGalleryPage.vue';
 import UiCard from './components/ui/UiCard.vue';
 import LoadingIndicator from './components/ui/LoadingIndicator.vue';
 import UiButton from './components/ui/UiButton.vue';
 import { createIdentityApi } from './services/identityApi.js';
+import { createStorageApi } from './services/storageApi.js';
+import { createGalleryApi } from './services/galleryApi.js';
+import { createGuestGalleryApi, takeShareCredentialFragment } from './services/guestGalleryApi.js';
 import { useIdentitySession } from './composables/useIdentitySession.js';
 
 const DashboardLayout = defineAsyncComponent(() => import('./layouts/DashboardLayout.vue'));
 const DashboardPage = defineAsyncComponent(() => import('./features/dashboard/pages/DashboardPage.vue'));
 const AdministrationPage = defineAsyncComponent(() => import('./features/administration/pages/AdministrationPage.vue'));
+const GalleryListPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryListPage.vue'));
+const GalleryDetailPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryDetailPage.vue'));
 
 const QuotationsWorkspace = defineAsyncComponent(() => import('./features/quotations/QuotationsWorkspace.vue'));
 const ClientsWorkspace = defineAsyncComponent(() => import('./features/clients/ClientsWorkspace.vue'));
@@ -37,7 +43,30 @@ const runtimeEnabled = document.getElementById('app').dataset.runtimeEnabled ===
 const api = createIdentityApi({ enabled: runtimeEnabled });
 const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('preview');
 const DevelopmentPreview = import.meta.env.DEV ? defineAsyncComponent(() => import('./previews/DevelopmentPreview.vue')) : null;
-const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview, initialPath: window.location.pathname + window.location.search,
+const storageEnabled = document.querySelector('meta[name="pixera-storage-enabled"]')?.content === 'true';
+const recognitionEnabled = document.querySelector('meta[name="pixera-face-recognition-enabled"]')?.content === 'true';
+const shareMatch = window.location.pathname.match(/^\/g\/([A-Za-z0-9_-]{12,64})\/?$/);
+const guestShareReference = shareMatch ? shareMatch[1] : '';
+const guestShareCredential = guestShareReference ? takeShareCredentialFragment(window.location, window.history) : '';
+const galleryMatch = window.location.pathname.match(/^\/gallery\/([0-9a-f-]+)\/?$/i);
+const guestGalleryId = galleryMatch ? galleryMatch[1] : '';
+const guestQuery = galleryMatch ? new URLSearchParams(window.location.search) : null;
+const guestInitialAgencyId = guestQuery?.get('agency_id') || '';
+const isGuestRoute = Boolean(guestShareReference || guestGalleryId);
+const guestGalleryApi = createGuestGalleryApi({
+    enabled: storageEnabled || recognitionEnabled,
+    recognitionEnabled,
+});
+const storageApi = createStorageApi({
+    enabled: runtimeEnabled && storageEnabled,
+    faceIndexingEnabled: runtimeEnabled && recognitionEnabled,
+    agencyId: () => dashboard.value?.agency?.id || null,
+});
+const galleryApi = createGalleryApi({
+    enabled: runtimeEnabled,
+    agencyId: () => dashboard.value?.agency?.id || null,
+});
+const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
     onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
@@ -46,16 +75,44 @@ const clientsPath = computed(() => /^\/clients(?:\/|\?|$)/.test(page.value));
 const leadsPath = computed(() => page.value === '/leads' || page.value.startsWith('/leads/') || page.value.startsWith('/leads?'));
 const settingsPath = computed(() => page.value === '/settings' || page.value.startsWith('/settings/'));
 const workforcePath = computed(() => page.value === '/crew' || page.value.startsWith('/crew/'));
+const activeGalleryId = computed(() => {
+    const match = page.value.match(/^\/galleries\/([0-9a-f-]+)\/?$/i);
+    return match ? match[1] : '';
+});
+const pageTitle = computed(() => {
+    if (page.value === '/dashboard') return 'Dashboard';
+    if (quotationsPath.value) return 'Quotations';
+    if (clientsPath.value) return 'Clients';
+    if (leadsPath.value) return 'Leads';
+    if (workforcePath.value) return page.value.startsWith('/crew/attendance') ? 'Attendance' : 'Crew';
+    if (settingsPath.value) return page.value === '/settings/google-drive' ? 'Studio settings & Google Drive' : 'Settings';
+    if (page.value === '/galleries/create') return 'Create gallery';
+    if (page.value === '/galleries') return 'Galleries';
+    if (activeGalleryId.value) return 'Gallery details';
+    return 'Agency administration';
+});
 watch(page, (current,previous) => { if(isLifecyclePath(previous) && !isLifecyclePath(current)) clearLifecycleProof(); });
 function popState() { if (dirty.value && !window.confirm('Discard unsaved changes?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname + window.location.search); }
 function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved changes?')) return; dirty.value = false; switchAgency(); }
 window.addEventListener('popstate', popState);
-onMounted(() => session.restore());
+onMounted(() => {
+    if (!isGuestRoute) {
+        session.restore();
+    }
+});
 onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeEventListener('popstate', popState); });
 </script>
 
 <template>
     <DevelopmentPreview v-if="preview" />
+    <GuestGalleryPage
+        v-else-if="isGuestRoute"
+        :guest-api="guestGalleryApi"
+        :share-reference="guestShareReference"
+        :initial-share-credential="guestShareCredential"
+        :gallery-id="guestGalleryId"
+        :initial-agency-id="guestInitialAgencyId"
+    />
     <main v-else-if="checking" class="session-loading" role="status"><LoadingIndicator />Checking your workspace…</main>
     <template v-else>
         <p v-if="notice && user && dashboard" class="success-callout" role="status">{{ notice }}</p><div v-if="logoutFailed" class="global-notice" role="alert">{{ error }} <UiButton :loading="busy" @click="logout">Retry sign out</UiButton></div>
@@ -70,7 +127,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :user-label="dashboard.user.name"
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
-            :title="page === '/dashboard' ? 'Dashboard' : quotationsPath ? 'Quotations' : clientsPath ? 'Clients' : leadsPath ? 'Leads' : settingsPath ? 'Settings' : workforcePath ? (page.startsWith('/crew/attendance') ? 'Attendance' : 'Crew') : 'Agency administration'"
+            :title="pageTitle"
             :interactive="true"
             :working="busy"
             @navigate="safeNavigate"
@@ -108,6 +165,23 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []"
                 :enabled="settingsEnabled" :attendance-preferences="attendancePreferences"
                 @navigate="safeNavigate" @dirty="dirty = $event"
+            />
+            <GalleryListPage
+                v-else-if="page === '/galleries' || page === '/galleries/create'"
+                :gallery-api="galleryApi"
+                :page="page"
+                :capabilities="dashboard.capabilities || []"
+                @navigate="safeNavigate"
+                @expired="session.restore(page)"
+            />
+            <GalleryDetailPage
+                v-else-if="activeGalleryId"
+                :gallery-api="galleryApi"
+                :storage-api="storageApi"
+                :gallery-id="activeGalleryId"
+                :capabilities="dashboard.capabilities || []"
+                @navigate="safeNavigate"
+                @expired="session.restore(page)"
             />
             <AdministrationPage
                 v-else

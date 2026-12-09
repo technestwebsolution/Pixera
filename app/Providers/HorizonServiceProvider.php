@@ -3,17 +3,20 @@
 namespace App\Providers;
 
 use Illuminate\Support\Facades\Gate;
-use Laravel\Horizon\Horizon;
-use Laravel\Horizon\HorizonApplicationServiceProvider;
+use Illuminate\Support\ServiceProvider;
 
-class HorizonServiceProvider extends HorizonApplicationServiceProvider
+class HorizonServiceProvider extends ServiceProvider
 {
     /**
-     * Bootstrap services.
+     * Bootstrap application services.
      */
     public function boot(): void
     {
-        Gate::define('viewHorizon', fn () => false);
-        Horizon::auth(fn () => Gate::allows('viewHorizon'));
+        Gate::define('viewHorizon', fn (): bool => false);
+
+        $horizon = 'Laravel\\Horizon\\Horizon';
+        if (class_exists($horizon) && is_callable([$horizon, 'auth'])) {
+            $horizon::auth(fn (): bool => Gate::allows('viewHorizon'));
+        }
     }
 }

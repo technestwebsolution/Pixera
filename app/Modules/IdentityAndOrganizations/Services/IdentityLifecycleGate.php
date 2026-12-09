@@ -34,11 +34,42 @@ final class IdentityLifecycleGate
         return $this->enabled() && config('identity.email_link_proof_approved') === true && config('identity.smtp_sending_enabled') === true && config('identity.delivery_mode') === 'smtp';
     }
 
+    public function demoLocalCaptureAllowed(): bool
+    {
+        return app()->environment('demo')
+            && $this->enabled()
+            && config('identity.email_link_proof_approved') === true
+            && config('identity.demo_local_verification_enabled') === true
+            && ! $this->smtpAllowed();
+    }
+
+    public function localCaptureAllowed(): bool
+    {
+        if (! app()->environment('local')
+            || ! $this->enabled()
+            || config('identity.email_link_proof_approved') !== true
+            || config('identity.local_verification_capture_enabled') !== true
+            || $this->smtpAllowed()) {
+            return false;
+        }
+
+        try {
+            $host = parse_url($this->origin(), PHP_URL_HOST);
+
+            return is_string($host) && in_array($host, ['127.0.0.1', 'localhost'], true);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function origin(): string
     {
         $origin = rtrim((string) config('app.url'), '/');
         $parts = parse_url($origin);
-        if (! is_array($parts) || ! in_array($parts['scheme'] ?? '', app()->environment(['local', 'testing']) ? ['http', 'https'] : ['https'], true) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment']) || ! empty($parts['path'])) {
+        $httpPermitted = app()->environment(['local', 'testing'])
+            || (app()->environment('demo') && is_array($parts) && in_array($parts['host'] ?? '', ['127.0.0.1', 'localhost'], true));
+
+        if (! is_array($parts) || ! in_array($parts['scheme'] ?? '', $httpPermitted ? ['http', 'https'] : ['https'], true) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment']) || ! empty($parts['path'])) {
             throw new \LogicException('Unsupported identity origin.');
         }
 

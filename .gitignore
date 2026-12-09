@@ -1,11 +1,14 @@
 *.log
 .DS_Store
 .env
+.env.dev
 .env.backup
 .env.production
 .env.*
 !.env.example
 !.env.testing.pgsql.example
+composer.windows.json
+composer.windows.lock
 
 # Private credentials and key material
 *.pem

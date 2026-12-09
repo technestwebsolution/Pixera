@@ -12,6 +12,7 @@ use App\Modules\Finance\Contracts\AcceptedQuotation;
 use App\Modules\Finance\Contracts\QuotationReads;
 use App\Modules\Finance\Repositories\QuotationRepository;
 use App\Modules\Finance\Services\AcceptedQuoteSnapshot;
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -33,6 +34,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        if ($this->app->runningInConsole() && PHP_OS_FAMILY === 'Windows' && class_exists(ServeCommand::class)) {
+            ServeCommand::$passthroughVariables = array_values(array_unique([
+                ...ServeCommand::$passthroughVariables,
+                'TMP',
+                'TEMP',
+                'TMPDIR',
+                'USERPROFILE',
+                'SYSTEMROOT',
+            ]));
+        }
     }
 }
