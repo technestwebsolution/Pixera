@@ -15,7 +15,7 @@ class HorizonServiceProvider extends ServiceProvider
         Gate::define('viewHorizon', fn (): bool => false);
 
         $horizon = 'Laravel\\Horizon\\Horizon';
-        if (class_exists($horizon) && is_callable([$horizon, 'auth'])) {
+        if (class_exists($horizon)) {
             $horizon::auth(fn (): bool => Gate::allows('viewHorizon'));
         }
     }

@@ -11,26 +11,13 @@ on:
         description: Run pending development database migrations
         type: boolean
         required: true
-        default: true
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: pixera-development-${{ github.ref }}
-  cancel-in-progress: false
-
-jobs:
-  # ==========================================
-  # STAGE 1: TEST AND VALIDATE
-  # ==========================================
-
-  test:
-    name: Tests and Build Validation
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-  group: pixera-dev-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -197,7 +184,7 @@ jobs:
 
   deployment-preflight:
     needs: [backend-quality, postgres-quality, frontend-quality]
-    if: github.ref == 'refs/heads/development' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: development
@@ -233,7 +220,7 @@ jobs:
 
   deploy:
     needs: [deployment-preflight]
-    if: github.ref == 'refs/heads/development' && github.event_name != 'pull_request' && vars.DEV_DEPLOY_ENABLED == 'true'
+    if: github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch' && vars.DEV_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -274,7 +261,7 @@ jobs:
         env:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
-          RUN_MIGRATIONS: ${{ github.event_name != 'workflow_dispatch' || inputs.run_migrations }}
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

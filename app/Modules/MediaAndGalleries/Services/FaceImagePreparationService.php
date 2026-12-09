@@ -250,9 +250,7 @@ final class FaceImagePreparationService
             }
 
             try {
-                if (! imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH)) {
-                    throw new MediaAccessException('Failed resizing image for face recognition preparation.');
-                }
+                imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH);
 
                 $quality = max(75, min(96, (int) config('face_recognition.indexing.jpeg_quality', 90)));
                 if (! imagejpeg($canvas, $destinationFullPath, $quality)) {

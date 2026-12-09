@@ -138,7 +138,7 @@ final class LeadRepository implements LeadReads
     {
         $lead = (clone $this->listing($actor, ['archived' => $this->query($actor)->where('id', $id)->whereNotNull('archived_at')->exists()]))
             ->where('l.id', $id)->addSelect('l.notes', 'l.outcome_reason')->first();
-        abort_unless($lead, 404);
+        abort_unless($lead !== null, 404);
 
         return ['lead' => $lead,
             'activities' => DB::table('crm_lead_activities')->where('agency_id', $actor->agencyReference)->where('lead_id', $id)

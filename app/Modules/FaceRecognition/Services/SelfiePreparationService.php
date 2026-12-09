@@ -218,9 +218,7 @@ final class SelfiePreparationService
             }
 
             try {
-                if (! imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH)) {
-                    throw new MediaAccessException('Failed resizing selfie image cleanly.');
-                }
+                imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH);
 
                 $quality = max(75, min(95, $quality));
                 if (! imagejpeg($canvas, $destinationFullPath, $quality)) {

@@ -52,7 +52,7 @@ final class QuotationWrites
             $this->checkDocument($actor, $input['definition']);
             $year = (int) substr($this->records->today($actor), 0, 4);
             $counter = DB::table('finance_quote_sequences')->where('agency_id', $actor->agencyReference)->where('year', $year)->first();
-            $serial = $counter?->next_number ?? 1;
+            $serial = $counter->next_number ?? 1;
             DB::table('finance_quote_sequences')->updateOrInsert(['agency_id' => $actor->agencyReference, 'year' => $year], ['next_number' => $serial + 1]);
             $id = (string) Str::uuid();
             DB::table('finance_quotations')->insert($this->fields($input, $contacts) + ['id' => $id, 'agency_id' => $actor->agencyReference, 'number' => sprintf('QT-%d-%04d', $year, $serial), 'request_key' => $input['request_key'], 'request_hash' => $hash, 'created_by' => $actor->principalReference, 'updated_by' => $actor->principalReference, 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);

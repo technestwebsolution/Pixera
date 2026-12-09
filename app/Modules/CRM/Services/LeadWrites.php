@@ -103,7 +103,7 @@ final class LeadWrites
             'archive' => 'leads.archive', 'restore' => 'leads.restore', 'note' => 'leads.notes.create'][$operation] ?? 'leads.follow-ups.manage';
         $this->run($actor, $permission, function () use ($actor, $id, $operation, $input, $followId): void {
             $record = $this->records->query($actor)->where('id', $id)->first();
-            abort_unless($record, 404);
+            abort_unless($record !== null, 404);
             abort_unless((int) $record->revision === (int) $input['expected_revision'], 409, 'This lead changed. Reload before saving.');
             abort_if($record->archived_at !== null && $operation !== 'restore', 409, 'Restore the lead before editing.');
             $changes = match ($operation) {

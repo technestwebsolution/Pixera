@@ -9,6 +9,7 @@ use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use App\Modules\Workforce\Contracts\BookingSchedule;
 use App\Modules\Workforce\Repositories\WorkforceRecords;
 use Carbon\CarbonImmutable;
+use stdClass;
 
 final class Schedule
 {
@@ -42,9 +43,9 @@ final class Schedule
         $leave = $this->records->leave($actor)->where('status', 'approved')
             ->whereIn('membership_id', $people->pluck('id'))->where('from_date', '<=', $to)->where('to_date', '>=', $from)
             ->get(['membership_id', 'from_date', 'to_date'])->groupBy('membership_id');
-        $people->through(function (object $person) use ($leave): array {
+        $people->through(function (stdClass $person) use ($leave): array {
             return ['id' => $person->id, 'name' => $person->name,
-                'leave' => $leave->get($person->id, collect())->map(fn (object $row): array => [
+                'leave' => $leave->get($person->id, collect())->map(fn (stdClass $row): array => [
                     'from' => $row->from_date, 'to' => $row->to_date,
                 ])->all()];
         });

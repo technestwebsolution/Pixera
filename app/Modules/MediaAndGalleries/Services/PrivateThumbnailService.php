@@ -550,9 +550,7 @@ final class PrivateThumbnailService
                     }
                 }
 
-                if (! imagecopyresampled($canvas, $image, 0, 0, 0, 0, $newW, $newH, $origW, $origH)) {
-                    throw new MediaAccessException('Failed resampling image into thumbnail canvas.');
-                }
+                imagecopyresampled($canvas, $image, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
 
                 if ($targetMime === 'image/webp' && ! function_exists('imagewebp')) {
                     throw new MediaAccessException('WebP encoding is unavailable in GD.');

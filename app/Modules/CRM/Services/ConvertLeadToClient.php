@@ -31,7 +31,6 @@ final class ConvertLeadToClient
 
                 return $this->records->find($actor, $lead->client_id);
             }
-            abort_if($lead->archived_at !== null, 409);
             abort_unless((int) $lead->revision === (int) $input['expected_revision'], 409);
             if (! empty($input['client_id'])) {
                 $client = $this->records->find($actor, $input['client_id']);

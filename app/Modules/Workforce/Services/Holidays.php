@@ -30,7 +30,7 @@ final class Holidays
                 return;
             }
             $record = (clone $query)->where('id', $id)->first();
-            abort_unless($record, 404);
+            abort_unless($record !== null, 404);
             abort_unless((int) $record->revision === (int) $input['expected_revision'], 409);
             $changes = ['revision' => $record->revision + 1];
             if (isset($input['date'])) {

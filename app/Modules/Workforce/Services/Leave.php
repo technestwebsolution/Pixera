@@ -77,7 +77,7 @@ final class Leave
             $query = $this->records->leave($actor)->where('id', $id)
                 ->where('membership_id', $status === 'cancelled' ? '=' : '<>', $actor->membershipReference);
             $record = (clone $query)->first();
-            abort_unless($record, 404);
+            abort_unless($record !== null, 404);
             abort_unless($record->status === 'pending' && (int) $record->revision === $revision, 409);
 
             $query->update(['status' => $status, 'revision' => $revision + 1]);

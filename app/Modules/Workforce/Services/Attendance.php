@@ -91,7 +91,7 @@ final class Attendance
         $this->mutation->run($actor, 'attendance.record', function () use ($actor, $id): void {
             $session = $this->records->attendance($actor)->where('membership_id', $actor->membershipReference)->where('id', $id);
             $current = (clone $session)->first();
-            abort_unless($current, 404);
+            abort_unless($current !== null, 404);
             if ($current->checked_out_at !== null) {
                 return;
             }
