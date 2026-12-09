@@ -7,6 +7,7 @@ import EmptyState from '../../../components/ui/EmptyState.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
 import FaceIndexingProgressCard from '../../administration/components/FaceIndexingProgressCard.vue';
+import GoogleDriveSettingsCard from '../../administration/components/GoogleDriveSettingsCard.vue';
 import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import {
     formatGalleryDate,
@@ -386,11 +387,7 @@ onBeforeUnmount(() => {
                             <h3>Event photographs</h3>
                             <p class="gallery-subtitle">Click any photograph to open high-resolution preview with keyboard navigation.</p>
                         </div>
-                        <div class="admin-actions">
-                            <UiButton variant="secondary" @click="emit('navigate', '/settings/google-drive')">
-                                {{ gallery.google_drive_connected ? 'Manage Drive import' : 'Connect Google Drive' }}
-                            </UiButton>
-                        </div>
+                        <div class="admin-actions"><span class="status-pill">{{ gallery.google_drive_connected ? 'Google Drive connected' : 'Connect Drive below' }}</span></div>
                     </div>
 
                     <EmptyState
@@ -430,6 +427,13 @@ onBeforeUnmount(() => {
                         />
                     </template>
                 </UiCard>
+                <GoogleDriveSettingsCard
+                    v-if="storageApi"
+                    :storage-api="storageApi"
+                    :can-view="canView"
+                    :can-manage="canManage"
+                    :gallery-id="galleryId"
+                />
             </template>
 
             <!-- TAB 2: AI SEARCH -->

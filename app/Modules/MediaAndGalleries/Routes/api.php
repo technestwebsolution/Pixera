@@ -105,6 +105,9 @@ if (config('media.google_drive.enabled') === true) {
         Route::post('galleries/{gallery}/drive-folder/link', [$gallery, 'linkFolder'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/drive-folder/create', [$gallery, 'createFolder'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
         Route::post('galleries/{gallery}/drive-folder/import', [$gallery, 'importFolder'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid('gallery');

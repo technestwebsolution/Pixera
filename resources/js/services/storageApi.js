@@ -87,8 +87,8 @@ export function createStorageApi({
         status: () => request('/api/v1/integrations/google-drive/status'),
         connect: (returnTo = '/settings/agency') => request('/api/v1/integrations/google-drive/connect', 'POST', { return_to: returnTo }),
         disconnect: () => request('/api/v1/integrations/google-drive/connection', 'DELETE'),
-        folders: (parentId = 'root', cursor = null) => {
-            const params = new URLSearchParams({ parent_id: parentId });
+        folders: (parentId = 'root', cursor = null, pageSize = 50) => {
+            const params = new URLSearchParams({ parent_id: parentId, page_size: String(pageSize) });
             if (cursor) params.set('cursor', cursor);
             return request('/api/v1/integrations/google-drive/folders?' + params.toString());
         },
@@ -97,6 +97,8 @@ export function createStorageApi({
                 external_folder_id: externalFolderId,
                 folder_name: folderName,
             }),
+        createFolder: (galleryId, folderName) =>
+            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/create`, 'POST', { folder_name: folderName }),
         importFolder: (galleryId, linkedFolderId, cursor = null) =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/import`, 'POST', {
                 linked_folder_id: linkedFolderId,
@@ -104,10 +106,43 @@ export function createStorageApi({
             }),
         createUploadIntent: (galleryId, metadata) =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents`, 'POST', metadata),
-        uploadFile: (galleryId, intentId, file) => {
+        uploadFile: (galleryId, intentId, file, { onProgress, signal } = {}) => {
             const form = new FormData();
             form.append('file', file);
-            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`, 'POST', form);
+            if (typeof onProgress !== 'function' && !signal) {
+                return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`, 'POST', form);
+            }
+
+            return new Promise(async (resolve, reject) => {
+                const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+                const currentAgency = agencyId();
+                if (currentAgency) headers['X-Pixera-Agency'] = currentAgency;
+                try {
+                    const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
+                    if (!csrf.ok) throw new StorageApiError(csrf.status, 'Session initialization failed. Please try again.');
+                    const xsrfEntry = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
+                    if (!xsrfEntry) throw new StorageApiError(419, 'Session initialization failed. Refresh the page and try again.');
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('POST', `/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`);
+                    xhr.withCredentials = true;
+                    Object.entries({ ...headers, 'X-XSRF-TOKEN': decodeURIComponent(xsrfEntry.slice('XSRF-TOKEN='.length)) }).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+                    xhr.upload.onprogress = event => {
+                        if (event.lengthComputable && typeof onProgress === 'function') onProgress(event.loaded, event.total);
+                    };
+                    xhr.onload = () => {
+                        let payload = {};
+                        try { payload = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { /* malformed provider response */ }
+                        if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+                        else reject(new StorageApiError(xhr.status, payload.message || 'Storage operation failed.', payload.code || ''));
+                    };
+                    xhr.onerror = () => reject(new StorageApiError(0, 'Unable to reach Pixera storage service.'));
+                    xhr.onabort = () => reject(new StorageApiError(0, 'Upload cancelled.'));
+                    if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true });
+                    xhr.send(form);
+                } catch (error) {
+                    reject(error instanceof StorageApiError ? error : new StorageApiError(0, 'Unable to reach Pixera storage service.'));
+                }
+            });
         },
         syncStatus: galleryId =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-sync/status`),
