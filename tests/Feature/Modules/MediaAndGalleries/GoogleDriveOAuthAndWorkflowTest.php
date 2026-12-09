@@ -106,6 +106,66 @@ test('Google Drive routes and OAuth fail closed when disabled', function () {
         ->assertJsonPath('data.status', 'disabled');
 });
 
+test('keeps the signed-in browser session through Google Drive consent', function () {
+    config([
+        'sanctum.stateful' => ['localhost:8000'],
+        'media.google_drive.frontend_url' => 'http://localhost:8000',
+    ]);
+    Http::fake([
+        'https://oauth2.googleapis.com/token' => Http::response([
+            'access_token' => 'synthetic-access-token',
+            'refresh_token' => 'synthetic-refresh-token',
+            'scope' => 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file',
+        ]),
+        'https://openidconnect.googleapis.com/v1/userinfo' => Http::response(['sub' => 'synthetic-google-sub']),
+    ]);
+
+    $sessionCookie = (string) config('session.cookie');
+    $origin = 'http://localhost:8000';
+    $settingsUrl = $origin.'/settings/google-drive';
+    $this->flushHeaders()->withHeader('Origin', $origin);
+    $login = $this->postJson($origin.'/api/v1/auth/session', [
+        'email' => $this->owner->email,
+        'password' => 'synthetic-long-password',
+    ])->assertOk();
+    $this->withUnencryptedCookie($sessionCookie, $login->getCookie($sessionCookie, false)->getValue());
+    Auth::forgetGuards();
+    session()->flush();
+    $select = $this->putJson($origin.'/api/v1/auth/agency-context', ['agency_id' => $this->agencyId])->assertOk();
+    $selectedSessionId = $select->getCookie($sessionCookie)->getValue();
+    $this->withUnencryptedCookie($sessionCookie, $select->getCookie($sessionCookie, false)->getValue());
+    Auth::forgetGuards();
+    session()->flush();
+    $connect = $this->withHeader('X-Pixera-Agency', $this->agencyId)
+        ->postJson($origin.'/api/v1/integrations/google-drive/connect', [
+            'return_to' => '/settings/google-drive',
+        ])->assertCreated()->assertCookie($sessionCookie, $selectedSessionId);
+
+    $state = extractStateFromAuthUrl((string) $connect->json('data.authorization_url'));
+    $callbackUrl = $origin.'/api/v1/integrations/google-drive/callback?state='.urlencode($state).'&code=synthetic-code';
+    $this->flushHeaders()->withUnencryptedCookie($sessionCookie, '');
+    Auth::forgetGuards();
+    session()->flush();
+    $this->getJson($callbackUrl)->assertUnauthorized();
+    Http::assertNothingSent();
+
+    $this->withUnencryptedCookie($sessionCookie, $connect->getCookie($sessionCookie, false)->getValue());
+    Auth::forgetGuards();
+    session()->flush();
+    $callback = $this->get($callbackUrl)->assertRedirect($settingsUrl.'?drive_status=connected');
+    Http::assertSentCount(2);
+
+    $this->withUnencryptedCookie($sessionCookie, $callback->getCookie($sessionCookie, false)->getValue());
+    Auth::forgetGuards();
+    session()->flush();
+    $this->get($settingsUrl)->assertOk();
+    $this->assertDatabaseHas('agency_storage_connections', [
+        'agency_id' => $this->agencyId,
+        'provider' => 'google_drive',
+        'status' => 'active',
+    ]);
+});
+
 test('completes full PKCE OAuth authorization, encrypts credentials, prevents state replay, and supports disconnect', function () {
     $verifiedChallenge = null;
 

@@ -80,6 +80,29 @@ final class GoogleDriveGalleryImportService
         });
     }
 
+    public function createAndLinkFolder(string $agencyId, string $galleryId, string $folderName): StorageLinkedFolder
+    {
+        $connection = $this->requireActiveConnection($agencyId);
+        $gallery = $this->requireGallery($agencyId, $galleryId);
+        $folder = $this->storageProvider->ensureFolder($agencyId, $connection->id, $folderName);
+
+        return DB::transaction(function () use ($agencyId, $connection, $gallery, $folder): StorageLinkedFolder {
+            $linkedFolder = $this->connections->linkFolder(
+                agencyId: $agencyId,
+                storageConnectionId: $connection->id,
+                externalFolderId: $folder->externalFileId,
+                folderName: $folder->name,
+            );
+
+            $gallery->forceFill([
+                'storage_connection_id' => $connection->id,
+                'linked_folder_id' => $linkedFolder->id,
+            ])->save();
+
+            return $linkedFolder;
+        });
+    }
+
     /**
      * @return array{imported: int, skipped: int, nextCursor: ?string, assetIds: list<string>}
      */

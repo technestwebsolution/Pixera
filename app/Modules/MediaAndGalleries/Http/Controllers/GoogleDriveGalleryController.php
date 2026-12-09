@@ -148,6 +148,43 @@ final class GoogleDriveGalleryController
         }
     }
 
+    public function createFolder(
+        Request $request,
+        string $gallery,
+        RequestMemberContext $contexts,
+        GoogleDriveGalleryImportService $importer,
+    ): JsonResponse {
+        if (config('media.google_drive.enabled') !== true) {
+            return response()->json(['message' => 'Google Drive integration is currently disabled.'], 503);
+        }
+
+        $actor = $contexts->current($request);
+        if ($actor === null) {
+            return response()->json(['message' => 'Agency context is required.'], 409);
+        }
+
+        $validated = $request->validate(['folder_name' => ['required', 'string', 'max:255']]);
+
+        try {
+            $linked = $importer->createAndLinkFolder(
+                agencyId: $actor->agencyReference,
+                galleryId: $gallery,
+                folderName: trim((string) $validated['folder_name']),
+            );
+
+            return response()->json(['data' => [
+                'linked_folder_id' => $linked->id,
+                'external_folder_id' => $linked->external_folder_id,
+                'folder_name' => $linked->folder_name,
+                'sync_status' => $linked->sync_status,
+            ]], 201);
+        } catch (MediaStorageAuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], 403);
+        } catch (MediaAccessException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     public function createUploadIntent(
         Request $request,
         string $gallery,
