@@ -337,7 +337,7 @@ test('large quotation listing and summaries have bounded query counts and respon
         $metrics[$size] = ['queries' => $queries, 'bytes' => strlen($response->getContent())];
         expect(count($response->json('data.data')))->toBeLessThanOrEqual(20);
     }expect($metrics[201]['queries'])->toBe($metrics[1]['queries']);
-    file_put_contents('/private/tmp/pixera-quotations-query-metrics.json', json_encode($metrics));
+    file_put_contents(sys_get_temp_dir().'/pixera-quotations-query-metrics.json', json_encode($metrics));
 });
 test('revoked membership and suspended agencies cannot read quotation or document endpoints', function () {
     newQuote($this);

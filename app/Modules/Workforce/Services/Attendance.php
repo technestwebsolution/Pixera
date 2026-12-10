@@ -76,7 +76,9 @@ final class Attendance
             $date = $now->setTimezone($timezone)->toDateString();
             abort_if((clone $own)->where(fn ($query) => $query->whereNull('checked_out_at')->orWhere('local_date', $date))->exists(), 409);
             $settings = $this->directory->preferences($actor);
-            abort_unless($settings?->office_location, 409, 'Configure the office location before checking in.');
+            if ($settings?->office_location === null) {
+                abort(409, 'Configure the office location before checking in.');
+            }
             DB::table('workforce_attendance')->insert([
                 'id' => $id, 'agency_id' => $actor->agencyReference, 'membership_id' => $actor->membershipReference,
                 'local_date' => $date, 'checked_in_at' => $now, 'timezone' => $timezone,
@@ -92,7 +94,9 @@ final class Attendance
         $this->mutation->run($actor, 'attendance.record', function () use ($actor, $id): void {
             $session = $this->records->attendance($actor)->where('membership_id', $actor->membershipReference)->where('id', $id);
             $current = (clone $session)->first();
-            abort_unless($current !== null, 404);
+            if ($current === null) {
+                abort(404);
+            }
             if ($current->checked_out_at !== null) {
                 return;
             }

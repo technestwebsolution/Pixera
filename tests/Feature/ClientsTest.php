@@ -206,7 +206,7 @@ test('client listing queries stay constant as directory grows and responses stay
         $metrics[$size] = ['queries' => $queries, 'bytes' => strlen($response->getContent())];
         expect(count($response->json('data.data')))->toBeLessThanOrEqual(20);
     }expect($metrics[201]['queries'])->toBe($metrics[1]['queries']);
-    file_put_contents('/private/tmp/pixera-clients-query-metrics.json', json_encode($metrics));
+    file_put_contents(sys_get_temp_dir().'/pixera-clients-query-metrics.json', json_encode($metrics));
 });
 test('conversion audit failure rolls back the won transition and client relationship', function () {
     $l = conversionLead($this);

@@ -13,7 +13,9 @@ final class WorkforceDirectory
     public function lockAgency(MemberContext $actor): object
     {
         $agency = DB::table('agencies')->where('id', $actor->agencyReference)->lockForUpdate()->first(['id', 'timezone']);
-        abort_unless($agency !== null, 403);
+        if ($agency === null) {
+            abort(403);
+        }
 
         return $agency;
     }
