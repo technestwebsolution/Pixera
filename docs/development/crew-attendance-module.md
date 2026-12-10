@@ -69,3 +69,7 @@ On the isolated in-memory SQLite fixture, Pest passed 500 tests with 1,906 asser
 Measurements used a single synthetic agency and member with empty activity. They are functional baselines, not load-test results. Vite built the layout as a 2.68 kB chunk and the six page chunks at 0.79–4.89 kB each, before compression. Browser request counts including session restoration and authenticated visual behavior remain unmeasured.
 
 The existing PHP vendor tree differs from the lockfile. Composer's dry run reported one install, 27 replacements and one removal. The read-only audits of both sets reported zero security advisories. Automatic approval review rejected package restoration pending explicit owner permission. The lockfile was preserved.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

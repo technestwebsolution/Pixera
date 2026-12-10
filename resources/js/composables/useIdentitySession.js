@@ -122,10 +122,10 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         } finally { if (ticket === epoch) busy.value = false; }
     }
     function navigate(path) {
-        if (workspacePermission(path) && user.value) {
+        if ((workspacePermission(path) || canOpenSettingsPath(path, dashboard.value?.capabilities || [])) && user.value) {
             const workspace = dashboard.value;
             const workforcePath = path === '/crew' || path.startsWith('/crew/');
-            const canNavigate = workspace && ((workspace.quotations_enabled === false && workspacePermission(path) === 'quotations.view') || (['leads.view','clients.view','quotations.view'].includes(workspacePermission(path)) && workspace.capabilities?.includes(workspacePermission(path))) || canOpenSettingsPath(path, workspace.capabilities || [])
+            const canNavigate = workspace && ((workspace.quotations_enabled === false && workspacePermission(path) === 'quotations.view') || (['projects.view','leads.view','clients.view','quotations.view'].includes(workspacePermission(path)) && workspace.capabilities?.includes(workspacePermission(path))) || canOpenSettingsPath(path, workspace.capabilities || [])
                 || (workforcePath && (workspace.workforce_enabled === false || workspace.capabilities?.includes(routePermissions[path]))));
             if (canNavigate) {
                 go(path);

@@ -2,6 +2,7 @@ import {quotationPath} from '../quotations/routes.js';
 import { leadPath } from '../leads/format.js';
 import { canOpenSettingsPath, settingsRoutePermissions } from '../settings/settingsCatalog.js';
 import { workforcePermissions } from '../workforce/routes.js';
+import { canonicalEventPath, isEventPath } from '../bookings/bookingPresentation.js';
 
 export const routePermissions = {
     '/dashboard': 'dashboard.view',
@@ -21,9 +22,11 @@ export function permissionForWorkspacePath(path) {
     return null;
 }
 export function workspacePermission(path) {
-    return quotationPath(path) ? 'quotations.view' : /^\/clients(?:\/[0-9a-f-]{36})?(?:\?[^#]*)?$/.test(path || '') ? 'clients.view' : leadPath(path) ? 'leads.view' : permissionForWorkspacePath(path);
+    if (/^\/payments(?:\/(?:overview|all|pending|overdue|receipts))?(?:\?[^#]*)?$/.test(path || '')) return 'payments.view';
+    return isEventPath(path) ? 'projects.view' : quotationPath(path) ? 'quotations.view' : /^\/clients(?:\/[0-9a-f-]{36})?(?:\?[^#]*)?$/.test(path || '') ? 'clients.view' : leadPath(path) ? 'leads.view' : permissionForWorkspacePath(path);
 }
 export function workspacePath(requested, capabilities, workforceEnabled = true, quotationsEnabled = true) {
+    requested = canonicalEventPath(requested);
     if(quotationsEnabled===false&&quotationPath(requested))return requested;
     if (workforceEnabled === false && Object.hasOwn(workforcePermissions, requested)) return requested;
     if (canOpenSettingsPath(requested, capabilities) || capabilities.includes(workspacePermission(requested))) return requested;

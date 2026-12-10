@@ -94,3 +94,10 @@ test('central typography and responsive controls use the documented design token
     assert.match(css, /@media \(max-width: 42\.5rem\)/);
     assert.match(css, /min-height: var\(--control-height\)/);
 });
+
+test('event draft form uses the approved Event title and shared field sections', async () => {
+ const html = await render('features/bookings/components/EventForm.vue', { modelValue: { title: '', location: '', description: '', shoots:[], deliverables:[], include_pricing:false } });
+ assert.match(html, /Event title/);
+ assert.match(html, /Primary venue/);
+ assert.doesNotMatch(html, /Project title/);
+});

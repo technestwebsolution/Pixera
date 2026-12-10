@@ -3,8 +3,8 @@
 namespace App\Modules\Finance\Services;
 
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 

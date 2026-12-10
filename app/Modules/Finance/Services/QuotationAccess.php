@@ -6,7 +6,7 @@ use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
 use App\Modules\IdentityAndOrganizations\Services\LeadDirectory;
-use Illuminate\Support\Facades\DB;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Support\Str;
 
 final class QuotationAccess

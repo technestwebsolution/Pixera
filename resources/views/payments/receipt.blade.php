@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Payment receipt</title><style>
+@page {size:A4;margin:20mm} body{font:14px Arial,sans-serif;color:#191919;line-height:1.5} header{border-bottom:2px solid #191919;padding-bottom:20px;margin-bottom:24px} img{max-height:64px;max-width:180px} h1{font-size:28px} h2{font-size:17px} table{width:100%;border-collapse:collapse;margin:24px 0}td,th{text-align:left;padding:12px;border-bottom:1px solid #ddd} .amount{font-size:26px;font-weight:bold}.muted{color:#555}footer{margin-top:40px;border-top:1px solid #ddd;padding-top:12px}
+</style></head><body>
+@php($digits=$receipt['payment']['currency']==='JPY'?0:2)
+@php($money=fn($minor)=>$receipt['payment']['currency'].' '.number_format($minor/(10**$digits),$digits))
+<header>@if($receipt['studio']['logo']??null)<img src="{{ $receipt['studio']['logo'] }}" alt="Studio logo">@endif<h1>{{ $receipt['studio']['name'] }}</h1><p>{{ $receipt['studio']['phone']??'' }} {{ $receipt['studio']['contact_email']??'' }}</p></header>
+<h1>Payment receipt</h1><p>{{ $receipt['number'] }} · {{ $receipt['payment']['payment_date'] }}</p>
+<h2>Received from {{ $receipt['client']['name'] }}</h2><p>{{ $receipt['client']['phone']??'' }} {{ $receipt['client']['email']??'' }}<br>{{ $receipt['client']['city']??'' }}</p>
+<h2>{{ $receipt['event']['title'] }}</h2><p>{{ $receipt['event']['number']??'' }} · {{ $receipt['event']['start_date']??'Date not recorded' }}</p>
+<p class="amount">{{ $money($receipt['payment']['amount_minor']) }}</p><p>Method: {{ $receipt['payment']['method']==='upi'?'UPI':ucwords(str_replace('_',' ',$receipt['payment']['method'])) }}<br>Transaction reference: {{ $receipt['payment']['transaction_reference']??'Not recorded' }}</p>
+<table><tbody><tr><th>Total agreed package</th><td>{{ $money($receipt['package_minor']) }}</td></tr><tr><th>Total received at receipt creation</th><td>{{ $money($receipt['received_minor']) }}</td></tr><tr><th>Remaining balance at receipt creation</th><td>{{ $money($receipt['remaining_minor']) }}</td></tr></tbody></table>
+<footer class="muted">Acknowledgement of a manually recorded client collection. This payment receipt is not a GST tax invoice. Later refunds or corrections are recorded separately; this snapshot remains unchanged.<br>Transaction ID: {{ $receipt['payment']['id'] }}</footer></body></html>

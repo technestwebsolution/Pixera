@@ -6,6 +6,7 @@ namespace App\Modules\IdentityAndOrganizations\Services;
 
 use App\Modules\IdentityAndOrganizations\Actions\ResolveTrustedMemberContext;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 
@@ -39,6 +40,10 @@ final class RequestMemberContext
             $request->session()->forget(MemberSessions::CONTEXT_KEY);
         }
 
+        if ($decision->context !== null) {
+            app(TenantContext::class)->select($decision->context);
+        }
+
         return $decision->context;
     }
 
@@ -53,6 +58,10 @@ final class RequestMemberContext
             $context = $decision->context;
             $request->session()->put(MemberSessions::CONTEXT_KEY, ['principal' => $context->principalReference, 'agency' => $context->agencyReference, 'membership' => $context->membershipReference]);
             $request->session()->regenerate();
+        }
+
+        if ($decision->context !== null) {
+            app(TenantContext::class)->select($decision->context);
         }
 
         return $decision->context;

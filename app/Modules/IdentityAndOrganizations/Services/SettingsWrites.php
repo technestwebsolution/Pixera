@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ final class SettingsWrites
     {
         abort_unless(config('identity.settings_configuration_enabled') === true, 404);
 
-        return DB::transaction(function () use ($actor, $operation) {
+        return TenantDatabase::transaction(function () use ($actor, $operation) {
             Agency::whereKey($actor->agencyReference)->lockForUpdate()->firstOrFail();
             $this->administration->authorize($actor, 'agency.settings.update');
 

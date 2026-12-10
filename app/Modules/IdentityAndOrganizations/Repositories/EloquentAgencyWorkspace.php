@@ -9,6 +9,7 @@ use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Services\AgencyLogos;
 use App\Modules\IdentityAndOrganizations\Services\PermissionCatalog;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantStatus;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -17,12 +18,16 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
     /** @return list<array{id: string, name: string, membership: string}> */
     public function eligibleAgencies(int $principal): array
     {
-        return AgencyMembership::query()->with(['agency', 'roles'])->where('user_id', $principal)->where('status', 'active')
-            ->whereHas('agency', fn ($query) => $query->where('status', 'active'))->when(config('identity.administration_enabled') === true, fn ($q) => $q->where('onboarding_status', 'ready')->whereHas('user', fn ($u) => $u->where('identity_status', 'active')))->get()->map(fn (AgencyMembership $membership): array => [
-                'id' => $membership->agency_id,
-                'name' => $membership->agency->name,
-                'membership' => $membership->roles->where('agency_id', $membership->agency_id)->where('status', 'active')->pluck('name')->join(', ') ?: 'Agency member',
-            ])->all();
+        $memberships = AgencyMembership::query()->with(['agency', 'roles'])->where('user_id', $principal)->where('status', 'active')
+            ->whereHas('agency', fn ($query) => $query->where('status', 'active'))->when(config('identity.administration_enabled') === true, fn ($q) => $q->where('onboarding_status', 'ready')->whereHas('user', fn ($u) => $u->where('identity_status', 'active')))->get();
+        $statuses = app(TenantStatus::class)->many($memberships->pluck('agency_id')->all());
+
+        return $memberships->map(fn (AgencyMembership $membership): array => [
+            'id' => $membership->agency_id,
+            'name' => $membership->agency->name,
+            ...(config('tenancy.enabled') ? ['tenant' => $statuses[$membership->agency_id] ?? ['status' => 'pending']] : []),
+            'membership' => $membership->roles->where('agency_id', $membership->agency_id)->where('status', 'active')->pluck('name')->join(', ') ?: 'Agency member',
+        ])->all();
     }
 
     public function allows(MemberContext $context, string $permission): bool
@@ -75,6 +80,10 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
         $agency = $membership->agency;
 
         return [
+            ...(config('tenancy.enabled') ? ['tenant' => app(TenantStatus::class)->one($context->agencyReference)] : []),
+            'bookings_enabled' => config('bookings.enabled') === true,
+            'clients_enabled' => config('clients.enabled') === true,
+            'payments_enabled' => config('payments.enabled') === true,
             'quotations_enabled' => config('quotations.enabled') === true,
             'workforce_enabled' => config('workforce.enabled') === true,
             'agency' => ['id' => $agency->id, 'name' => $agency->name, 'timezone' => $agency->timezone ?? 'UTC',

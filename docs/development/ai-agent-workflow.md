@@ -15,7 +15,8 @@ The original URS v1.0 Draft is available through [recorded provenance](../requir
 | [ADR-001](../architecture/decisions/ADR-001-modular-monolith.md) | API-first modular monolith, explicit module ownership and public interfaces |
 | [ADR-002](../architecture/decisions/ADR-002-domain-repository-pattern.md) | Domain repository contracts and Eloquent implementations |
 | [ADR-003](../architecture/decisions/ADR-003-laravel-vue-api-first.md) | Vue in the Laravel repository, versioned REST APIs, Sanctum, future mobile compatibility |
-| [ADR-004](../architecture/decisions/ADR-004-shared-database-multi-tenancy.md) | Shared database, agencies as tenants, multiple agency memberships per user |
+| [ADR-004](../architecture/decisions/ADR-004-shared-database-multi-tenancy.md) | Historical shared placement, superseded for placement by ADR-006; membership/access safeguards preserved |
+| [ADR-006](../architecture/decisions/ADR-006-database-per-tenant.md) | Central identity/platform database, dedicated agency business databases, trusted resolution and isolated operations |
 | [ADR-005](../architecture/decisions/ADR-005-face-recognition-provider-benchmark.md) | Provider neutrality and comparative benchmarking before production selection |
 
 Laravel 13, PostgreSQL, Eloquent, and Pest are approved technology choices. Vue and business modules are not implemented merely because they are approved. The starter SQLite file does not establish production database policy. Mark new architecture suggestions **Proposed** and unresolved decisions **Open Questions**. Do not silently revise accepted ADRs.
@@ -46,7 +47,7 @@ Before writing business code, pass the [Ready checklist](definition-of-done.md#d
 
 ## Tenant isolation and security
 
-Follow the [tenant security conventions](coding-standards.md#tenant-security-and-provider-rules) and unchanged [tenant architecture](../architecture/multi-tenancy.md). Trace the exact member/G/R actor, tenant, subject, parent and lifecycle authority across queries, jobs, caches, storage, reporting and providers. Fail closed; never auto-authorize by email/phone or merge cookie permissions. Never expose credentials or use real biometric fixtures.
+Follow the [tenant security conventions](coding-standards.md#tenant-security-and-provider-rules) and [current tenant architecture](database-per-tenant-architecture.md) (historical [tenant study](../architecture/multi-tenancy.md) remains preserved). Trace the exact member/G/R actor, tenant, subject, parent and lifecycle authority across queries, jobs, caches, storage, reporting and providers. Fail closed; never auto-authorize by email/phone or merge cookie permissions. Never expose credentials or use real biometric fixtures.
 
 ## Testing and task completion
 
@@ -96,3 +97,7 @@ A redesign does not close independent security findings, authorize future module
 ### Settings configuration work
 
 Follow [the Settings source/activation record](settings-module.md). Keep tenant configuration and personal preferences distinct; use existing capabilities, scoped APIs and bounded queries. Pair actual backend/frontend behavior and tests, use shared components/tokens, load only active tabs and preserve approved designs. When design references are explicitly pending, continue independently authorized source work without presenting it as a completed interface. Do not activate source-only migrations or dependent commercial/integration features.
+
+## Permanent database ownership rules
+
+Follow [ADR-006 implementation and operations](database-per-tenant-architecture.md) for every future module: explicit tenant persistence, authoritative central authorization, no shared business fallback, tenant migration ledger, scoped queues/cache/storage and real cross-tenant PostgreSQL tests. Preserve existing UI/API routes, require scoped operational authorization and report source, isolated tests, local activation, browser verification and owner acceptance separately.

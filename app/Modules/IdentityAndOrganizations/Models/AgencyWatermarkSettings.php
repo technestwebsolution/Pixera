@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Models;
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\UsesTenantConnection;
 use Illuminate\Database\Eloquent\Model;
 
 class AgencyWatermarkSettings extends Model
 {
+    use UsesTenantConnection;
+
     protected $table = 'agency_watermark_settings';
 
     protected $primaryKey = 'agency_id';

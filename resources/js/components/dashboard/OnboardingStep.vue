@@ -16,7 +16,7 @@ defineEmits(['action']);
             <p>{{step.description}}</p>
             <span v-if="step.state==='completed'" class="studio-step-status"><AppIcon name="check"/>Completed</span>
             <UiButton v-else-if="step.action" variant="ghost" class="studio-step-action" :disabled="step.state!=='available'" @click="$emit('action',step.key)">{{step.action}}<AppIcon name="arrow"/></UiButton>
-            <span v-if="step.state==='unavailable'" class="studio-step-unavailable">Coming Soon</span>
+            <span v-if="step.state==='unavailable'" class="studio-step-unavailable">{{step.unavailableLabel || 'Coming Soon'}}</span>
         </div>
     </li>
 </template>

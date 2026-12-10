@@ -159,3 +159,7 @@ Manual local URLs: `http://pixera.test/leads`, `http://pixera.test/leads?view=ta
 ### Actual HTTP-origin defect corrected
 
 Screenshot inspection revealed that the first New lead click did not open a drawer: `crypto.randomUUID()` is unavailable on the local HTTP origin. Leads now generates a secure version-four request UUID with `crypto.getRandomValues()` when the native UUID method is unavailable. A meaningful regression covers both paths. The full frontend suite advanced to 126 passing tests, and the production build passed again. Repeating the actual authenticated browser check produced a visible New lead modal with real agency member/source lookups and working close/Escape behavior; `leads-live-new-drawer.png` was replaced with this verified capture. The initial screenshot was not counted as acceptance.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

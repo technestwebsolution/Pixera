@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Services;
 
+use App\Modules\Bookings\Services\BookingPermissions;
 use App\Modules\CRM\Services\ClientPermissions;
 use App\Modules\CRM\Services\LeadPermissions;
+use App\Modules\Finance\Services\PaymentPermissions;
 use App\Modules\Finance\Services\QuotationPermissions;
 use App\Modules\Workforce\Services\WorkforcePermissions;
 
@@ -16,7 +18,7 @@ final class PermissionCatalog
     /** Agency capabilities only; no platform capability belongs in this catalog. @return array<string, string> */
     public static function all(): array
     {
-        return [...self::core(), ...(config('quotations.enabled') ? QuotationPermissions::ALL : []), ...(config('clients.enabled') ? ClientPermissions::ALL : []), ...(config('workforce.enabled') ? WorkforcePermissions::ALL : []), ...(config('leads.enabled') ? LeadPermissions::ALL : [])];
+        return [...self::core(), ...(config('payments.enabled') ? PaymentPermissions::ALL : []), ...(config('bookings.enabled') ? BookingPermissions::ALL : []), ...(config('quotations.enabled') ? QuotationPermissions::ALL : []), ...(config('clients.enabled') ? ClientPermissions::ALL : []), ...(config('workforce.enabled') ? WorkforcePermissions::ALL : []), ...(config('leads.enabled') ? LeadPermissions::ALL : [])];
     }
 
     private static function core(): array

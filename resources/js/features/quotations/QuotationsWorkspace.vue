@@ -100,9 +100,7 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             <UiButton v-if="can('import')&&!isImport" variant="secondary" @click="go('/quotations/import')">
                 Import
             </UiButton>
-            <UiButton variant="secondary" @click="notice='Receipts requires the Payments module. No receipts are created here.'">
-                Receipts · unavailable
-            </UiButton>
+            <UiButton v-if="capabilities.includes('payments.receipts')" variant="secondary" @click="go('/payments/receipts')">Receipts</UiButton>
             <UiButton v-if="isTemplates&&isEditor&&id&&can('pdf')" variant="secondary" :loading="saving" @click="pdf()">
                 Generate template PDF
             </UiButton>
@@ -255,6 +253,7 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
                 {{data.valid_until||'Not specified'}}
             </p>
             <div class="admin-actions">
+                <UiButton v-if="data.status==='accepted'&&capabilities.includes('projects.convert')" variant="secondary" @click="go('/events?quotation='+id+'&revision='+data.issued_version+'&new=1')">Create / open Event</UiButton>
                 <UiButton v-if="data.status==='draft'&&!data.archived_at&&can('update')" @click="go('/quotations/'+id+'/edit')">
                     Edit draft
                 </UiButton>

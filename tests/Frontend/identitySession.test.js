@@ -26,3 +26,15 @@ test('network logout failure is not presented as confirmed sign-out', async () =
 test('an old identity refresh cannot restore identity after logout', async () => { let finish; const wait = new Promise(resolve => { finish = resolve; }); const session = makeSession({ me: async () => wait }); const pending = session.restore(); await session.logout(); finish({ data: { user, context: { agency_id: 'synthetic-agency' } } }); await pending; assert.equal(session.user.value, null); assert.equal(session.dashboard.value, null); assert.equal(session.page.value, '/login'); });
 
 test('duplicate agency submits are suppressed while the first request is processing', async () => { let finish; const wait = new Promise(resolve => { finish = resolve; }); let writes = 0; const session = makeSession({ selectAgency: async () => { writes++; return wait; } }); await session.authenticated(user); const pending = session.selectAgency('synthetic-agency'); await session.selectAgency('synthetic-agency'); assert.equal(writes, 1); finish({}); await pending; });
+
+test('personal Notifications preserves the authenticated workspace without an agency capability', async () => {
+    let reads = 0;
+    const workspace = { agency: dashboard.agency, roles: ['Agency Admin'], capabilities: [] };
+    const session = makeSession({ me: async () => { reads++; return { data: { user, context: { agency_id: dashboard.agency.id }, workspace } }; } }, '/settings/notifications');
+    await session.restore();
+    session.navigate('/settings/notifications');
+    assert.equal(session.page.value, '/settings/notifications');
+    assert.equal(session.user.value.id, user.id);
+    assert.equal(session.dashboard.value.agency.id, dashboard.agency.id);
+    assert.equal(reads, 1);
+});

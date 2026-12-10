@@ -21,7 +21,15 @@ final class QuotationPdf
     public function tool(array $input): array
     {
         abort_unless($this->available(), 503, 'The approved local PDF runtime is unavailable.');
-        $dir = dirname($input['input']);
+        $canonical = realpath($input['input']);
+        abort_unless($canonical !== false && is_file($canonical), 422, 'PDF file is unavailable.');
+        $input['input'] = $canonical;
+        $dir = dirname($canonical);
+        if (isset($input['output'])) {
+            $parent = realpath(dirname($input['output']));
+            abort_unless($parent === $dir, 422, 'PDF output must stay in its private document directory.');
+            $input['output'] = $parent.'/'.basename($input['output']);
+        }
         $profile = $this->sandboxProfile($dir, $input['output'] ?? null);
         $process = new Process(['/usr/bin/sandbox-exec', '-p', $profile, config('quotations.pdf_tool')], $dir);
         $process->setInput(json_encode($input));
@@ -41,7 +49,12 @@ final class QuotationPdf
     public function native(array $snapshot, string $output): void
     {
         abort_unless($this->available(), 503, 'The approved local PDF runtime is unavailable.');
-        $html = view('quotations.document', ['q' => $snapshot])->render();
+        $this->renderHtml(view('quotations.document', ['q' => $snapshot])->render(), $output);
+    }
+
+    public function renderHtml(string $html, string $output): void
+    {
+        abort_unless($this->available(), 503, 'The approved local PDF runtime is unavailable.');
         $process = new Process([config('quotations.node'), base_path('scripts/quotations-render.mjs')]);
         $process->setInput(json_encode(['chrome' => config('quotations.chrome'), 'html' => $html, 'output' => $output]));
         $process->setTimeout(config('quotations.timeout'));

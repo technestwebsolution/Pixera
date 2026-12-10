@@ -3,6 +3,7 @@ import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue';
 import LoginPage from './features/auth/pages/LoginPage.vue';
 import RegisterPage from './features/auth/pages/RegisterPage.vue';
 import AgencySelector from './components/auth/AgencySelector.vue';
+import TenantAvailability from './components/layout/TenantAvailability.vue';
 import { computed, ref, reactive, watch } from 'vue';
 import IdentityLifecyclePage from './features/auth/pages/IdentityLifecyclePage.vue';
 import { isLifecyclePath, takeLifecycleProof } from './features/auth/identityLifecycle.js';
@@ -22,6 +23,8 @@ const AdministrationPage = defineAsyncComponent(() => import('./features/adminis
 const GalleryListPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryListPage.vue'));
 const GalleryDetailPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryDetailPage.vue'));
 
+const PaymentsWorkspace = defineAsyncComponent(() => import('./features/payments/PaymentsWorkspace.vue'));
+const EventsWorkspace = defineAsyncComponent(() => import('./features/bookings/EventsWorkspace.vue'));
 const QuotationsWorkspace = defineAsyncComponent(() => import('./features/quotations/QuotationsWorkspace.vue'));
 const ClientsWorkspace = defineAsyncComponent(() => import('./features/clients/ClientsWorkspace.vue'));
 const LeadsWorkspace = defineAsyncComponent(() => import('./features/leads/LeadsWorkspace.vue'));
@@ -70,6 +73,7 @@ const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview &&
     onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
     authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const eventsPath = computed(() => /^\/(?:events|projects)(?:\/|\?|$)/.test(page.value));
 const quotationsPath = computed(() => /^\/quotations(?:\/|\?|$)/.test(page.value));
 const clientsPath = computed(() => /^\/clients(?:\/|\?|$)/.test(page.value));
 const leadsPath = computed(() => page.value === '/leads' || page.value.startsWith('/leads/') || page.value.startsWith('/leads?'));
@@ -81,6 +85,8 @@ const activeGalleryId = computed(() => {
 });
 const pageTitle = computed(() => {
     if (page.value === '/dashboard') return 'Dashboard';
+    if (/^\/payments(?:\/|\?|$)/.test(page.value)) return 'Payments & receipts';
+    if (eventsPath.value) return page.value.startsWith('/events/calendar') ? 'Events calendar' : 'Events';
     if (quotationsPath.value) return 'Quotations';
     if (clientsPath.value) return 'Clients';
     if (leadsPath.value) return 'Leads';
@@ -134,8 +140,9 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             @logout="logout"
             @switch-agency="safeSwitchAgency"
         >
-            <DashboardPage
-                v-if="page === '/dashboard'"
+            <TenantAvailability v-if="dashboard.tenant && dashboard.tenant.status !== 'ready'" :tenant="dashboard.tenant" :busy="checking" @refresh="session.restore(page)"/>
+            <DashboardPage :api="api" :agency="dashboard.agency" :bookings-enabled="dashboard.bookings_enabled === true" :clients-enabled="dashboard.clients_enabled === true" :payments-enabled="dashboard.payments_enabled === true"
+                v-else-if="page === '/dashboard'"
                 :preview="false"
                 :roles="dashboard.roles"
                 :user-name="dashboard.user.name"
@@ -145,6 +152,8 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :working="busy"
                 @navigate="safeNavigate"
             />
+            <PaymentsWorkspace v-else-if="/^\/payments(?:\/|\?|$)/.test(page)" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.payments_enabled === true" @navigate="safeNavigate" @dirty="dirty = $event" />
+            <EventsWorkspace :page="page" @navigate="safeNavigate" v-else-if="eventsPath" :key="dashboard.agency.id" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.bookings_enabled === true" @dirty="dirty = $event" />
             <QuotationsWorkspace :enabled="dashboard.quotations_enabled !== false" v-else-if="quotationsPath" :key="dashboard.agency.id" :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
             <ClientsWorkspace v-else-if="clientsPath" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
             <LeadsWorkspace v-else-if="leadsPath" :key="dashboard.agency.id" :page="page" :api="api"

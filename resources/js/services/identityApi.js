@@ -8,9 +8,13 @@ export class IdentityApiError extends Error {
 
 export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetch, cookie = () => document.cookie } = {}) {
     let agencyReference = null;
+    const tenantGenerations = new Map();
     async function request(path, method = 'GET', body, extraHeaders = {}, responseType = 'json', signal) {
         if (!enabled) throw new IdentityApiError(503, 'Registration and sign-in are awaiting database activation.');
         const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
+        const selectedAgency = headers['X-Pixera-Agency'] || agencyReference;
+        const controlPlane = path === '/api/v1/me' || path === '/api/v1/agencies' || path === '/api/v1/dashboard' || path.startsWith('/api/v1/auth/');
+        if (!controlPlane && selectedAgency && tenantGenerations.has(selectedAgency)) headers['X-Pixera-Tenant-Generation'] = String(tenantGenerations.get(selectedAgency));
         try {
             if (method !== 'GET') {
                 if (agencyReference && !headers['X-Pixera-Agency']) headers['X-Pixera-Agency'] = agencyReference;
@@ -25,6 +29,12 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
             if (response.ok && responseType === 'blob') return response.blob();
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
+            if (path === '/api/v1/me' || path === '/api/v1/dashboard') {
+                const workspace = payload.data?.workspace || payload.data;
+                if (workspace?.agency?.id && Number.isInteger(workspace.tenant?.generation)) {
+                    tenantGenerations.set(workspace.agency.id, Math.max(tenantGenerations.get(workspace.agency.id) || 0, workspace.tenant.generation));
+                }
+            }
             return payload;
         } catch (error) {
             if (error instanceof IdentityApiError) throw error;
@@ -32,6 +42,22 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        paymentsRequest: (path = '', method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid payment request.');
+            return request('/api/v1/payments' + (path ? (path.startsWith('?') ? '' : '/') + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);
+        },
+        paymentsBlob: (path, agency) => {
+            if (!agency || !/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(path)) throw new IdentityApiError(400, 'Invalid payment document request.');
+            return request('/api/v1/payments/'+path, 'GET', undefined, {'X-Pixera-Agency':agency}, 'blob');
+        },
+        projectsBlob: (path, agency) => {
+            if (!agency || !/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(path)) throw new IdentityApiError(400,'Invalid Event document request.');
+            return request('/api/v1/projects/'+path,'GET',undefined,{'X-Pixera-Agency':agency},'blob');
+        },
+        projectsRequest: (path = '', method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Events request.');
+            return request('/api/v1/projects' + (path && !path.startsWith('?') ? '/' : '') + path, method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
+        },
         quotationsRequest: (path = '', method = 'GET', body, agency, signal) => {
             if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid quotation request.');
             return request('/api/v1/quotations' + (path ? '/' + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);
@@ -71,7 +97,7 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         agencies: () => request('/api/v1/agencies'),
         selectAgency: agencyId => request('/api/v1/auth/agency-context', 'PUT', { agency_id: agencyId }),
         dashboard: () => request('/api/v1/dashboard'),
-        logout: () => { agencyReference = null; return request('/api/v1/auth/session', 'DELETE'); },
+        logout: () => { agencyReference = null; tenantGenerations.clear(); return request('/api/v1/auth/session', 'DELETE'); },
         settings: agency => request('/api/v1/agency/settings', 'GET', undefined, agency ? { 'X-Pixera-Agency': agency } : {}),
         agencyAudit: (query, agency) => request('/api/v1/agency/audit?' + new URLSearchParams(query), 'GET', undefined, { 'X-Pixera-Agency': agency }),
 

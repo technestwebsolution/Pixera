@@ -7,9 +7,9 @@ namespace App\Modules\Workforce\Services;
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use Closure;
-use Illuminate\Support\Facades\DB;
 
 final class WorkforceMutation
 {

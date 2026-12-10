@@ -6,7 +6,7 @@ $rootFiles = @(
     '.env.example', '.env.testing.pgsql.example',
     'AGENTS.md', 'CLAUDE.md', 'README.md', 'artisan', 'boost.json',
     'composer.json', 'composer.lock', 'package.json', 'package-lock.json',
-    'phpstan.neon', 'phpstan.neon.dist', 'phpunit.xml', 'phpunit.pgsql.xml', 'vite.config.js'
+    'phpstan.neon', 'phpstan.neon.dist', 'phpunit.xml', 'phpunit.pgsql.xml', 'phpunit.tenancy.xml', 'vite.config.js'
 )
 $templates = @('.env.example', '.env.testing.pgsql.example')
 $sensitiveKey = '(?i)(?:APP_KEY|PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|_auth)'

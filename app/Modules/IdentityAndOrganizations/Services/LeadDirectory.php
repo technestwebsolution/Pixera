@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\IdentityAndOrganizations\Services;
 
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class LeadDirectory

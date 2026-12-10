@@ -2,8 +2,8 @@
 
 use App\Modules\CRM\Http\ClientAccess;
 use App\Modules\CRM\Http\Controllers\ClientController;
-use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\FaceRecognition\Http\Controllers\SightRadarWebhookController;
+use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveWebhookController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
@@ -55,4 +55,12 @@ if (config('face_recognition.enabled') === true && config('face_recognition.webh
         SightRadarWebhookController::class,
         'receive',
     ])->middleware('throttle:120,1');
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('bookings.enabled')) {
+    Route::middleware('web')->prefix('v1/projects')->group(app_path('Modules/Bookings/Routes/api.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('payments.enabled')) {
+    Route::middleware('web')->prefix('v1/payments')->group(app_path('Modules/Finance/Routes/payments-api.php'));
 }

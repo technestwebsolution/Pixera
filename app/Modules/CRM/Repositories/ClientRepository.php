@@ -4,8 +4,8 @@ namespace App\Modules\CRM\Repositories;
 
 use App\Modules\CRM\Contracts\ClientReads;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 
 final class ClientRepository implements ClientReads
 {

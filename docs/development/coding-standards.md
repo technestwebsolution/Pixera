@@ -123,3 +123,7 @@ All 113 local link occurrences checked resolve, including section anchors and th
 Pest, application PHPStan/Pint, Composer validation/audit, hosted CI, PostgreSQL, migrations, face evaluation and backup/restore were not run for this Markdown-only task. Historical quality results remain historical; installed-version inspection is not an advisory or behavior test.
 
 **PHASE 0.5 — PROVISIONAL STANDARDS COMPLETE, PENDING APPROVAL.** Review these conventions and resolve or explicitly gate joint-owner/business/security/infrastructure blockers before any separately authorized Phase 0.8 or Phase 1 work.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

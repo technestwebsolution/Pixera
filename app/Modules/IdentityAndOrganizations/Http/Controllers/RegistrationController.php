@@ -29,6 +29,8 @@ final class RegistrationController
             }
         }
 
-        return response()->json(['message' => 'Your studio account was created. Verify your email before signing in.'], 201);
+        return response()->json(['message' => config('tenancy.enabled')
+            ? 'Your studio account was created and its database is being prepared. Verify your email before signing in.'
+            : 'Your studio account was created. Verify your email before signing in.'], 201);
     }
 }

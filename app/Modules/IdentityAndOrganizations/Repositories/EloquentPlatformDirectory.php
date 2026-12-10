@@ -12,6 +12,7 @@ use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\IdentityAndOrganizations\Services\PlatformAccess;
 use App\Modules\IdentityAndOrganizations\Services\PlatformAudit;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantStatus;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -48,7 +49,13 @@ final class EloquentPlatformDirectory implements PlatformDirectory
             $q->where('status', $s);
         }
 
-        return $q->orderBy(in_array($filters['sort'] ?? '', ['name', 'created_at'], true) ? $filters['sort'] : 'created_at', ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc')->orderBy('id')->paginate($filters['per_page'] ?? 20);
+        $rows = $q->orderBy(in_array($filters['sort'] ?? '', ['name', 'created_at'], true) ? $filters['sort'] : 'created_at', ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc')->orderBy('id')->paginate($filters['per_page'] ?? 20);
+        if (config('tenancy.enabled')) {
+            $statuses = app(TenantStatus::class)->many($rows->pluck('id')->all());
+            $rows->getCollection()->each(fn (Agency $agency) => $agency->setAttribute('tenant_status', $statuses[$agency->id] ?? ['status' => 'pending']));
+        }
+
+        return $rows;
     }
 
     public function agency(PlatformContext $actor, string $id): Agency

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="tests/bootstrap-tenancy-pgsql.php" colors="true">
+    <testsuites><testsuite name="Tenant PostgreSQL"><directory>tests/Feature/TenancyPostgres</directory></testsuite></testsuites>
+    <php>
+        <env name="PIXERA_TENANT_SCHEMA_VERSION" value="2" force="true"/>
+        <env name="PIXERA_PAYMENTS_ENABLED" value="true" force="true"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_TENANCY_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_ADMINISTRATION_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_WORKFORCE_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_ATTENDANCE_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_LEADS_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_CLIENTS_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_QUOTATIONS_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_BOOKINGS_ENABLED" value="true" force="true"/>
+        <env name="PIXERA_PLATFORM_ENABLED" value="false" force="true"/>
+        <env name="QUEUE_CONNECTION" value="database" force="true"/>
+        <env name="DB_QUEUE_CONNECTION" value="central" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="FACE_RECOGNITION_ENABLED" value="false" force="true"/>
+        <env name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false" force="true"/>
+        <env name="MEDIA_DRIVE_SYNC_ENABLED" value="false" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+    </php>
+</phpunit>

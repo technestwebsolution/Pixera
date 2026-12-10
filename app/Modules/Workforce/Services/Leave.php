@@ -6,9 +6,10 @@ namespace App\Modules\Workforce\Services;
 
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
+use App\Modules\Workforce\Contracts\BookingCommitments;
 use App\Modules\Workforce\Repositories\WorkforceRecords;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -19,18 +20,23 @@ final class Leave
         private readonly WorkforceDirectory $directory,
         private readonly WorkforceMutation $mutation,
         private readonly AgencyWorkspace $workspace,
+        private readonly BookingCommitments $bookings,
     ) {}
 
     public function listing(MemberContext $actor): array
     {
         $review = $this->workspace->allows($actor, 'leave.review');
         $requests = $this->records->leave($actor)
-            ->joinSub($this->directory->people($actor)->select('members.id', 'people.name'), 'roster', 'roster.id', '=', 'membership_id')
+            ->when(! config('tenancy.enabled'), fn ($query) => $query->joinSub($this->directory->people($actor)->select('members.id', 'people.name'), 'roster', 'roster.id', '=', 'membership_id'))
             ->when(! $review, fn ($query) => $query->where('membership_id', $actor->membershipReference))
             ->orderByDesc('from_date')->orderBy('workforce_leave.id')->paginate(25, [
-                'workforce_leave.id', 'roster.name', 'membership_id', 'from_date', 'to_date', 'leave_type', 'reason', 'status', 'revision',
+                'workforce_leave.id', config('tenancy.enabled') ? DB::raw('NULL as name') : 'roster.name', 'membership_id', 'from_date', 'to_date', 'leave_type', 'reason', 'status', 'revision',
             ]);
-        $requests->through(function (object $row) use ($actor): object {
+        $names = config('tenancy.enabled') ? $this->directory->names($actor, $requests->pluck('membership_id')) : [];
+        $requests->through(function (object $row) use ($actor, $names): object {
+            if (config('tenancy.enabled')) {
+                $row->name = $names[$row->membership_id] ?? 'Studio member';
+            }
             $row->own = $row->membership_id === $actor->membershipReference;
             unset($row->membership_id);
 
@@ -80,6 +86,9 @@ final class Leave
             abort_unless($record !== null, 404);
             abort_unless($record->status === 'pending' && (int) $record->revision === $revision, 409);
 
+            if ($status === 'approved') {
+                abort_if($this->bookings->overlapsLeave($actor, $record->membership_id, $record->from_date, $record->to_date), 409, 'Resolve existing shoot assignments before approving this leave.');
+            }
             $query->update(['status' => $status, 'revision' => $revision + 1]);
             $this->mutation->audit($actor, 'leave_'.$status, 'leave', $id);
         });

@@ -27,7 +27,8 @@ export function dashboardGreeting(name, timezone = 'UTC', instant = new Date()) 
     };
 }
 
-export function onboardingSteps(studioCreated = false) {
+export function onboardingSteps(studioCreated = false, capabilities = [], bookingsEnabled = false) {
+    const canCreateShoot = bookingsEnabled && capabilities.includes('projects.view') && capabilities.includes('projects.create');
     return [
         {
             key: 'studio', title: 'Create your studio',
@@ -37,7 +38,8 @@ export function onboardingSteps(studioCreated = false) {
         {
             key: 'shoot', title: 'Add your next shoot',
             description: 'Create your next booking with event details and dates.',
-            action: 'Add a Shoot', state: 'unavailable', icon: 'camera',
+            action: 'Add a Shoot', path: '/events?new=1', state: canCreateShoot ? 'available' : 'unavailable', icon: 'camera',
+            unavailableLabel: bookingsEnabled ? 'Permission required' : 'Events unavailable',
         },
         {
             key: 'photos', title: 'Photos of event',
@@ -61,17 +63,17 @@ export function onboardingProgress(steps) {
     };
 }
 
-export function quickActions(capabilities = []) {
+export function quickActions(capabilities = [], { bookingsEnabled = false, clientsEnabled = false } = {}) {
     return [
-        { label: 'Add Shoot', icon: 'camera' },
+        { label: 'Add Shoot', icon: 'camera', path: '/events?new=1', permission: 'projects.create', enabled: bookingsEnabled && capabilities.includes('projects.view') },
         { label: 'Upload Photos', icon: 'upload' },
-        { label: 'Add Client', icon: 'people' },
+        { label: 'Add Client', icon: 'people', path: '/clients?new=1', permission: 'clients.create', enabled: clientsEnabled && capabilities.includes('clients.view') },
         { label: 'Invite Member', icon: 'mail', path: '/employees/invitations', permission: 'employees.invite' },
         { label: 'Roles & Permissions', icon: 'shield', path: '/roles', permission: 'roles.view' },
         { label: 'Studio Settings', icon: 'settings', path: '/settings/agency', permission: 'agency.settings.view' },
     ].map(item => ({
         ...item,
-        available: !!item.path && capabilities.includes(item.permission),
+        available: !!item.path && item.enabled !== false && capabilities.includes(item.permission),
     }));
 }
 

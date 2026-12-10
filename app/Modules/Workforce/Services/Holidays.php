@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\Workforce\Services;
 
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\Workforce\Repositories\WorkforceRecords;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 

@@ -11,6 +11,7 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
             <exclude>tests/Feature/Postgres</exclude>
+            <exclude>tests/Feature/TenancyPostgres</exclude>
         </testsuite>
     </testsuites>
     <source>
@@ -19,6 +20,19 @@
         </include>
     </source>
     <php>
+        <env name="PIXERA_PAYMENTS_ENABLED" value="false" force="true"/>
+        <server name="SESSION_CONNECTION" value="sqlite"/>
+        <env name="SESSION_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_QUEUE_CONNECTION" value="sqlite"/>
+        <env name="DB_QUEUE_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CACHE_CONNECTION" value="sqlite"/>
+        <env name="DB_CACHE_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CACHE_LOCK_CONNECTION" value="sqlite"/>
+        <env name="DB_CACHE_LOCK_CONNECTION" value="sqlite" force="true"/>
+        <server name="PIXERA_TENANCY_ENABLED" value="false"/>
+        <env name="PIXERA_TENANCY_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_BOOKINGS_ENABLED" value="false"/>
+        <env name="PIXERA_BOOKINGS_ENABLED" value="false" force="true"/>
         <server name="PIXERA_QUOTATIONS_ENABLED" value="false"/>
         <env name="PIXERA_QUOTATIONS_ENABLED" value="false" force="true"/>
         <server name="PIXERA_CLIENTS_ENABLED" value="false"/>
@@ -59,10 +73,6 @@
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>
         <server name="DB_URL" value=""/>
-        <server name="SESSION_CONNECTION" value="sqlite"/>
-        <server name="DB_QUEUE_CONNECTION" value="sqlite"/>
-        <server name="DB_CACHE_CONNECTION" value="sqlite"/>
-        <server name="DB_CACHE_LOCK_CONNECTION" value="sqlite"/>
         <server name="CACHE_STORE" value="array"/>
         <server name="SESSION_DRIVER" value="array"/>
         <server name="QUEUE_CONNECTION" value="sync"/>
@@ -78,10 +88,6 @@
         <env name="DB_CONNECTION" value="sqlite" force="true"/>
         <env name="DB_DATABASE" value=":memory:" force="true"/>
         <env name="DB_URL" value="" force="true"/>
-        <env name="SESSION_CONNECTION" value="sqlite" force="true"/>
-        <env name="DB_QUEUE_CONNECTION" value="sqlite" force="true"/>
-        <env name="DB_CACHE_CONNECTION" value="sqlite" force="true"/>
-        <env name="DB_CACHE_LOCK_CONNECTION" value="sqlite" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>

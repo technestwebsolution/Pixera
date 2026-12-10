@@ -8,9 +8,11 @@ import UiSectionHeader from '../ui/UiSectionHeader.vue';
 const props = defineProps({
     capabilities: { type: Array, default: () => [] },
     working: Boolean,
+    bookingsEnabled: Boolean,
+    clientsEnabled: Boolean,
 });
 defineEmits(['navigate']);
-const actions = computed(() => quickActions(props.capabilities));
+const actions = computed(() => quickActions(props.capabilities, props));
 </script>
 <template>
     <UiCard class="studio-card studio-quick-actions">

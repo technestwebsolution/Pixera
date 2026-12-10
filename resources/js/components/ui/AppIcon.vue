@@ -1,6 +1,18 @@
 <script setup>
 defineProps({ name: { type: String, default: 'grid' } });
 const paths = {
+    instagram: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm6 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm6-2h.01',
+    youtube: 'M3 5h18v14H3V5Zm7 4 6 3-6 3V9Z',
+    linkedin: 'M4 9v12M4 4h.01M10 21V9m0 5a5 5 0 0 1 10 0v7M2 4a2 2 0 1 0 4 0 2 2 0 0 0-4 0Z',
+    video: 'M3 5h12v14H3V5Zm12 5 6-4v12l-6-4',
+    person: 'M5 21v-2a7 7 0 0 1 14 0v2H5Zm7-19a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+    face: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 17v-1a4 4 0 0 1 8 0v1M12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+    layers: 'm12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+    cloud: 'M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13-2 6 6 0 0 1 0 12H6Z',
+    lightning: 'm13 2-10 12h8l-1 8 11-13h-8l1-7Z',
+    share: 'M7 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM9.5 9.5 16 6M9.5 13 16 18',
+    phone: 'm7 3 3 5-3 3a15 15 0 0 0 6 6l3-3 5 3-2 4C10 22 2 14 3 5l4-2Z',
+    pin: 'M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13Zm0-17a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
     plus: 'M12 5v14M5 12h14',
     chevron: 'm8 10 4 4 4-4',
     panelClose: 'M9 3v18M3 3h18v18H3V3Zm11 6-3 3 3 3',

@@ -1,6 +1,6 @@
 # ADR-004: Shared-Database Multi-Tenancy
 
-- Status: Accepted
+- Status: Superseded for business database placement by [ADR-006](ADR-006-database-per-tenant.md) on 2026-12-08. Historical decision retained below; explicit agency context and authorization safeguards remain applicable.
 - Date: 2026-11-22
 
 ## Context

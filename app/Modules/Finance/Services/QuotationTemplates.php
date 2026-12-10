@@ -5,8 +5,8 @@ namespace App\Modules\Finance\Services;
 use App\Modules\Finance\Repositories\QuotationRepository;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\QuotationBranding;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class QuotationTemplates

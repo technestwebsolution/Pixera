@@ -1,5 +1,7 @@
 # Quotations
 
+Future payment recording and gateway work must follow the [provider-independent Finance architecture](payments-provider-architecture.md). Razorpay is selected for a separately authorized future integration; quotation instalments remain commercial schedules rather than recorded payments.
+
 ## Scope and authority
 
 Implemented and locally activated on `richa`, starting at `cd90d06306bec11b1f250e168c9aa9a77a494476`, preserving all existing uncommitted Crew, Settings, Leads and Clients changes. The supplied written layouts authorize the design. Finance owns quotation commercial snapshots under the existing module catalogue; CRM remains the only client/lead authority. No receipt, payment, booking, tax invoice, revenue or public client signature is created.
@@ -10,7 +12,7 @@ Herd's `Sites/pixera` symlink resolves to this checkout. Before activation, the 
 
 `QuotationReads` binds to `QuotationRepository` for tenant-scoped listing, summary and saved views. `QuotationAccess` serializes mutations on the existing agency lock, rechecks current server capabilities and writes safe business/security audit. `QuotationWrites` owns drafts, numbering, snapshots and explicit lifecycle. `QuotationCalculator` owns all authoritative arithmetic; `QuotationMoney` formats exact integer values. `QuotationTemplates` versions reusable definitions. `QuotationDocuments` owns immutable private files, inspection and property mapping; `QuotationPdf` invokes bounded installed local tools.
 
-CRM's public `ClientCatalog` and `LeadReads` supply canonical contacts. `QuotationContacts` checks CRM capabilities, resolves same-agency relationships and uses the existing `LeadWrites` transition when explicitly requested during actual issuance. Identity's public `QuotationBranding` provides scoped studio assets and selected configured-list pages. `AcceptedQuotation` exposes a current accepted immutable commercial snapshot to future Projects/Finance consumers; those modules must independently authorize their own operations.
+CRM's public `ClientCatalog` and `LeadReads` supply canonical contacts. `QuotationContacts` checks CRM capabilities, resolves same-agency relationships and uses the existing `LeadWrites` transition when explicitly requested during actual issuance. Identity's public `QuotationBranding` provides scoped studio assets and selected configured-list pages. `AcceptedQuotation` exposes a current accepted immutable commercial snapshot to Events/Finance consumers; those modules must independently authorize their own operations.
 
 ## Persistence
 
@@ -96,7 +98,7 @@ Financial mappings resolve only to authoritative totals/instalments. Overflow fa
 
 C. The original PDF can remain an immutable attachment to the reviewed structured record. Metadata edits do not modify that attachment or guarantee its visible amounts match; explicit final financial/privacy review is required before issuance. The original attachment itself is not restyled or given a draft watermark.
 
-Google Drive is genuinely unavailable in the current Settings implementation. The option links to Settings → Google Drive; no OAuth system or arbitrary URL downloader was added. Local import works independently. Receipts explicitly await Payments. External OCR, public sharing/acceptance, Projects and Finance transactions remain gated.
+Google Drive is genuinely unavailable in the current Settings implementation. The option links to Settings → Google Drive; no OAuth system or arbitrary URL downloader was added. Local import works independently. Receipts explicitly await Payments. External OCR, public sharing/acceptance, Events and Finance transactions remained gated in that original delivery scope; the current [Events activation record](projects-bookings-module.md) supersedes the Events status.
 
 ## Vue architecture and loading
 
@@ -136,3 +138,7 @@ Additional routes in the authenticated local app: `http://pixera.test/quotations
 The PDF sandbox was tightened further: unused private system-data exceptions were removed, originals are read-only to the worker, and only the exact generated output file is writable. The owner-approved root rule remains literal-directory-only. Contact search/list labels now use quotation-owned snapshots rather than querying CRM tables across the domain boundary. Issuance refreshes and freezes the current authorized contact. Native/mapped drafts are marked DRAFT; original-attachment mode remains explicitly unmodified.
 
 The supported local platform passed actual native PDF generation, extraction and raster review. Shared financial fixtures include last-instalment nonnegativity and exact large-aggregate display. All 139 installed Composer packages match the lockfile and platform requirements pass. Composer validation passes. A current Composer security audit remains blocked by unavailable Packagist DNS/network. PowerShell remains unavailable; PHPStan stays deferred. The approved local migration, grants and flag are active; no quotation or client business records were added.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

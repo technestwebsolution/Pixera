@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\IdentityAndOrganizations\Actions;
 
+use App\Jobs\ProvisionTenantDatabase;
 use App\Models\User;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
@@ -13,6 +14,7 @@ use App\Modules\IdentityAndOrganizations\Models\Permission;
 use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\PermissionCatalog;
 use App\Modules\IdentityAndOrganizations\Services\ProvisionRoleTemplates;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantProvisioning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -42,6 +44,16 @@ final class RegisterAgency
                 }
             }
             $membership->roles()->attach($role->id, ['agency_id' => $agency->id]);
+            if (config('tenancy.enabled')) {
+                $tenant = app(TenantProvisioning::class)->reserve($agency->id);
+                DB::afterCommit(function () use ($tenant): void {
+                    try {
+                        ProvisionTenantDatabase::dispatch($tenant);
+                    } catch (\Throwable) {
+                        logger()->warning('Tenant provisioning remains durably pending; the restricted worker will recover it.');
+                    }
+                });
+            }
             IdentityAuditEvent::create(['agency_id' => $agency->id, 'actor_user_id' => $user->id, 'event' => 'agency.registered']);
         });
     }

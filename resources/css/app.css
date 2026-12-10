@@ -982,3 +982,25 @@ img, video, iframe { max-width: 100%; }
     .share-url-row { flex-direction: column; align-items: stretch; }
     .guest-photo-grid, .studio-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
+
+/* Events reuses shared surfaces, controls and the responsive drawer. */
+.events-workspace { display: grid; gap: var(--space-6); min-width: 0; }
+.events-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.events-toolbar .field { flex: 1; max-width: 44rem; }
+.events-empty-action { display: flex; justify-content: center; padding-block-end: var(--space-6); }
+.event-form { display: grid; gap: var(--space-4); }
+.event-form .card { display: grid; gap: var(--space-4); box-shadow: none; }
+.event-form .studio-section-header { margin: 0; }
+.event-create-drawer { --drawer-width: 42rem; }
+@media (max-width: 42.5rem) { .events-toolbar { align-items: stretch; flex-direction: column; } }
+.event-calendar { max-width: 100%; }
+.event-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(8rem, 1fr)); gap: var(--space-2); min-width: 60rem; }
+.event-calendar-day { display: flex; flex-direction: column; gap: var(--space-2); min-height: 8rem; padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); overflow-wrap: anywhere; }
+.event-calendar-day h3 { font-size: var(--type-label); }
+@media (max-width: 42.5rem) { .event-calendar { display: none; } }
+
+.payment-summary { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.payment-summary strong { overflow-wrap: anywhere; }
+.payments-workspace fieldset { min-width: 0; }
+@media (max-width: 960px) { .payment-summary { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 640px) { .payment-summary { grid-template-columns: minmax(0,1fr); } }

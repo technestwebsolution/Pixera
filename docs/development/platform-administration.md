@@ -253,3 +253,7 @@ The lists below compare against the captured task-entry snapshot, including the 
 ## Final preservation and documentation checks
 
 Task-entry comparison found 21 modified existing files and 29 new files, no missing files and 284 unchanged baseline files. Private .env/testing profiles, Composer/npm manifests and lockfiles, User identity model, original requirements/ADRs and PostgreSQL guard implementation remain unchanged. All 200 internal links and 31 referenced anchors in task-modified/new documentation resolve; all 50 task text files pass whitespace checks. The new source and shared-code diff were reviewed. Branch remains richa at 11f0eda; nothing is staged, committed, pushed or merged. No source archive was regenerated. Build output is ignored. Manual/hosted/production acceptance and independent review remain pending.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

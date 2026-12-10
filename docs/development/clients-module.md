@@ -53,7 +53,7 @@ The directory requests listing and summary only. Profiles request the profile pl
 
 ## Integration boundaries
 
-Clients, Quotations, Projects/Bookings, Finance and Galleries are separate owning domains. Their unimplemented sections display explicit unavailable states. Estimated lead values are never collected revenue. `ClientCatalog` is the canonical future selection/create boundary; archived contacts require explicit historical resolution and are excluded from new selection.
+Clients, Quotations, Events/Bookings, Finance and Galleries are separate owning domains. Their unimplemented sections display explicit unavailable states. Estimated lead values are never collected revenue. `ClientCatalog` is the canonical future selection/create boundary; archived contacts require explicit historical resolution and are excluded from new selection.
 
 Settings → Excel Import currently has no shared workbook parsing/preview/processing infrastructure. The Clients adapter contract is: bounded validated rows `{name, phone?, email?, city?, notes?, request_key, duplicate_reviewed?}` passed through `ClientCatalog::create` under an authenticated captured agency. A future shared importer must validate workbook type/size and columns, neutralize spreadsheet formula execution/injection, preview matches and conflicts, require confirmation, bound processing, and report per-row failures using the same service. No second parser, upload endpoint, import permission or fake import-completed audit has been enabled. Client portal authentication remains gated.
 
@@ -108,7 +108,7 @@ Frontend additions: `ClientsWorkspace.vue`, `components/ClientForm.vue`, `Client
 ### Completion categories
 
 - **Implemented and activated:** core Clients source, local schema, permissions, flag, real sidebar mounting, independent CRUD/lifecycle APIs and transactional Leads integration.
-- **Integration pending another module:** shared Excel Import infrastructure, Quotations, Projects/Bookings, Finance, Galleries and client portal authorization.
+- **Integration pending another module:** shared Excel Import infrastructure, Quotations, Events/Bookings, Finance, Galleries and client portal authorization.
 - **Verification pending:** genuine live UI create/edit/conversion and populated profile acceptance; owner visual acceptance; guarded PostgreSQL concurrency execution. PowerShell checks are unavailable; PHPStan remains deferred.
 - **Owner approval required:** any future synthetic records under the real agency, destructive recovery or production changes. Approved local activation itself is complete.
 
@@ -116,3 +116,7 @@ Frontend additions: `ClientsWorkspace.vue`, `components/ClientForm.vue`, `Client
 The final authenticated filter check confirmed `?status=archived&page=1` and the Archived filter remain selected after a full refresh. Clients directory/summary and Studio Settings read endpoints returned HTTP 200. A preliminary Crew compatibility probe used an unregistered `/api/v1/workforce/schedule` URL and returned 404; route inspection identified the supported `/api/v1/workforce/crew/schedule` endpoint for the final probe. This was a verification URL correction, with no Crew implementation change. Final PHP syntax validation covered 27 relevant files. PowerShell-dependent `scripts/check-source-security.ps1`, `scripts/test-source-export.ps1` and `scripts/export-source.ps1` were not executable because `pwsh` is absent.
 
 The redundant final Crew HTTP probe could not finish because the restarted Chrome session again required sign-in. The owned verification browser was closed; no additional login was requested. Crew route registration and the full passing Workforce regression suite remain the applicable evidence. The earlier authenticated Clients screenshots and successful Clients/Studio reads remain valid; no HTTP 200 is claimed for that final Crew probe.
+
+## Database ownership update — 2026-12-08
+
+The owner selected [ADR-006 database-per-tenant architecture](database-per-tenant-architecture.md). Historical results above retain their original scope. Identity, memberships, roles and platform authority stay central; implemented agency business persistence now resolves the selected dedicated tenant explicitly. Follow the [ownership inventory](tenant-table-ownership.md), [migration](tenant-database-migrations.md) and [security testing](tenant-security-testing.md) requirements. No future business module may return to shared persistence; activation and authenticated acceptance remain separate evidence milestones.

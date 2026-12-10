@@ -10,6 +10,21 @@ final class ClientDirectory implements ClientCatalog
 {
     public function __construct(private ClientRepository $records, private ClientWrites $writes) {}
 
+    public function snapshots(MemberContext $actor, array $ids): array
+    {
+        abort_unless(config('clients.enabled'), 404);
+        $this->writes->authorize($actor, 'clients.view');
+
+        return $this->records->query($actor)->whereIn('id', array_slice(array_values(array_unique($ids)), 0, 100))->get(['id', 'name', 'phone', 'email', 'city', 'archived_at', 'revision'])->mapWithKeys(fn ($row) => [$row->id => (array) $row])->all();
+    }
+
+    public function names(MemberContext $actor, array $ids): array
+    {
+        $this->writes->authorize($actor, 'clients.view');
+
+        return $this->records->query($actor)->whereIn('id', array_slice($ids, 0, 100))->pluck('name', 'id')->all();
+    }
+
     public function lookup(MemberContext $actor, string $search, int $page = 1): array
     {
         abort_unless(config('clients.enabled'), 404);

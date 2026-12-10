@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+use App\Jobs\ProvisionTenantDatabase;
 use App\Models\User;
 use App\Modules\IdentityAndOrganizations\Actions\RegisterAgency;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
@@ -10,8 +11,10 @@ use App\Modules\IdentityAndOrganizations\Services\MemberSessions;
 use App\Modules\IdentityAndOrganizations\Services\PlatformAccess;
 use App\Modules\IdentityAndOrganizations\Services\PlatformSessions;
 use App\Modules\IdentityAndOrganizations\Services\ProvisionPlatformAdministrator;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantProvisioning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -324,4 +327,23 @@ test('platform membership reads release no data when mandatory audit persistence
 
     $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships')->assertServiceUnavailable()->assertJsonMissingPath('data');
     $this->getJson('/api/v1/platform/agencies/'.$agency->id.'/memberships/'.$member->id)->assertServiceUnavailable()->assertJsonMissingPath('data');
+});
+
+test('tenant provisioning retry uses scoped platform authority and the existing platform agency header', function () {
+    $agency = platformAgency();
+    $operator = platformOperator($this);
+    config(['tenancy.enabled' => true, 'tenancy.central_connection' => 'sqlite']);
+    $tenant = app(TenantProvisioning::class)->reserve($agency->id);
+    DB::table('tenant_databases')->where('id', $tenant)->update(['status' => 'failed', 'failure_code' => 'provisioning_failed']);
+    DB::table('tenant_provisioning_operations')->where('tenant_id', $tenant)->update(['status' => 'failed', 'attempts' => 3]);
+    Queue::fake();
+    $url = '/api/v1/platform/agencies/'.$agency->id.'/tenant/retry';
+    $this->withHeader('X-Pixera-Platform-Agency', 'different-agency')->postJson($url, ['reason' => 'Synthetic authorized retry'])->assertConflict();
+    $this->withHeader('X-Pixera-Platform-Agency', $agency->id)->postJson($url, ['reason' => 'Synthetic authorized retry'])->assertAccepted()->assertJsonPath('data.status', 'pending')->assertJsonMissingPath('data.secret_reference');
+    expect(DB::table('tenant_provisioning_operations')->where('tenant_id', $tenant)->value('attempts'))->toBe(0);
+    Queue::assertPushedOn('tenant-provisioning', ProvisionTenantDatabase::class);
+    expect(DB::table('platform_audit_events')->where('event', 'platform.tenant.provisioning_retried')->exists())->toBeTrue();
+    $admin = PlatformAdministrator::where('user_id', $operator->id)->value('id');
+    DB::table('platform_admin_permissions')->where('administrator_id', $admin)->where('permission', 'platform.agencies.update')->delete();
+    $this->postJson($url, ['reason' => 'Synthetic unauthorized retry'])->assertForbidden();
 });

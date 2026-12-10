@@ -21,7 +21,7 @@ const { data, error, loading } = useWorkforcePage(props, () => endpoint.value);
 const range = computed(() => data.value?.dates || []);
 const openSlots = computed(() => data.value?.shoots?.flatMap(shoot =>
     shoot.slots.filter(slot => slot.remaining > 0).map(slot => ({ ...slot, shoot }))) || []);
-const slotsByDate = computed(() => Map.groupBy(openSlots.value, slot => slot.shoot.date));
+const slotsByDate = computed(() => new Map(range.value.map(day => [day,openSlots.value.filter(slot => slot.shoot.date <= day && (slot.shoot.end_date||slot.shoot.date) >= day)])));
 function move(amount) { page.value = 1; date.value = addDays(date.value, amount); }
 function reset() { page.value = 1; date.value = localDate(props.agency.timezone); }
 function onLeave(person, date) { return person.leave.some(period => period.from <= date && date <= period.to); }
@@ -47,6 +47,7 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
                 <ul class="workforce-list"><li v-for="shoot in data.shoots" :key="shoot.id">
                     <strong>{{ shoot.project }} · {{ shoot.event }}</strong>
                     <p>{{ [shoot.start, shoot.end, shoot.venue].filter(Boolean).join(' · ') }}</p>
+                    <p v-for="member in shoot.assigned||[]" :key="member.membership_id">{{member.name}} · {{member.role}}</p>
                     <p v-for="slot in shoot.slots" :key="slot.id">{{ slot.role }} · {{ slot.remaining }} open</p>
                 </li></ul>
             </template>
@@ -61,7 +62,7 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
     <UiCard v-if="!oneDay && range.length" class="workforce-calendar-card">
         <h3>Who is where</h3>
         <p>{{ data.roster.total }} active studio {{ data.roster.total === 1 ? 'member' : 'members' }}</p>
-        <p class="workforce-muted">Assignment actions await the approved allocation and reservation rules.</p>
+        <p class="workforce-muted">Assignments come from authoritative Event shoots. Manage assignments in Events.</p>
         <UiDataTable label="Fourteen-day scheduling calendar" calendar>
                 <thead><tr><th scope="col">Person</th><th v-for="day in range" :key="day" scope="col" :data-today="day === data.today">
                     {{ formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' }) }}
@@ -69,7 +70,7 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
                 <tbody>
                     <tr><th scope="row">Open slots</th><td v-for="day in range" :key="day">{{ data.bookings_available ? (slotsByDate.get(day) || []).reduce((total, slot) => total + slot.remaining, 0) : '—' }}</td></tr>
                     <tr v-for="person in data.roster.data" :key="person.id"><th scope="row"><UiPerson :name="person.name" /></th>
-                        <td v-for="day in range" :key="day"><UiStatusBadge v-if="onLeave(person, day)">On leave</UiStatusBadge><span v-else>—</span></td>
+                        <td v-for="day in range" :key="day"><UiStatusBadge v-if="onLeave(person, day)">On leave</UiStatusBadge><template v-else><p v-for="shoot in (data.shoots||[]).filter(s => s.date <= day && (s.end_date||s.date) >= day && (s.assigned||[]).some(a=>a.membership_id===person.id))" :key="shoot.id">{{shoot.event}}</p></template></td>
                     </tr>
                 </tbody>
             </UiDataTable>

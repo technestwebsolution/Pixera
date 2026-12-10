@@ -7,20 +7,13 @@ import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import AttendanceTable from '../components/AttendanceTable.vue';
 import { useWorkforcePage } from '../useWorkforceRequest.js';
 import { formatDate } from '../routes.js';
+import { useAttendanceClock } from '../useAttendanceClock.js';
 
 const props = defineProps({ agency: Object, api: Object, capabilities: Array });
 const emit = defineEmits(['navigate']);
 const { data, error, loading, saving, save, request } = useWorkforcePage(props, () => 'attendance/today');
 const confirming = ref(false);
-let pendingId;
-function clock() {
-    const open = data.value.open_session;
-    pendingId ??= crypto.randomUUID();
-    return save(() => request('attendance/' + (open ? 'out' : 'in'), 'POST', { session: open || pendingId }), () => {
-        confirming.value = false;
-        pendingId = null;
-    });
-}
+const clock = useAttendanceClock({ data, request, save, confirmed: () => { confirming.value = false; } });
 </script>
 
 <template>

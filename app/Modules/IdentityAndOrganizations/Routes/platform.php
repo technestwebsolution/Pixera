@@ -3,6 +3,7 @@
 use App\Modules\IdentityAndOrganizations\Http\Controllers\PlatformAgencyController as Agency;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\PlatformOverviewController as Overview;
 use App\Modules\IdentityAndOrganizations\Http\Controllers\PlatformSessionController as Session;
+use App\Modules\IdentityAndOrganizations\Http\Controllers\TenantOperationsController;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequirePlatformContext;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
@@ -18,6 +19,7 @@ Route::middleware(['auth:sanctum', AuthenticateSession::class])->group(function 
     Route::get('dashboard', [Overview::class, 'dashboard'])->middleware($p.':platform.dashboard.view');
     Route::get('agencies', [Agency::class, 'index'])->middleware($p.':platform.agencies.view');
     Route::get('agencies/{agency}', [Agency::class, 'show'])->whereUuid('agency')->middleware($p.':platform.agencies.view');
+    Route::post('agencies/{agency}/tenant/retry', [TenantOperationsController::class, 'retry'])->whereUuid('agency')->middleware($p.':platform.agencies.update');
     Route::patch('agencies/{agency}', [Agency::class, 'update'])->whereUuid('agency')->middleware($p.':platform.agencies.update');
     foreach (['suspend', 'reactivate'] as $op) {
         Route::post('agencies/{agency}/'.$op, [Agency::class, $op])->whereUuid('agency')->middleware($p.':platform.agencies.'.$op);

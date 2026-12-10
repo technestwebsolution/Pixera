@@ -5,9 +5,9 @@ namespace App\Modules\Finance\Repositories;
 use App\Modules\Finance\Contracts\QuotationReads;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\LeadDirectory;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 
 final class QuotationRepository implements QuotationReads
 {

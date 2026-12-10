@@ -7,7 +7,7 @@ import {useAgencyLogo,safeAgencyLogoUrl} from '../../resources/js/composables/us
 import {useIdentitySession} from '../../resources/js/composables/useIdentitySession.js';
 test('sidebar uses every approved group and navigation label in order',()=>{
  assert.deepEqual(studioNavigation.map(g=>g.label),['STUDIO','SALES','WORKSPACE','AI','TEAM']);
- assert.deepEqual(studioNavigation.flatMap(g=>g.items.map(i=>i.label)),['Dashboard','Tasks','Leads','Quotations','Clients','Payments','Projects','Crew','Cash Book','Galleries','Partners','AI Photo Selection','Album Studio','Same Day Posts','AI Tokens','Invitations','Roles & Permissions','Settings']);
+ assert.deepEqual(studioNavigation.flatMap(g=>g.items.map(i=>i.label)),['Dashboard','Tasks','Leads','Quotations','Clients','Payments','Events','Crew','Cash Book','Galleries','AI Photo Selection','Album Studio','Same Day Posts','Invitations','Roles & Permissions','Settings']);
 });
 test('future links have no route and implemented links require current capabilities',()=>{
  const links=visibleStudioNavigation(['dashboard.view']).flatMap(g=>g.items);
@@ -55,7 +55,7 @@ test('summary has exactly four cards and one consistent period choice',()=>{
 test('quick actions route only to implemented authorized workflows',()=>{
  const actions=quickActions(['employees.invite','roles.view']);
  assert.deepEqual(actions.filter(a=>a.available).map(a=>a.path),['/employees/invitations','/roles']);
- assert.ok(actions.filter(a=>['Add Shoot','Upload Photos','Add Client'].includes(a.label)).every(a=>!a.available&&!a.path));
+ assert.ok(actions.filter(a=>['Add Shoot','Upload Photos','Add Client'].includes(a.label)).every(a=>!a.available));
 });
 test('neutral initials support long names and Unicode without inventing a role',()=>{assert.equal(initials('Synthetic Long Studio'),'SL');assert.equal(initials('  '),'—');assert.equal(initials('ગુજરાતી સ્ટુડિયો').length>0,true);});
 test('private logo URLs must be same-origin and bound to the displayed agency',()=>{
@@ -111,4 +111,20 @@ test('disabled Crew navigation preserves authenticated agency context without ex
  assert.equal(featureCalls,0);
  assert.equal(session.dashboard.value.agency.id,'fixture');
  session.dispose();
+});
+
+test('Events navigation uses the canonical route only with the current capability', () => {
+ const enabled = visibleStudioNavigation(['projects.view']).flatMap(group => group.items).find(item => item.label === 'Events');
+ assert.equal(enabled.path, '/events');
+ assert.equal(isStudioRouteActive(enabled, '/events?search=wedding'), true);
+ assert.equal(visibleStudioNavigation([]).flatMap(group => group.items).find(item => item.label === 'Events'), undefined);
+});
+
+ test('existing Events and Clients actions activate only with flags and fresh capabilities', () => {
+ const capabilities = ['projects.view','projects.create','clients.view','clients.create'];
+ const actions = quickActions(capabilities, {bookingsEnabled:true, clientsEnabled:true});
+ assert.deepEqual(actions.filter(action => action.available).map(action => action.path), ['/events?new=1','/clients?new=1']);
+ assert.equal(onboardingSteps(true, capabilities, true)[1].path, '/events?new=1');
+ assert.equal(onboardingSteps(true, ['projects.view'], true)[1].state, 'unavailable');
+ assert.equal(quickActions(capabilities).find(action => action.label === 'Add Shoot').available, false);
 });

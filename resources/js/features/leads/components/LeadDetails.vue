@@ -42,7 +42,7 @@ const can = (capabilities, permission) => capabilities.includes('leads.' + permi
             <UiButton v-else-if="can(capabilities, 'restore')" @click="emit('action', 'restore', data.lead)">Restore</UiButton>
             <UiButton v-if="data.lead.client_id && capabilities.includes('clients.view')" variant="secondary" @click="emit('navigate','/clients/'+data.lead.client_id)">View client</UiButton>
             <UiButton v-if="!data.lead.archived_at&&capabilities.includes('quotations.create')" variant="secondary" @click="emit('navigate','/quotations/new?lead='+data.lead.id)">Create quotation</UiButton>
-            <p class="workforce-muted">Booking creation awaits its owning module.</p>
+            <UiButton v-if="capabilities.includes('projects.view')" variant="secondary" @click="emit('navigate','/events?lead_id='+data.lead.id)">Associated Events</UiButton><UiButton v-if="capabilities.includes('projects.create')" variant="secondary" @click="emit('navigate','/events?lead='+data.lead.id+'&new=1')">Create Event</UiButton>
             <h3>Follow-up history</h3>
             <ul class="settings-list">
                 <li v-for="follow in data.follow_ups.data" :key="follow.id">

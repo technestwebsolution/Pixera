@@ -6,11 +6,12 @@ namespace App\Modules\Workforce\Services;
 
 use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use App\Modules\Workforce\Repositories\WorkforceRecords;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection;
 
 final class Attendance
 {
@@ -28,7 +29,7 @@ final class Attendance
         $settings = $this->directory->preferences($actor);
         $own = $this->records->attendance($actor)->where('membership_id', $actor->membershipReference);
         $open = (clone $own)->whereNull('checked_out_at')->value('id');
-        $rows = $this->history($actor, $date, $date)->get($this->columns());
+        $rows = $this->namedRows($actor, $this->history($actor, $date, $date)->get($this->columns()));
         $leave = $this->approvedLeave($actor, $date, $date)->distinct()->count('membership_id');
 
         return [
@@ -50,10 +51,10 @@ final class Attendance
         $from = $first->toDateString();
         $to = $first->endOfMonth()->toDateString();
         $history = $this->history($actor, $from, $to);
-        $people = (clone $history)->reorder()->select('membership_id', 'roster.name')->distinct()
-            ->orderBy('roster.name')->orderBy('membership_id')->paginate(50);
+        $people = (clone $history)->reorder()->select(config('tenancy.enabled') ? ['membership_id'] : ['membership_id', 'roster.name'])->distinct()
+            ->when(! config('tenancy.enabled'), fn ($query) => $query->orderBy('roster.name'))->orderBy('membership_id')->paginate(50);
         $ids = $people->pluck('membership_id');
-        $rows = (clone $history)->whereIn('membership_id', $ids)->get($this->columns());
+        $rows = $this->namedRows($actor, (clone $history)->whereIn('membership_id', $ids)->get($this->columns()));
 
         return ['timezone' => $timezone, 'month' => $month, 'rows' => $rows,
             'people_total' => $people->total(), 'people_last_page' => $people->lastPage(),
@@ -104,6 +105,12 @@ final class Attendance
 
     private function history(MemberContext $actor, string $from, string $to): Builder
     {
+        if (config('tenancy.enabled')) {
+            return $this->records->attendance($actor)->whereBetween('local_date', [$from, $to])
+                ->when(! $this->workspace->allows($actor, 'attendance.team'), fn ($query) => $query->where('membership_id', $actor->membershipReference))
+                ->orderBy('local_date')->orderBy('membership_id');
+        }
+
         return $this->records->attendance($actor)->joinSub(
             $this->directory->people($actor)->select('members.id', 'people.name'),
             'roster', 'roster.id', '=', 'workforce_attendance.membership_id',
@@ -115,7 +122,19 @@ final class Attendance
 
     private function columns(): array
     {
-        return ['membership_id', 'roster.name', 'local_date', 'checked_in_at', 'checked_out_at', 'timezone', 'location'];
+        return ['membership_id', config('tenancy.enabled') ? DB::raw('NULL as name') : 'roster.name', 'local_date', 'checked_in_at', 'checked_out_at', 'timezone', 'location'];
+    }
+
+    private function namedRows(MemberContext $actor, Collection $rows): Collection
+    {
+        if (config('tenancy.enabled')) {
+            $names = $this->directory->names($actor, $rows->pluck('membership_id'));
+            $rows->each(function (object $row) use ($names): void {
+                $row->name = $names[$row->membership_id] ?? 'Studio member';
+            });
+        }
+
+        return $rows;
     }
 
     private function approvedLeave(MemberContext $actor, string $from, string $to): Builder

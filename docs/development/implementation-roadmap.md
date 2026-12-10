@@ -8,6 +8,12 @@ Status: **PHASE 0.4 — OWNER DIRECTIONS RECORDED, ARCHITECTURE RECONCILED, PEND
 
 Authority: [addendum v1.0](../requirements/urs-addendum-v1.0.md), [21-decision register](../requirements/decision-register.md) and unchanged [accepted ADRs](../architecture/decisions/README.md). Richa selected 11 directions; ten module decisions are DEFERRED — NOT APPROVED. Brijesh/joint acceptance, module detail and allocations remain pending. P0/P1 priorities are planning proposals.
 
+## Current delivery update — 2026-12-09
+
+The owner authorized the bounded manual [Payments and Receipts module](payments-module.md), its existing-module connections and scoped local activation. Source and isolated regression evidence are recorded there. Live activation remains blocked by full central-backup read access; authenticated Payments browser verification is outstanding. Razorpay, WhatsApp, full Cash Book, GST invoicing and broader unapproved financial policies remain outside this task. This update does not erase the historical full-product requirement baseline below.
+
+Partners and AI Tokens are removed from the current sidebar and active development roadmap. Their Coming Soon navigation placeholders are removed; existing AI functionality and historical records/requirements are preserved. Events remains the visible business name.
+
 ## Full product acceptance and future scope
 
 All **100 functional + 12 non-functional requirements** remain the full acceptance baseline with unchanged IDs/wording in [traceability](../requirements/requirement-traceability.md). Development may be phased; no production-release exclusions, pilot waiver or silent omission is approved. Face recognition/referrals remain current obligations. R1–R4 may be a development demonstration only; it is not full URS acceptance or an approved production pilot.

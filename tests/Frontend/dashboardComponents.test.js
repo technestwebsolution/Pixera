@@ -6,7 +6,7 @@ import {createSSRApp} from 'vue';
 import {renderToString} from '@vue/server-renderer';
 import {studioNavigation} from '../../resources/js/components/layout/studioNavigation.js';
 let server;
-before(async()=>{server=await createServer({configFile:false,plugins:[vue()],server:{middlewareMode:true,hmr:false,watch:{ignored:['**/*']}},appType:'custom',logLevel:'error'});});
+before(async()=>{server=await createServer({configFile:false,plugins:[vue()],server:{middlewareMode:true,hmr:false,ws:false,watch:{ignored:['**/*']}},appType:'custom',logLevel:'error'});});
 after(async()=>{await server?.close();});
 async function render(path,props={}){const module=await server.ssrLoadModule('/resources/js/'+path);return renderToString(createSSRApp(module.default,props));}
 test('actual statistic component never substitutes zero for unavailable facts',async()=>{
@@ -21,7 +21,7 @@ test('actual dashboard composition shows the approved four unknown summaries and
  for(const label of ['Total Shoots','Total Clients','Total Revenue','Total Pending Amount',"Today's Shoots",'Quick Actions','Add a Shoot','Upload Photos','Send your client their memories'])assert.ok(html.includes(label)||html.includes(label.replace("'","&#39;")));
  assert.match(html,/Synthetic Actual Member/);assert.match(html,/1 of 4 steps completed/);
  assert.equal((html.match(/class="studio-statistic-value">—<\/p>/g)||[]).length,4);
- assert.match(html,/Shoot scheduling is not yet available/);assert.match(html,/Invited members must activate their accounts/);
+ assert.match(html,/Events scheduling is unavailable for this workspace or your current permissions./);assert.match(html,/Invited members must activate their accounts/);
 });
 test('rendered sidebar respects active invitations and disables only unimplemented destinations',async()=>{
  const workspace=await render('components/layout/SidebarGroup.vue',{group:studioNavigation[2],expanded:true,currentPath:'/employees/invitations',working:false});

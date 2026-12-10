@@ -40,7 +40,7 @@ onBeforeUnmount(() => { password.value = ''; });
     <main class="login-page">
         <section class="brand-panel" aria-labelledby="brand-heading">
             <PixeraBrand light />
-            <div class="brand-story"><p class="eyebrow">YOUR CREATIVITY. BEAUTIFULLY ORGANIZED.</p><h1 id="brand-heading">Focus on the<br />moments.<br /><span>We’ll frame the rest.</span></h1><p class="brand-description">A considered workspace for your photography studio. Bring your people, projects and creative work into focus.</p></div>
+            <div class="brand-story"><p class="eyebrow">YOUR CREATIVITY. BEAUTIFULLY ORGANIZED.</p><h1 id="brand-heading">Focus on the<br />moments.<br /><span>We’ll frame the rest.</span></h1><p class="brand-description">A considered workspace for your photography studio. Bring your people, events and creative work into focus.</p></div>
             <div class="studio-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="photo-frame frame-back"><div class="abstract-photo photo-dune"><span class="sun"></span><span class="dune"></span></div><span class="photo-caption">A different perspective.</span></div><div class="photo-frame frame-front"><div class="abstract-photo photo-arch"><span class="arch"></span><span class="light-beam"></span></div><div class="photo-meta"><span>THE ART OF EVERYDAY</span><span>01 / 02</span></div></div><span class="art-spark">✳</span></div>
             <p class="brand-footer"><span class="tiny-line"></span> Made for the business behind the lens.</p>
         </section>

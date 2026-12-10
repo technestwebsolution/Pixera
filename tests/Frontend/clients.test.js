@@ -43,3 +43,24 @@ test('archive confirms through persisted revision and refreshes affected directo
 test('Clients transport preserves agency binding and CSRF',async()=>{
  const calls=[];const api=createIdentityApi({enabled:true,cookie:()=> 'XSRF-TOKEN=fixture',fetchImpl:async(path,options)=>{calls.push([path,options]);return{ok:true,status:200,json:async()=>({data:{}})};}});await api.clientsRequest('','POST',{name:'Synthetic'},'agency');assert.equal(calls[1][0],'/api/v1/clients');assert.equal(calls[1][1].headers['X-Pixera-Agency'],'agency');assert.equal(calls[1][1].credentials,'same-origin');assert.equal(calls[1][1].headers['X-XSRF-TOKEN'],'fixture');
 });
+
+
+test('Dashboard Add Client opens its authorized form without forwarding UI query parameters to the API', async () => {
+ const calls=[];
+ const props=reactive({page:'/clients?new=1&search=Synthetic&status=active',agency:{id:'fixture'},capabilities:['clients.view','clients.create'],api:{clientsRequest:async(path,method)=>{calls.push([path,method]);return {data:{data:[],total:0}};}}});
+ const {state,events,dispose}=await mount(props);
+ try {
+  await settle();
+  assert.equal(state.drawer.value,true);
+  assert.deepEqual(calls.map(call=>call[0]),['?search=Synthetic&status=active','summary']);
+  assert.ok(calls.every(call=>call[1]==='GET'));
+  state.navigate({sort:'name'});
+  assert.equal(events.at(-1)[1],'/clients?search=Synthetic&status=active&sort=name');
+ } finally {dispose();}
+});
+
+test('Add Client query cannot open a creation form without current create permission', async () => {
+ const props=reactive({page:'/clients?new=1',agency:{id:'fixture'},capabilities:['clients.view'],api:{clientsRequest:async()=>({data:{data:[],total:0}})}});
+ const {state,dispose}=await mount(props);
+ try {await settle();assert.equal(state.drawer.value,false);await state.openForm();assert.equal(state.drawer.value,false);}finally{dispose();}
+});

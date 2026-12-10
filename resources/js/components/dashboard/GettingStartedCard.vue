@@ -7,9 +7,9 @@ import UiSectionHeader from '../ui/UiSectionHeader.vue';
 import UiButton from '../ui/UiButton.vue';
 import { onboardingSteps, onboardingProgress } from '../../features/dashboard/dashboardPresentation.js';
 
-const props = defineProps({ studioCreated: Boolean });
-defineEmits(['hide']);
-const steps = computed(() => onboardingSteps(props.studioCreated));
+const props = defineProps({ studioCreated: Boolean, capabilities: { type: Array, default: () => [] }, bookingsEnabled: Boolean });
+defineEmits(['hide', 'navigate']);
+const steps = computed(() => onboardingSteps(props.studioCreated, props.capabilities, props.bookingsEnabled));
 const progress = computed(() => onboardingProgress(steps.value));
 </script>
 <template>
@@ -25,7 +25,7 @@ const progress = computed(() => onboardingProgress(steps.value));
             <progress :value="progress.completed" :max="progress.total" aria-label="Studio setup progress">{{progress.percent}}%</progress>
         </div>
         <ol class="studio-onboarding-list">
-            <OnboardingStep v-for="(step,index) in steps" :key="step.key" :step="step" :index="index"/>
+            <OnboardingStep v-for="(step,index) in steps" :key="step.key" :step="step" :index="index" @action="$emit('navigate',step.path)"/>
         </ol>
     </UiCard>
 </template>

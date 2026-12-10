@@ -103,7 +103,7 @@ Recorded 2026-12-04 for all current and future Pixera user-facing work. These ex
 
 ### Dashboard and sidebar contract
 
-The studio sidebar groups and labels are owner-approved: STUDIO (Dashboard, Tasks); SALES (Leads, Quotations, Clients, Payments); WORKSPACE (Projects, Crew, Cash Book, Galleries, Partners); AI (AI Photo Selection, Album Studio, Same Day Posts, AI Tokens); TEAM (Invitations, Roles & Permissions, Settings). Future entries remain visible, disabled and labelled Coming Soon. Implemented entries use actual registered routes and current backend capabilities.
+The studio sidebar groups and labels are owner-approved: STUDIO (Dashboard, Tasks); SALES (Leads, Quotations, Clients, Payments); WORKSPACE (Events, Crew, Cash Book, Galleries); AI (AI Photo Selection, Album Studio, Same Day Posts); TEAM (Invitations, Roles & Permissions, Settings). Future entries remain visible, disabled and labelled Coming Soon. Implemented entries use actual registered routes and current backend capabilities.
 
 Selected agency name, role, timezone and logo reference come from the trusted workspace response. Private logos retain existing authorization; members without logo permission receive initials. Context-bound URLs and stale-response cleanup prevent an old request from displaying a different selected agency. Appearance preferences may store collapse/group/checklist visibility only; never store credentials, permissions or tenant authority.
 

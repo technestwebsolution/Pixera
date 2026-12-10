@@ -14,8 +14,8 @@ use App\Modules\Finance\Services\QuotationWrites;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\AgencyPreferences;
 use App\Modules\IdentityAndOrganizations\Services\QuotationBranding;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 final class QuotationController
@@ -28,7 +28,7 @@ final class QuotationController
         $input = $r->validated();
         $data = match ($r->route('operation')) {
             'summary' => $this->records->summary($a),'show' => $this->view($a, $r->route('quotation')),
-            'options' => ['branding' => app(QuotationBranding::class)->profile($a), 'currencies' => AgencyPreferences::CURRENCIES, 'pdf_available' => app(QuotationPdf::class)->available(), 'google_drive_available' => false, 'receipts_available' => false],
+            'options' => ['branding' => app(QuotationBranding::class)->profile($a), 'currencies' => AgencyPreferences::CURRENCIES, 'pdf_available' => app(QuotationPdf::class)->available(), 'google_drive_available' => false, 'receipts_available' => config('payments.enabled') === true],
             'catalog' => app(QuotationBranding::class)->catalog($a, $input['category'] ?? 'crew_roles', $input['page'] ?? 1),
             'prefill' => app(QuotationContacts::class)->snapshots($a, $input['client_id'] ?? null, $input['lead_id'] ?? null),
             'templates' => $this->templates->listing($a, $input),'template' => $this->templates->find($a, $r->route('template')),

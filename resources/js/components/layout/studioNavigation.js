@@ -11,20 +11,18 @@ export const studioNavigation = [
         item('Leads', 'spark', '/leads', 'leads.view'),
         item('Quotations', 'document', '/quotations', 'quotations.view'),
         item('Clients', 'people', '/clients', 'clients.view'),
-        item('Payments', 'wallet'),
+        item('Payments', 'wallet', '/payments', 'payments.view'),
     ] },
     { label: 'WORKSPACE', items: [
-        item('Projects', 'folder'),
+        item('Events', 'folder', '/events', 'projects.view'),
         item('Crew', 'people', '/crew'),
         item('Cash Book', 'book'),
         item('Galleries', 'image', '/galleries', 'agency.settings.view'),
-        item('Partners', 'handshake'),
     ] },
     { label: 'AI', items: [
         item('AI Photo Selection', 'spark'),
         item('Album Studio', 'book'),
         item('Same Day Posts', 'image'),
-        item('AI Tokens', 'coins'),
     ] },
     { label: 'TEAM', items: [
         item('Invitations', 'mail', '/employees/invitations', 'employees.invite'),

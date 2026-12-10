@@ -87,3 +87,11 @@ if (config('identity.runtime_enabled') && config('identity.administration_enable
 if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
     Route::group([], app_path('Modules/Finance/Routes/web.php'));
 }
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
+    Route::group([], app_path('Modules/Bookings/Routes/web.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
+    Route::group([], app_path('Modules/Finance/Routes/payments-web.php'));
+}
