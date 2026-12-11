@@ -54,7 +54,7 @@ final class ProcessFaceWebhookJob implements ShouldQueue
             $key = 'sightradar|'.$this->namespace.'|'.trim((string) ($this->payload['collection_id'] ?? ''));
             $route = app(TenantResourceRoutes::class)->resolve('face_collection', $key);
             $this->tenantAgency = $route?->agency_id;
-            $this->tenantGeneration = (int) ($route?->generation ?? 1);
+            $this->tenantGeneration = (int) ($route->generation ?? 1);
         }
     }
 

@@ -44,7 +44,7 @@ final class TenantContext
     {
         abort_unless($this->actor !== null || $this->scopedAgency !== null, 503, 'A verified tenant context is required.');
 
-        return $this->actor?->agencyReference ?? $this->scopedAgency;
+        return $this->actor->agencyReference ?? $this->scopedAgency;
     }
 
     /** Resolve placement only; the owning module must still validate its capability or signed callback. */

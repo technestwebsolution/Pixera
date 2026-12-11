@@ -4,6 +4,7 @@ namespace App\Modules\MediaAndGalleries\Support;
 
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -45,6 +46,21 @@ final class MediaDatabase
         }
 
         return self::tenantEnabled() ? TenantDatabase::connection() : DB::connection();
+    }
+
+    public static function afterCommit(callable $callback): void
+    {
+        self::connection()->afterCommit($callback);
+    }
+
+    public static function raw(string $expression): Expression
+    {
+        return self::connection()->raw($expression);
+    }
+
+    public static function getDriverName(): string
+    {
+        return self::connection()->getDriverName();
     }
 
     public static function __callStatic(string $method, array $arguments): mixed

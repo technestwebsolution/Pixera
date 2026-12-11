@@ -33,17 +33,17 @@ final class ExpensePosting
                 abort_unless($base->kind === 'expense' && ! $this->records->expenses($actor)->where('original_id', $original)->exists(), 409, 'This expense has already been reversed.');
                 abort_if($date < $base->expense_date, 422, 'A reversal cannot predate its expense.');
             }
-            $currency = $base?->currency ?? $input['currency'];
+            $currency = $base->currency ?? $input['currency'];
             $amount = $base ? (int) $base->amount_minor : $this->money->decimal($input['amount'], $currency === 'JPY' ? 0 : 2, 'amount');
             abort_unless($amount > 0 && $amount <= 99999999999, 422, 'Enter a positive supported expense amount.');
-            $event = $base?->event_id ?? ($input['event_id'] ?? null);
+            $event = $base->event_id ?? ($input['event_id'] ?? null);
             if ($event) {
                 DB::table('booking_projects')->where('agency_id', $actor->agencyReference)->where('id', $event)->firstOrFail();
             }
             $row = ['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference, 'event_id' => $event,
                 'kind' => $base ? 'reversal' : 'expense', 'amount_minor' => $amount, 'signed_minor' => $base ? $amount : -$amount,
-                'currency' => $currency, 'expense_date' => $date, 'method' => $base?->method ?? $input['method'],
-                'category' => $base?->category ?? $input['category'], 'payee' => $base?->payee ?? $input['payee'],
+                'currency' => $currency, 'expense_date' => $date, 'method' => $base->method ?? $input['method'],
+                'category' => $base->category ?? $input['category'], 'payee' => $base->payee ?? $input['payee'],
                 'notes' => $input['notes'] ?? null, 'reason' => $input['reason'] ?? null, 'original_id' => $original,
                 'request_key' => $input['request_key'], 'request_hash' => $hash, 'created_by' => $actor->principalReference, 'created_at' => now('UTC')];
             DB::table('finance_expenses')->insert($row);
