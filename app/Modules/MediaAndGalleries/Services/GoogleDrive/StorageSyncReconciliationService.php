@@ -241,6 +241,11 @@ final class StorageSyncReconciliationService
         $dueIntents = StorageSyncWorkIntent::query()
             ->where('status', 'pending')
             ->whereIn('intent_type', $allowedTypes)
+            ->where(function ($query): void {
+                $query->where('intent_type', '!=', 'face_index_prepare')
+                    ->orWhereNull('payload->requires_index_request')
+                    ->orWhere('payload->requires_index_request', false);
+            })
             ->where(function ($q) use ($now): void {
                 $q->whereNull('available_at')->orWhere('available_at', '<=', $now);
             })

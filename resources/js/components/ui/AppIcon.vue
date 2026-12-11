@@ -14,6 +14,7 @@ const paths = {
     phone: 'm7 3 3 5-3 3a15 15 0 0 0 6 6l3-3 5 3-2 4C10 22 2 14 3 5l4-2Z',
     pin: 'M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13Zm0-17a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
     plus: 'M12 5v14M5 12h14',
+    minus: 'M5 12h14',
     chevron: 'm8 10 4 4 4-4',
     panelClose: 'M9 3v18M3 3h18v18H3V3Zm11 6-3 3 3 3',
     panelOpen: 'M9 3v18M3 3h18v18H3V3Zm5 6 3 3-3 3',
@@ -45,6 +46,9 @@ const paths = {
     menu: 'M4 6h16M4 12h16M4 18h16',
     close: 'm6 6 12 12M6 18 18 6',
     check: 'm5 12 4 4L19 6',
+    checkCircle: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-6-3-5 6-3-3',
+    search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1 5 5 5',
+    refresh: 'M20 7V3m0 4h-4m4 0a8 8 0 0 0-14-1m-2 11v4m0-4h4m-4 0a8 8 0 0 0 14 1',
     info: 'M12 8h.01M11 12h1v5m0-15a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z',
 };
 </script>

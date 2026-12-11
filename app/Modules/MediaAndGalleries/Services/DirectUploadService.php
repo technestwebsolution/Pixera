@@ -41,6 +41,9 @@ final class DirectUploadService
         string $expectedChecksum,
         ?int $initiatedByUserId = null,
         ?DateTimeImmutable $expiresAt = null,
+        ?string $expectedFolderId = null,
+        ?int $expectedConnectionGeneration = null,
+        ?int $expectedGalleryGeneration = null,
     ): MediaUploadIntent {
         /** @var list<string> $allowed */
         $allowed = config('media.storage.allowed_mime_types', ['image/jpeg', 'image/png', 'image/webp']);
@@ -60,7 +63,7 @@ final class DirectUploadService
         }
 
         $gallery = Gallery::query()->where('agency_id', $agencyId)->where('id', $galleryId)->first();
-        if ($gallery === null || $gallery->linked_folder_id === null) {
+        if ($gallery === null || $gallery->linked_folder_id === null || in_array($gallery->status, ['archived', 'deleted'], true)) {
             throw new MediaAccessException('Gallery must be linked to an authorized Google Drive folder before uploading.');
         }
 
@@ -70,8 +73,17 @@ final class DirectUploadService
             ->where('id', $gallery->linked_folder_id)
             ->first();
 
-        if ($linkedFolder === null) {
+        if ($linkedFolder === null || ($expectedFolderId !== null && $expectedFolderId !== $linkedFolder->id)
+            || ($expectedConnectionGeneration !== null && $expectedConnectionGeneration !== (int) $connection->lifecycle_generation)
+            || ($expectedGalleryGeneration !== null && $expectedGalleryGeneration !== (int) $gallery->lifecycle_generation)) {
             throw new MediaAccessException('Linked Google Drive folder could not be verified.');
+        }
+
+        if ($this->storageProvider instanceof GoogleDriveAdapter) {
+            $metadata = $this->storageProvider->getFileMetadata($agencyId, $connection->id, $linkedFolder->external_folder_id);
+            if (! $metadata->isFolder || $metadata->isTrashed || ! $metadata->canAddChildren || $metadata->externalFileId !== $linkedFolder->external_folder_id) {
+                throw new MediaAccessException('Google Drive does not allow uploads to this folder. Select a writable folder.');
+            }
         }
 
         $intent = $this->registrations->createOrReuseUploadIntent(
@@ -85,6 +97,13 @@ final class DirectUploadService
             initiatedByUserId: $initiatedByUserId,
             expiresAt: $expiresAt,
         );
+
+        if ($intent->expected_checksum !== $expectedChecksum || $intent->expected_byte_size !== $expectedByteSize
+            || $intent->mime_type !== $mimeType || $intent->original_filename !== $originalFilename
+            || ($intent->storage_connection_id !== null && ($intent->storage_connection_id !== $connection->id
+                || $intent->connection_generation !== (int) $connection->lifecycle_generation || $intent->target_folder_id !== $linkedFolder->external_folder_id))) {
+            throw new MediaAccessException('This upload was prepared for a different file or destination.');
+        }
 
         if ($intent->status === 'registered') {
             return $intent;
@@ -126,6 +145,7 @@ final class DirectUploadService
         string $disk,
         string $relativePath,
         string $publicationStatus = 'published',
+        ?int $expectedGalleryGeneration = null,
     ): GalleryAsset {
         $validated = $this->mediaValidator->validateImageFile($disk, $relativePath);
         $fullPath = $this->mediaValidator->resolveContainedPath($disk, $relativePath);
@@ -136,7 +156,7 @@ final class DirectUploadService
 
         /** @var GalleryAsset $uploadedAsset */
         $uploadedAsset = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:upload:'.$agencyId.':'.$uploadIntentId), 180)
-            ->block(15, function () use ($agencyId, $galleryId, $uploadIntentId, $disk, $relativePath, $publicationStatus, $validated, $fullPath, $actualChecksum): GalleryAsset {
+            ->block(15, function () use ($agencyId, $galleryId, $uploadIntentId, $disk, $relativePath, $publicationStatus, $validated, $fullPath, $actualChecksum, $expectedGalleryGeneration): GalleryAsset {
                 $intent = MediaUploadIntent::query()
                     ->where('agency_id', $agencyId)
                     ->where('gallery_id', $galleryId)
@@ -146,6 +166,9 @@ final class DirectUploadService
                 if ($intent === null) {
                     throw new MediaAccessException('Upload intent was not found for target gallery.');
                 }
+
+                $gallery = $this->requireUploadGallery($intent, $expectedGalleryGeneration);
+                $galleryGeneration = (int) $gallery->lifecycle_generation;
 
                 if ($intent->status === 'registered' && $intent->gallery_asset_id !== null) {
                     return GalleryAsset::query()
@@ -183,6 +206,7 @@ final class DirectUploadService
                 }
 
                 $capturedGeneration = (int) $activeConn->lifecycle_generation;
+                $canReplaceExpiredSession = $intent->status === 'pending' && $intent->uploaded_bytes === 0;
 
                 $intent->forceFill([
                     'status' => 'uploading',
@@ -192,9 +216,12 @@ final class DirectUploadService
                     'cleanup_status' => 'not_needed',
                 ])->save();
 
-                $completedItem = $this->executeResumableTransfer($agencyId, $connectionId, $capturedGeneration, $folderId, $intent, $fullPath, $validated);
+                $completedItem = $this->executeResumableTransfer(
+                    $agencyId, $connectionId, $capturedGeneration, $folderId, $intent, $fullPath, $validated, $galleryGeneration, $canReplaceExpiredSession,
+                );
 
                 $this->assertConnectionGenerationUnchanged($agencyId, $connectionId, $capturedGeneration);
+                $this->requireUploadGallery($intent, $galleryGeneration);
 
                 if ($completedItem->byteSize > 0 && $completedItem->byteSize !== $validated['byte_size']) {
                     throw new MediaAccessException('Completed Google Drive upload byte count does not match uploaded file.');
@@ -269,6 +296,8 @@ final class DirectUploadService
         MediaUploadIntent $intent,
         string $fullPath,
         array $validated,
+        int $galleryGeneration,
+        bool $canReplaceExpiredSession,
     ): StorageItemDescriptor {
         if (! $this->storageProvider instanceof GoogleDriveAdapter) {
             return $this->storageProvider->uploadFile(
@@ -295,6 +324,13 @@ final class DirectUploadService
                 $recovered = $this->storageProvider->findUploadedFileByIntent($agencyId, $connectionId, $folderId, (string) $intent->id);
                 if ($recovered !== null) {
                     return $recovered;
+                }
+                if (! $canReplaceExpiredSession) {
+                    throw new MediaStorageProviderException(
+                        'Drive has not confirmed the previous transfer. Retry this upload to check for the existing file.',
+                        'upload_completion_unverified',
+                        true,
+                    );
                 }
                 $sessionUri = null;
                 $offset = 0;
@@ -327,6 +363,7 @@ final class DirectUploadService
 
         while ($offset < $totalBytes) {
             $this->assertConnectionGenerationUnchanged($agencyId, $connectionId, $capturedGeneration);
+            $this->requireUploadGallery($intent, $galleryGeneration);
 
             $remaining = $totalBytes - $offset;
             $length = $remaining > $chunkSize ? $chunkSize : $remaining;
@@ -405,5 +442,20 @@ final class DirectUploadService
         if ($conn === null || $conn->id !== $connectionId || (int) $conn->lifecycle_generation !== $capturedGeneration) {
             throw new MediaStorageAuthorizationException('Google Drive connection changed or was revoked during upload.', 'connection_superseded', true);
         }
+    }
+
+    private function requireUploadGallery(MediaUploadIntent $intent, ?int $expectedGeneration): Gallery
+    {
+        $gallery = Gallery::query()->where('agency_id', $intent->agency_id)->whereKey($intent->gallery_id)->first();
+        if ($gallery === null || in_array($gallery->status, ['archived', 'deleted'], true)
+            || ($expectedGeneration !== null && (int) $gallery->lifecycle_generation !== $expectedGeneration)
+            || $gallery->storage_connection_id !== $intent->storage_connection_id
+            || ! StorageLinkedFolder::query()->where('agency_id', $intent->agency_id)
+                ->whereKey($gallery->linked_folder_id)->where('storage_connection_id', $intent->storage_connection_id)
+                ->where('external_folder_id', $intent->target_folder_id)->exists()) {
+            throw new MediaAccessException('The gallery folder changed or the gallery was archived.');
+        }
+
+        return $gallery;
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Services;
 
-use App\Modules\MediaAndGalleries\Contracts\AssetRegistrationRepository;
 use App\Modules\MediaAndGalleries\Contracts\MediaStorageProvider;
 use App\Modules\MediaAndGalleries\Contracts\StorageConnectionRepository;
 use App\Modules\MediaAndGalleries\DTOs\StorageItemDescriptor;
@@ -12,8 +11,9 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\Gallery;
-use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
+use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
+use App\Modules\MediaAndGalleries\Services\GoogleDrive\GoogleDriveSyncService;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 
@@ -22,8 +22,7 @@ final class GoogleDriveGalleryImportService
     public function __construct(
         private readonly MediaStorageProvider $storageProvider,
         private readonly StorageConnectionRepository $connections,
-        private readonly AssetRegistrationRepository $registrations,
-        private readonly ?FaceIndexingIntentPreparer $facePreparer = null,
+        private readonly GoogleDriveSyncService $sync,
     ) {}
 
     /**
@@ -63,38 +62,45 @@ final class GoogleDriveGalleryImportService
             $resolvedName = $folderMeta->name;
         }
 
-        return DB::transaction(function () use ($agencyId, $connection, $gallery, $folderMeta, $resolvedName): StorageLinkedFolder {
-            $linkedFolder = $this->connections->linkFolder(
-                agencyId: $agencyId,
-                storageConnectionId: $connection->id,
-                externalFolderId: $folderMeta->externalFileId,
-                folderName: $resolvedName,
-            );
-
-            $gallery->forceFill([
-                'storage_connection_id' => $connection->id,
-                'linked_folder_id' => $linkedFolder->id,
-            ])->save();
-
-            return $linkedFolder;
-        });
+        return $this->associateFolder($agencyId, $connection, $gallery, $folderMeta, $resolvedName);
     }
 
     public function createAndLinkFolder(string $agencyId, string $galleryId, string $folderName): StorageLinkedFolder
     {
         $connection = $this->requireActiveConnection($agencyId);
         $gallery = $this->requireGallery($agencyId, $galleryId);
-        $folder = $this->storageProvider->ensureFolder($agencyId, $connection->id, $folderName);
+        $folder = $this->storageProvider instanceof GoogleDriveAdapter
+            ? $this->storageProvider->ensureGalleryFolder($agencyId, $connection->id, $galleryId, $folderName)
+            : $this->storageProvider->ensureFolder($agencyId, $connection->id, $folderName);
 
-        return DB::transaction(function () use ($agencyId, $connection, $gallery, $folder): StorageLinkedFolder {
+        return $this->associateFolder($agencyId, $connection, $gallery, $folder, $folder->name);
+    }
+
+    private function associateFolder(string $agencyId, AgencyStorageConnection $connection, Gallery $gallery, StorageItemDescriptor $folder, string $folderName): StorageLinkedFolder
+    {
+        return DB::transaction(function () use ($agencyId, $connection, $gallery, $folder, $folderName): StorageLinkedFolder {
+            $active = AgencyStorageConnection::query()->where('agency_id', $agencyId)->whereKey($connection->id)->lockForUpdate()->first();
+            if ($active === null || $active->status !== 'active' || (int) $active->lifecycle_generation !== (int) $connection->lifecycle_generation) {
+                throw new MediaStorageAuthorizationException('Google Drive changed. Reopen the folder picker.', 'connection_superseded', true);
+            }
+            $current = $this->requireGallery($agencyId, $gallery->id, lock: true);
+            if ((int) $current->lifecycle_generation !== (int) $gallery->lifecycle_generation || $current->linked_folder_id !== $gallery->linked_folder_id) {
+                throw new MediaAccessException('Gallery storage changed. Reopen the folder picker.');
+            }
             $linkedFolder = $this->connections->linkFolder(
                 agencyId: $agencyId,
                 storageConnectionId: $connection->id,
                 externalFolderId: $folder->externalFileId,
-                folderName: $folder->name,
+                folderName: $folderName,
             );
-
-            $gallery->forceFill([
+            if (Gallery::query()->where('agency_id', $agencyId)->where('linked_folder_id', $linkedFolder->id)->whereKeyNot($gallery->id)->exists()) {
+                throw new MediaAccessException('This Google Drive folder is linked to another gallery.');
+            }
+            if ($current->linked_folder_id !== null && $current->linked_folder_id !== $linkedFolder->id) {
+                StorageSyncCursor::query()->where('agency_id', $agencyId)->where('linked_folder_id', $current->linked_folder_id)
+                    ->where('cursor_scope', 'folder_listing')->update(['cursor_value' => null]);
+            }
+            $current->forceFill([
                 'storage_connection_id' => $connection->id,
                 'linked_folder_id' => $linkedFolder->id,
             ])->save();
@@ -104,7 +110,7 @@ final class GoogleDriveGalleryImportService
     }
 
     /**
-     * @return array{imported: int, skipped: int, nextCursor: ?string, assetIds: list<string>}
+     * @return array{imported: int, existing: int, updated: int, unsupported: int, failed: int, skipped: int, nextCursor: ?string, assetIds: list<string>}
      */
     public function importFolderPage(
         string $agencyId,
@@ -112,9 +118,16 @@ final class GoogleDriveGalleryImportService
         string $linkedFolderId,
         ?string $cursor = null,
         int $pageSize = 100,
+        ?int $connectionGeneration = null,
+        ?int $galleryGeneration = null,
+        bool $resume = false,
     ): array {
         $connection = $this->requireActiveConnection($agencyId);
         $gallery = $this->requireGallery($agencyId, $galleryId);
+        if (($connectionGeneration !== null && $connectionGeneration !== (int) $connection->lifecycle_generation)
+            || ($galleryGeneration !== null && $galleryGeneration !== (int) $gallery->lifecycle_generation)) {
+            throw new MediaAccessException('Gallery storage changed. Start a new import.');
+        }
 
         $linkedFolder = StorageLinkedFolder::query()
             ->where('agency_id', $agencyId)
@@ -126,91 +139,7 @@ final class GoogleDriveGalleryImportService
             throw new MediaAccessException('Target Google Drive folder is not linked to this gallery.');
         }
 
-        // Seed baseline drive changes cursor for future Phase E incremental sync without activating polling.
-        $existingCursor = DB::table('storage_sync_cursors')
-            ->where('agency_id', $agencyId)
-            ->where('storage_connection_id', $connection->id)
-            ->where('cursor_scope', 'drive_changes')
-            ->whereNull('linked_folder_id')
-            ->exists();
-
-        if (! $existingCursor) {
-            $startCursor = $this->storageProvider->getInitialSyncCursor($agencyId, $connection->id);
-            $this->connections->saveSyncCursor($agencyId, $connection->id, 'drive_changes', $startCursor, null);
-        }
-
-        $listing = $this->storageProvider->listFolderItems(
-            agencyId: $agencyId,
-            connectionId: $connection->id,
-            folderId: $linkedFolder->external_folder_id,
-            cursor: $cursor,
-            pageSize: $pageSize,
-        );
-
-        /** @var list<string> $allowedMimes */
-        $allowedMimes = config('media.storage.allowed_mime_types', ['image/jpeg', 'image/png', 'image/webp']);
-        $maxBytes = (int) config('media.storage.max_upload_bytes', 26214400);
-        $defaultPubStatus = (string) config('media.storage.default_import_publication_status', 'published');
-        $facePreparer = $this->facePreparer ?? app(FaceIndexingIntentPreparer::class);
-
-        $imported = 0;
-        $skipped = 0;
-        $assetIds = [];
-
-        foreach ($listing['items'] as $item) {
-            if ($item->isFolder || $item->isTrashed || $item->accessRevoked) {
-                $skipped++;
-
-                continue;
-            }
-
-            if (! in_array($item->mimeType, $allowedMimes, true) || $item->byteSize <= 0 || $item->byteSize > $maxBytes) {
-                $skipped++;
-
-                continue;
-            }
-
-            $checksum = $this->resolveItemChecksum($item);
-
-            /** @var GalleryAsset $asset */
-            $asset = $this->registrations->registerExternalAsset(
-                agencyId: $agencyId,
-                galleryId: $gallery->id,
-                storageConnectionId: $connection->id,
-                sourceKind: $this->storageProvider->provider()->value,
-                externalFileId: $item->externalFileId,
-                originalFilename: $item->name,
-                mimeType: $item->mimeType,
-                byteSize: $item->byteSize,
-                contentChecksum: $checksum,
-                width: $item->width,
-                height: $item->height,
-                externalRevisionId: $item->externalVersion,
-                privateStoragePath: null,
-                publicationStatus: $defaultPubStatus,
-                externalParentFolderId: $item->parentFolderId ?? $linkedFolder->external_folder_id,
-            );
-
-            $facePreparer->prepareForAsset(
-                agencyId: $agencyId,
-                gallery: $gallery,
-                asset: $asset,
-                connectionGeneration: (int) $connection->lifecycle_generation,
-                reason: 'manual_folder_import',
-            );
-
-            $imported++;
-            $assetIds[] = $asset->id;
-        }
-
-        $linkedFolder->forceFill(['last_synced_at' => now(), 'last_error_code' => null])->save();
-
-        return [
-            'imported' => $imported,
-            'skipped' => $skipped,
-            'nextCursor' => $listing['nextCursor'],
-            'assetIds' => $assetIds,
-        ];
+        return $this->sync->importFolderPage($connection, $gallery, $linkedFolder, $cursor, $pageSize, $resume);
     }
 
     private function requireActiveConnection(string $agencyId): AgencyStorageConnection
@@ -223,28 +152,19 @@ final class GoogleDriveGalleryImportService
         return $connection;
     }
 
-    private function requireGallery(string $agencyId, string $galleryId): Gallery
+    private function requireGallery(string $agencyId, string $galleryId, bool $lock = false): Gallery
     {
-        $gallery = Gallery::query()
-            ->where('agency_id', $agencyId)
-            ->where('id', $galleryId)
-            ->first();
+        $query = Gallery::query()->where('agency_id', $agencyId)->whereKey($galleryId);
+        $gallery = ($lock ? $query->lockForUpdate() : $query)->first();
 
         if ($gallery === null) {
             throw new MediaAccessException('Gallery does not exist within target agency.');
         }
 
-        return $gallery;
-    }
-
-    private function resolveItemChecksum(StorageItemDescriptor $item): string
-    {
-        if (is_string($item->contentChecksum) && trim($item->contentChecksum) !== '') {
-            return trim($item->contentChecksum);
+        if ($gallery->status === 'archived') {
+            throw new MediaAccessException('Archived galleries cannot change Google Drive storage.');
         }
 
-        $version = $item->externalVersion ?? ($item->modifiedAt?->format('U') ?? '1');
-
-        return 'meta:'.hash('sha256', $item->externalFileId.'|'.$version.'|'.$item->byteSize);
+        return $gallery;
     }
 }

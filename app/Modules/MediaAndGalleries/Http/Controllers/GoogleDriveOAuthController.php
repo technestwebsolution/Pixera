@@ -59,6 +59,10 @@ final class GoogleDriveOAuthController
                 'expires_at' => $active !== null ? $active->credential_expires_at?->toIso8601String() : null,
                 'lifecycle_generation' => $latest !== null ? $latest->lifecycle_generation : 0,
                 'last_error_code' => $latest !== null ? $latest->last_error_code : null,
+                'upload_limits' => [
+                    'mime_types' => config('media.storage.allowed_mime_types'),
+                    'max_bytes' => (int) config('media.storage.max_upload_bytes'),
+                ],
                 'capabilities' => [
                     'auto_folder_sync' => $storageProvider->capabilities()->supportsAutoFolderSync,
                     'push_notifications' => $storageProvider->capabilities()->supportsPushNotifications,

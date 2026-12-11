@@ -14,6 +14,37 @@ export function createStorageApi({
     enabled = true,
     faceIndexingEnabled = enabled,
 } = {}) {
+    const captureContext = () => Object.freeze({ agencyId: agencyId(), tenantGeneration: tenantGeneration() });
+
+    function assertContext(context, signal) {
+        signal?.throwIfAborted();
+        if (agencyId() !== context.agencyId || tenantGeneration() !== context.tenantGeneration) {
+            throw new StorageApiError(409, 'Studio changed. Reopen this page before continuing.', 'studio_changed');
+        }
+    }
+
+    function requestHeaders(context) {
+        const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+        if (context.agencyId) headers['X-Pixera-Agency'] = context.agencyId;
+        if (context.tenantGeneration != null) headers['X-Pixera-Tenant-Generation'] = String(context.tenantGeneration);
+        return headers;
+    }
+
+    async function authorizeWrite(headers, context, signal) {
+        assertContext(context, signal);
+        const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers, signal });
+        assertContext(context, signal);
+        if (!csrf.ok) throw new StorageApiError(csrf.status, 'Session initialization failed. Please try again.');
+        const entry = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
+        if (!entry) throw new StorageApiError(419, 'Session initialization failed. Refresh the page and try again.');
+        headers['X-XSRF-TOKEN'] = decodeURIComponent(entry.slice('XSRF-TOKEN='.length));
+    }
+
+    function normalizeError(error, signal) {
+        signal?.throwIfAborted();
+        return error instanceof StorageApiError ? error : new StorageApiError(0, 'Unable to reach Pixera storage service.');
+    }
+
     async function request(
         path,
         method = 'GET',
@@ -22,54 +53,35 @@ export function createStorageApi({
             featureEnabled = enabled,
             disabledCode = 'integration_disabled',
             disabledMessage = 'Google Drive storage integration is disabled.',
+            context = captureContext(),
+            signal,
         } = {},
     ) {
         if (!featureEnabled) {
             throw new StorageApiError(503, disabledMessage, disabledCode);
         }
 
-        const headers = {
-            Accept: 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-        };
-
-        const currentAgency = agencyId();
-        const generation = tenantGeneration();
-        if (generation != null) headers['X-Pixera-Tenant-Generation'] = String(generation);
-        if (currentAgency) {
-            headers['X-Pixera-Agency'] = currentAgency;
-        }
+        const headers = requestHeaders(context);
 
         try {
             if (method !== 'GET') {
-                const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
-                if (!csrf.ok) {
-                    throw new StorageApiError(csrf.status, 'Session initialization failed. Please try again.');
-                }
-
-                const xsrfEntry = cookie()
-                    .split(';')
-                    .map(item => item.trim())
-                    .find(item => item.startsWith('XSRF-TOKEN='));
-                if (!xsrfEntry) {
-                    throw new StorageApiError(419, 'Session initialization failed. Refresh the page and try again.');
-                }
-
-                if (agencyId() !== currentAgency) throw new StorageApiError(409, 'Studio changed. Reopen this page before saving.');
-                headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfEntry.slice('XSRF-TOKEN='.length));
+                await authorizeWrite(headers, context, signal);
                 if (!(body instanceof FormData)) {
                     headers['Content-Type'] = 'application/json';
                 }
             }
 
+            assertContext(context, signal);
             const response = await fetchImpl(path, {
                 method,
                 headers,
                 credentials: 'same-origin',
+                signal,
                 ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
             });
 
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
+            assertContext(context, signal);
             if (!response.ok) {
                 throw new StorageApiError(
                     response.status,
@@ -80,84 +92,99 @@ export function createStorageApi({
 
             return payload;
         } catch (error) {
-            if (error instanceof StorageApiError) {
-                throw error;
-            }
-            throw new StorageApiError(0, 'Unable to reach Pixera storage service.');
+            throw normalizeError(error, signal);
+        }
+    }
+
+    async function uploadFile(galleryId, intentId, file, { onProgress, signal, context = captureContext(), galleryGeneration } = {}) {
+        assertContext(context, signal);
+        const path = `/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`;
+        const form = new FormData();
+        form.append('file', file);
+        if (galleryGeneration != null) form.append('gallery_generation', String(galleryGeneration));
+        if (typeof onProgress !== 'function' && !signal) return request(path, 'POST', form, { context });
+        if (!enabled) throw new StorageApiError(503, 'Google Drive storage integration is disabled.', 'integration_disabled');
+
+        const headers = requestHeaders(context);
+        try {
+            await authorizeWrite(headers, context, signal);
+            assertContext(context, signal);
+            return await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                const abort = () => xhr.abort();
+                const finish = (settle, result) => {
+                    signal?.removeEventListener('abort', abort);
+                    settle(result);
+                };
+                xhr.open('POST', path);
+                xhr.withCredentials = true;
+                Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+                xhr.upload.onprogress = event => {
+                    if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+                };
+                xhr.onload = () => {
+                    try {
+                        assertContext(context, signal);
+                        let payload = {};
+                        try { payload = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { /* response was not JSON */ }
+                        if (xhr.status >= 200 && xhr.status < 300) finish(resolve, payload);
+                        else finish(reject, new StorageApiError(xhr.status, payload.message || 'Storage operation failed.', payload.code || ''));
+                    } catch (error) {
+                        finish(reject, error);
+                    }
+                };
+                xhr.onerror = () => finish(reject, new StorageApiError(0, 'Unable to reach Pixera storage service.'));
+                xhr.onabort = () => finish(reject, new StorageApiError(0, 'Upload cancelled.', 'upload_cancelled'));
+                signal?.addEventListener('abort', abort, { once: true });
+                try {
+                    assertContext(context, signal);
+                    xhr.send(form);
+                } catch (error) {
+                    finish(reject, error);
+                }
+            });
+        } catch (error) {
+            throw normalizeError(error, signal);
         }
     }
 
     return {
-        status: () => request('/api/v1/integrations/google-drive/status'),
-        connect: (returnTo = '/settings/agency') => request('/api/v1/integrations/google-drive/connect', 'POST', { return_to: returnTo }),
-        disconnect: () => request('/api/v1/integrations/google-drive/connection', 'DELETE'),
-        folders: (parentId = 'root', cursor = null, pageSize = 50) => {
+        captureContext,
+        assertContext,
+        status: options => request('/api/v1/integrations/google-drive/status', 'GET', undefined, options),
+        connect: (returnTo = '/settings/agency', options) => request('/api/v1/integrations/google-drive/connect', 'POST', { return_to: returnTo }, options),
+        disconnect: options => request('/api/v1/integrations/google-drive/connection', 'DELETE', undefined, options),
+        folders: (parentId = 'root', cursor = null, pageSize = 50, options) => {
             const params = new URLSearchParams({ parent_id: parentId, page_size: String(pageSize) });
             if (cursor) params.set('cursor', cursor);
-            return request('/api/v1/integrations/google-drive/folders?' + params.toString());
+            return request('/api/v1/integrations/google-drive/folders?' + params.toString(), 'GET', undefined, options);
         },
-        linkFolder: (galleryId, externalFolderId, folderName) =>
+        linkFolder: (galleryId, externalFolderId, folderName, options) =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/link`, 'POST', {
                 external_folder_id: externalFolderId,
                 folder_name: folderName,
-            }),
-        createFolder: (galleryId, folderName) =>
-            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/create`, 'POST', { folder_name: folderName }),
-        importFolder: (galleryId, linkedFolderId, cursor = null) =>
+            }, options),
+        createFolder: (galleryId, folderName, options) =>
+            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/create`, 'POST', { folder_name: folderName }, options),
+        importFolder: (galleryId, linkedFolderId, cursor = null, { connectionGeneration, galleryGeneration, resume, ...options } = {}) =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-folder/import`, 'POST', {
                 linked_folder_id: linkedFolderId,
                 ...(cursor ? { cursor } : {}),
-            }),
-        createUploadIntent: (galleryId, metadata) =>
-            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents`, 'POST', metadata),
-        uploadFile: (galleryId, intentId, file, { onProgress, signal } = {}) => {
-            const form = new FormData();
-            form.append('file', file);
-            if (typeof onProgress !== 'function' && !signal) {
-                return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`, 'POST', form);
-            }
-
-            return new Promise(async (resolve, reject) => {
-                const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
-                const currentAgency = agencyId();
-        const generation = tenantGeneration();
-        if (generation != null) headers['X-Pixera-Tenant-Generation'] = String(generation);
-                if (currentAgency) headers['X-Pixera-Agency'] = currentAgency;
-                try {
-                    const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
-                    if (!csrf.ok) throw new StorageApiError(csrf.status, 'Session initialization failed. Please try again.');
-                    const xsrfEntry = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
-                    if (!xsrfEntry) throw new StorageApiError(419, 'Session initialization failed. Refresh the page and try again.');
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('POST', `/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents/${encodeURIComponent(intentId)}/file`);
-                    xhr.withCredentials = true;
-                    Object.entries({ ...headers, 'X-XSRF-TOKEN': decodeURIComponent(xsrfEntry.slice('XSRF-TOKEN='.length)) }).forEach(([key, value]) => xhr.setRequestHeader(key, value));
-                    xhr.upload.onprogress = event => {
-                        if (event.lengthComputable && typeof onProgress === 'function') onProgress(event.loaded, event.total);
-                    };
-                    xhr.onload = () => {
-                        let payload = {};
-                        try { payload = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { /* malformed provider response */ }
-                        if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
-                        else reject(new StorageApiError(xhr.status, payload.message || 'Storage operation failed.', payload.code || ''));
-                    };
-                    xhr.onerror = () => reject(new StorageApiError(0, 'Unable to reach Pixera storage service.'));
-                    xhr.onabort = () => reject(new StorageApiError(0, 'Upload cancelled.'));
-                    if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true });
-                    xhr.send(form);
-                } catch (error) {
-                    reject(error instanceof StorageApiError ? error : new StorageApiError(0, 'Unable to reach Pixera storage service.'));
-                }
-            });
-        },
-        syncStatus: galleryId =>
-            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-sync/status`),
+                ...(resume && !cursor ? { resume: true } : {}),
+                ...(connectionGeneration == null ? {} : { connection_generation: connectionGeneration }),
+                ...(galleryGeneration == null ? {} : { gallery_generation: galleryGeneration }),
+            }, options),
+        createUploadIntent: (galleryId, metadata, options) =>
+            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/upload-intents`, 'POST', metadata, options),
+        uploadFile,
+        syncStatus: (galleryId, { verifyUpload = false, ...options } = {}) =>
+            request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-sync/status${verifyUpload ? '?verify_upload=1' : ''}`, 'GET', undefined, options),
         agencySyncStatus: () =>
             request('/api/v1/integrations/google-drive/sync-status'),
-        triggerSync: (galleryId, forceFullInventory = false) =>
+        triggerSync: (galleryId, forceFullInventory = false, options) =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/drive-sync/run`, 'POST', {
                 force_full_inventory: forceFullInventory,
-            }),
+            }, options),
         faceIndexingStatus: galleryId =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/face-indexing/status`, 'GET', undefined, {
                 featureEnabled: faceIndexingEnabled,

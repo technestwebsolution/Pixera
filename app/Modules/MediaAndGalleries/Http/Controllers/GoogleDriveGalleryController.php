@@ -11,6 +11,7 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
 use App\Modules\MediaAndGalleries\Services\DirectUploadService;
 use App\Modules\MediaAndGalleries\Services\GoogleDriveGalleryImportService;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -53,6 +54,7 @@ final class GoogleDriveGalleryController
                     'name' => $folder->name,
                     'parent_folder_id' => $folder->parentFolderId,
                     'modified_at' => $folder->modifiedAt?->format(DATE_ATOM),
+                    'writable' => $folder->canAddChildren,
                 ], $listing['items']),
                 'meta' => [
                     'next_cursor' => $listing['nextCursor'],
@@ -105,6 +107,8 @@ final class GoogleDriveGalleryController
             return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], 403);
         } catch (MediaAccessException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        } catch (MediaStorageProviderException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], $e->httpStatus === 429 ? 429 : 502);
         }
     }
 
@@ -127,6 +131,9 @@ final class GoogleDriveGalleryController
             'linked_folder_id' => ['required', 'uuid'],
             'cursor' => ['nullable', 'string', 'max:512'],
             'page_size' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'connection_generation' => ['nullable', 'integer', 'min:1'],
+            'gallery_generation' => ['nullable', 'integer', 'min:1'],
+            'resume' => ['sometimes', 'boolean'],
         ]);
 
         try {
@@ -136,6 +143,9 @@ final class GoogleDriveGalleryController
                 linkedFolderId: (string) $validated['linked_folder_id'],
                 cursor: isset($validated['cursor']) ? (string) $validated['cursor'] : null,
                 pageSize: (int) ($validated['page_size'] ?? 100),
+                connectionGeneration: isset($validated['connection_generation']) ? (int) $validated['connection_generation'] : null,
+                galleryGeneration: isset($validated['gallery_generation']) ? (int) $validated['gallery_generation'] : null,
+                resume: $request->boolean('resume'),
             );
 
             return response()->json(['data' => $summary]);
@@ -182,6 +192,8 @@ final class GoogleDriveGalleryController
             return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], 403);
         } catch (MediaAccessException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        } catch (MediaStorageProviderException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], $e->httpStatus === 429 ? 429 : 502);
         }
     }
 
@@ -206,6 +218,9 @@ final class GoogleDriveGalleryController
             'mime_type' => ['required', 'string', 'max:127'],
             'expected_byte_size' => ['required', 'integer', 'min:1'],
             'expected_checksum' => ['required', 'string', 'max:128'],
+            'linked_folder_id' => ['nullable', 'uuid'],
+            'connection_generation' => ['nullable', 'integer', 'min:1'],
+            'gallery_generation' => ['nullable', 'integer', 'min:1'],
         ]);
 
         try {
@@ -218,6 +233,9 @@ final class GoogleDriveGalleryController
                 expectedByteSize: (int) $validated['expected_byte_size'],
                 expectedChecksum: (string) $validated['expected_checksum'],
                 initiatedByUserId: $actor->principalReference,
+                expectedFolderId: $validated['linked_folder_id'] ?? null,
+                expectedConnectionGeneration: isset($validated['connection_generation']) ? (int) $validated['connection_generation'] : null,
+                expectedGalleryGeneration: isset($validated['gallery_generation']) ? (int) $validated['gallery_generation'] : null,
             );
 
             return response()->json([
@@ -226,12 +244,15 @@ final class GoogleDriveGalleryController
                     'status' => $intent->status,
                     'uploaded_bytes' => $intent->uploaded_bytes,
                     'expected_byte_size' => $intent->expected_byte_size,
+                    'asset_id' => $intent->gallery_asset_id,
                 ],
             ], 201);
         } catch (MediaStorageAuthorizationException $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], 403);
         } catch (MediaAccessException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        } catch (MediaStorageProviderException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], $e->httpStatus === 429 ? 429 : 502);
         }
     }
 
@@ -252,8 +273,9 @@ final class GoogleDriveGalleryController
         }
 
         $maxKb = (int) ceil(((int) config('media.storage.max_upload_bytes', 26214400)) / 1024);
-        $request->validate([
+        $validated = $request->validate([
             'file' => ['required', 'file', 'max:'.$maxKb],
+            'gallery_generation' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $uploadedFile = $request->file('file');
@@ -262,7 +284,7 @@ final class GoogleDriveGalleryController
         }
 
         $disk = (string) config('media.storage.private_disk', 'local');
-        $tempDir = trim((string) config('media.storage.temp_directory', 'media-temp'), '/');
+        $tempDir = MediaDatabase::tempDirectory();
         $relPath = $tempDir.'/upload-'.Str::uuid().'.bin';
         Storage::disk($disk)->putFileAs($tempDir, $uploadedFile, basename($relPath));
 
@@ -273,6 +295,7 @@ final class GoogleDriveGalleryController
                 uploadIntentId: $intent,
                 disk: $disk,
                 relativePath: $relPath,
+                expectedGalleryGeneration: isset($validated['gallery_generation']) ? (int) $validated['gallery_generation'] : null,
             );
 
             return response()->json([

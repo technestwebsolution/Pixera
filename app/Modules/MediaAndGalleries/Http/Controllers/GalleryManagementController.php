@@ -225,7 +225,7 @@ final class GalleryManagementController
         $coverAsset = GalleryAsset::query()
             ->where('agency_id', $agencyId)
             ->where('gallery_id', $galleryModel->id)
-            ->where('publication_status', '!=', 'deleted')
+            ->whereIn('publication_status', ['draft', 'published', 'hidden'])
             ->orderBy('sort_order')
             ->orderBy('id')
             ->first(['id', 'gallery_id', 'current_version']);
@@ -274,6 +274,7 @@ final class GalleryManagementController
                 'local_uploads_enabled' => config('media.local_uploads.enabled') === true && (! config('tenancy.enabled') || MediaDatabase::tenantEnabled()),
                 'google_drive_enabled' => config('media.google_drive.enabled') === true,
                 'google_drive_connected' => $driveConnected,
+                'drive_originals_required' => config('media.provider') === 'google_drive',
                 'face_recognition_module_enabled' => $recognitionEnabled,
                 'active_collection' => $activeCollection !== null ? [
                     'id' => (string) $activeCollection->id,
@@ -511,6 +512,7 @@ final class GalleryManagementController
             'download_allowed' => ['nullable', 'boolean'],
             'watermark_required' => ['nullable', 'boolean'],
             'expires_in_hours' => ['nullable', 'integer', 'min:1', 'max:720'],
+            'share_link_only' => ['sometimes', 'boolean'],
         ]);
 
         if ((bool) ($validated['watermark_required'] ?? false)) {
@@ -554,8 +556,8 @@ final class GalleryManagementController
         $grant->setRelation('subject', $subject);
 
         return response()->json([
-            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability),
-        ], 201);
+            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability, $request->boolean('share_link_only')),
+        ], 201)->header('Cache-Control', 'private, no-store');
     }
 
     public function rotateShareLink(
@@ -580,6 +582,7 @@ final class GalleryManagementController
             'allowed_mode' => ['nullable', 'string', 'in:full,personalized,personalized_only,both'],
             'download_allowed' => ['nullable', 'boolean'],
             'expires_in_hours' => ['nullable', 'integer', 'min:1', 'max:720'],
+            'share_link_only' => ['sometimes', 'boolean'],
         ]);
 
         $requestedMode = (string) ($validated['allowed_mode'] ?? 'both');
@@ -636,8 +639,8 @@ final class GalleryManagementController
         });
 
         return response()->json([
-            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability),
-        ], 201);
+            'data' => $this->formatIssuedShareResponse($galleryModel, $grant, $agencyId, $rawCapability, $request->boolean('share_link_only')),
+        ], 201)->header('Cache-Control', 'private, no-store');
     }
 
     public function revokeGrant(Request $request, string $gallery, string $grant, RequestMemberContext $contexts): JsonResponse
@@ -745,6 +748,9 @@ final class GalleryManagementController
         if (! $moduleEnabled || ! $gallery->face_recognition_enabled) {
             return 'disabled';
         }
+        if (! $gallery->biometric_indexing_authorized) {
+            return 'authorization_required';
+        }
         if ($gallery->face_indexing_paused) {
             return 'paused';
         }
@@ -754,7 +760,7 @@ final class GalleryManagementController
         if ($counts['reconciliation_required'] > 0 || $counts['failed'] > 0) {
             return 'attention_required';
         }
-        if ($counts['indexed'] > 0 || $counts['no_faces'] > 0) {
+        if ($counts['indexed'] > 0) {
             return 'ready';
         }
 
@@ -837,12 +843,13 @@ final class GalleryManagementController
     private function humanIndexingStatus(string $indexingStatus): string
     {
         return match ($indexingStatus) {
-            'ready' => 'Ready for guest search',
-            'indexing' => 'Processing photos',
-            'paused' => 'Indexing paused',
-            'attention_required' => 'Needs review',
-            'disabled' => 'Face search off',
-            default => 'Pending setup',
+            'ready' => 'Ready for Search',
+            'indexing' => 'Processing Photos',
+            'paused' => 'Paused',
+            'attention_required' => 'Needs Attention',
+            'disabled' => 'Face Search Off',
+            'authorization_required' => 'Authorization Required',
+            default => 'Waiting for Indexing',
         };
     }
 
@@ -852,6 +859,7 @@ final class GalleryManagementController
         GalleryGrant $grant,
         string $agencyId,
         string $rawCapability,
+        bool $shareLinkOnly,
     ): array {
         $shareReference = (string) ($grant->share_reference ?? '');
         $sharePath = '/g/'.$shareReference;
@@ -861,9 +869,11 @@ final class GalleryManagementController
             'share_reference' => $shareReference,
             'share_path' => $sharePath,
             'share_url' => url($sharePath).'#c='.$rawCapability,
-            'guest_url' => url('/gallery/'.$gallery->id),
-            'agency_reference' => $agencyId,
-            'access_credential' => $rawCapability,
+            ...($shareLinkOnly ? [] : [
+                'guest_url' => url('/gallery/'.$gallery->id),
+                'agency_reference' => $agencyId,
+                'access_credential' => $rawCapability,
+            ]),
         ];
     }
 

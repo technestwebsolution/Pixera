@@ -23,6 +23,7 @@ final readonly class StorageItemDescriptor
         public ?int $height = null,
         public bool $isTrashed = false,
         public bool $accessRevoked = false,
+        public bool $canAddChildren = false,
     ) {
         if (trim($externalFileId) === '' || trim($name) === '' || $byteSize < 0) {
             throw new InvalidArgumentException('Invalid storage item descriptor.');

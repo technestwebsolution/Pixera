@@ -52,7 +52,7 @@ final class ExpenseDocuments
         $path = Storage::disk('local')->path($file->path);
         $root = realpath(Storage::disk('local')->path('cashbook/'.$actor->agencyReference));
         $real = realpath($path);
-        abort_unless($root && $real && str_starts_with($real, $root.'/') && ! is_link($path) && is_file($real) && hash_equals($file->sha256, hash_file('sha256', $real)), 404, 'Private expense document unavailable.');
+        abort_unless($root && $real && str_starts_with($real, $root.DIRECTORY_SEPARATOR) && ! is_link($path) && is_file($real) && hash_equals($file->sha256, hash_file('sha256', $real)), 404, 'Private expense document unavailable.');
 
         return $real;
     }

@@ -13,6 +13,7 @@ const props = defineProps({
     capabilities: { type: Array, default: () => [] },
     currentPath: { type: String, default: '/dashboard' },
     title: { type: String, default: 'Dashboard' },
+    hidePageHeading: Boolean,
     interactive: Boolean,
     working: Boolean,
 });
@@ -88,7 +89,7 @@ onBeforeUnmount(() => {
                 </UiButton>
                 <span>{{agencyName}}</span>
             </header>
-            <UiPageHeader v-if="currentPath!=='/dashboard'" :eyebrow="agencyName" :title="title" />
+            <UiPageHeader v-if="currentPath !== '/dashboard' && !hidePageHeading" :eyebrow="agencyName" :title="title" />
             <main id="studio-main-content" class="studio-content">
                 <slot/>
             </main>

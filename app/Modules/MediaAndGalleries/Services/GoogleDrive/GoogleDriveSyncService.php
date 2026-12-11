@@ -38,6 +38,71 @@ final class GoogleDriveSyncService
         private readonly FaceIndexingIntentPreparer $facePreparer,
     ) {}
 
+    /** @return array{imported: int, existing: int, updated: int, unsupported: int, failed: int, skipped: int, nextCursor: ?string, assetIds: list<string>} */
+    public function importFolderPage(AgencyStorageConnection $connection, Gallery $gallery, StorageLinkedFolder $folder, ?string $cursor, int $pageSize, bool $resume): array
+    {
+        $agencyId = (string) $gallery->agency_id;
+        $generation = (int) $connection->lifecycle_generation;
+        $checkpoint = StorageSyncCursor::query()->where('agency_id', $agencyId)->where('storage_connection_id', $connection->id)
+            ->where('cursor_scope', 'folder_listing')->where('linked_folder_id', $folder->id);
+        if ($resume && $cursor === null) {
+            $cursor = (clone $checkpoint)->where('connection_generation', $generation)->value('cursor_value');
+            if (! is_string($cursor) || $cursor === '') {
+                throw new MediaAccessException('There is no saved import page for the current Drive folder.');
+            }
+        }
+        $this->findOrSeedChangesCursor($agencyId, $connection->id, $generation);
+        $listing = $this->storageProvider->listFolderItems($agencyId, $connection->id, $folder->external_folder_id, $cursor, $pageSize);
+        if ($cursor !== null && $cursor === $listing['nextCursor']) {
+            throw new MediaAccessException('Google Drive repeated an import page. Start a new import.');
+        }
+
+        [$summary, $thumbnails] = DB::transaction(function () use ($agencyId, $connection, $generation, $gallery, $folder, $listing, $checkpoint): array {
+            $active = AgencyStorageConnection::query()->where('agency_id', $agencyId)->whereKey($connection->id)->lockForUpdate()->first();
+            if ($active === null || $active->status !== 'active' || (int) $active->lifecycle_generation !== $generation) {
+                throw new MediaStorageAuthorizationException('Google Drive changed during this import.', 'connection_superseded', true);
+            }
+
+            $current = Gallery::query()->where('agency_id', $agencyId)->whereKey($gallery->id)->lockForUpdate()->first();
+            if ($current === null || $current->status === 'archived' || $current->linked_folder_id !== $folder->id
+                || $current->storage_connection_id !== $connection->id || (int) $current->lifecycle_generation !== (int) $gallery->lifecycle_generation) {
+                throw new MediaAccessException('Gallery storage changed during this import.');
+            }
+
+            $summary = ['imported' => 0, 'existing' => 0, 'updated' => 0, 'unsupported' => 0, 'failed' => 0, 'skipped' => 0, 'nextCursor' => $listing['nextCursor'], 'assetIds' => []];
+            $thumbnails = [];
+            foreach ($listing['items'] as $item) {
+                if ($item->accessRevoked || $item->isTrashed || ($item->parentFolderId !== null && $item->parentFolderId !== $folder->external_folder_id)) {
+                    $summary['failed']++;
+
+                    continue;
+                }
+                if (! $this->isEligibleImageDescriptor($item)) {
+                    $summary['unsupported']++;
+
+                    continue;
+                }
+
+                $result = $this->upsertExternalAssetWithIntents($agencyId, $connection->id, $generation, $current, $folder, $item, 'manual_folder_import');
+                $summary[$result['updated'] ? 'updated' : ($result['registered'] ? 'imported' : 'existing')]++;
+                $summary['assetIds'][] = $result['assetId'];
+                array_push($thumbnails, ...$result['thumbnailIntents']);
+            }
+            $summary['skipped'] = $summary['failed'] + $summary['unsupported'];
+            $folder->forceFill(['last_synced_at' => now(), 'last_error_code' => null])->save();
+            $checkpoint->updateOrCreate([
+                'agency_id' => $agencyId, 'storage_connection_id' => $connection->id,
+                'cursor_scope' => 'folder_listing', 'linked_folder_id' => $folder->id,
+            ], ['cursor_value' => $listing['nextCursor'], 'connection_generation' => $generation, 'cursor_updated_at' => now()]);
+
+            return [$summary, $thumbnails];
+        });
+
+        $this->dispatchThumbnailJobs($thumbnails);
+
+        return $summary;
+    }
+
     /**
      * Execute bounded paginated inventory for a linked folder after capturing the baseline changes cursor.
      *
@@ -78,6 +143,7 @@ final class GoogleDriveSyncService
                     ->where('agency_id', $agencyId)
                     ->where('storage_connection_id', $connectionId)
                     ->where('linked_folder_id', $linkedFolder->id)
+                    ->whereNotIn('status', ['archived', 'deleted'])
                     ->get();
 
                 if ($galleries->isEmpty()) {
@@ -131,6 +197,11 @@ final class GoogleDriveSyncService
                             &$thumbIntents,
                         ): array {
                             $this->assertClaimAndConnectionActive($agencyId, $connectionId, $capturedGeneration, $claimContext);
+
+                            $galleries = Gallery::query()->where('agency_id', $agencyId)
+                                ->where('storage_connection_id', $connectionId)->where('linked_folder_id', $linkedFolder->id)
+                                ->whereKey($galleries->modelKeys())->whereNotIn('status', ['archived', 'deleted'])
+                                ->lockForUpdate()->get();
 
                             $pageDiscovered = 0;
                             $pageRegistered = 0;
@@ -409,6 +480,7 @@ final class GoogleDriveSyncService
             $galleriesByFolderId = Gallery::query()
                 ->where('agency_id', $agencyId)
                 ->where('storage_connection_id', $connectionId)
+                ->whereNotIn('status', ['archived', 'deleted'])
                 ->whereNotNull('linked_folder_id')
                 ->get()
                 ->groupBy('linked_folder_id');
@@ -602,7 +674,7 @@ final class GoogleDriveSyncService
     }
 
     /**
-     * @return array{registered: bool, updated: bool, thumbnailIntents: list<array{agencyId: string, galleryId: string, assetId: string, version: int, variant: string, intentId: string}>}
+     * @return array{registered: bool, updated: bool, assetId: string, thumbnailIntents: list<array{agencyId: string, galleryId: string, assetId: string, version: int, variant: string, intentId: string}>}
      */
     private function upsertExternalAssetWithIntents(
         string $agencyId,
@@ -705,6 +777,7 @@ final class GoogleDriveSyncService
         return [
             'registered' => $isNewRegistration,
             'updated' => $isVersionUpdated,
+            'assetId' => (string) $asset->id,
             'thumbnailIntents' => $thumbnailIntents,
         ];
     }

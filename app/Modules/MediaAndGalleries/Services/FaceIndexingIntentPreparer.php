@@ -66,6 +66,10 @@ final class FaceIndexingIntentPreparer
             galleryGeneration: (int) $gallery->lifecycle_generation,
             action: 'index',
         );
+        $runtimeEnabled = config('face_recognition.enabled') === true;
+        $dispatchAuthorized = $runtimeEnabled && $gallery->face_recognition_enabled
+            && $gallery->biometric_indexing_authorized
+            && ! $gallery->face_indexing_paused;
 
         $intent = $this->connections->enqueueDetailedWorkIntent(
             agencyId: $agencyId,
@@ -86,13 +90,17 @@ final class FaceIndexingIntentPreparer
                 'gallery_lifecycle_generation' => (int) $gallery->lifecycle_generation,
                 'operation_id' => $operationId,
                 'reason' => $reason,
+                'requires_index_request' => ! $runtimeEnabled,
             ],
         );
 
-        if (config('face_recognition.enabled') === true
-            && $gallery->face_recognition_enabled
-            && $gallery->biometric_indexing_authorized
-            && ! $gallery->face_indexing_paused) {
+        $requiresRequest = ($intent->payload['requires_index_request'] ?? false) === true;
+        if ($requiresRequest && $dispatchAuthorized && $reason === 'manual_indexing_request' && $intent->status === 'pending') {
+            $intent->forceFill(['payload' => array_replace($intent->payload ?? [], ['requires_index_request' => false, 'reason' => $reason])])->save();
+            $requiresRequest = false;
+        }
+
+        if ($dispatchAuthorized && ! $requiresRequest) {
             $intentId = (string) $intent->id;
             DB::afterCommit(static function () use ($agencyId, $intentId): void {
                 ProcessFaceIndexIntentJob::dispatch($agencyId, $intentId)
