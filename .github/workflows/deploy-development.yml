@@ -12,6 +12,11 @@ on:
         type: boolean
         required: true
         default: false
+      resume_failed_deployment:
+        description: Resume an interrupted development deployment
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -276,10 +281,11 @@ jobs:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
           RUN_MIGRATIONS: ${{ (github.event_name == 'push' || inputs.run_migrations == true) && 'true' || 'false' }}
+          RESUME_FAILED_DEPLOYMENT: ${{ (github.event_name == 'workflow_dispatch' && inputs.resume_failed_deployment == true) && 'true' || 'false' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "pixera-dev@$DEV_HOST" bash -s -- "$DEPLOY_SHA" ".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$RUN_MIGRATIONS" <<'REMOTE'
+            "pixera-dev@$DEV_HOST" bash -s -- "$DEPLOY_SHA" ".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$RUN_MIGRATIONS" "$RESUME_FAILED_DEPLOYMENT" <<'REMOTE'
           set -euo pipefail
           umask 077
           sha="$1"
@@ -297,7 +303,29 @@ jobs:
           trap 'echo "Deployment failed. If maintenance is active, leave it active and inspect the private backup before recovery." >&2' ERR
           test -s "$incoming/env" && test -s "$incoming/build.tar.gz"
           test -z "$(git status --porcelain --untracked-files=no)"
-          test ! -e storage/framework/down
+          resume="$4"
+
+          case "$resume" in
+            true|false) ;;
+            *) exit 1 ;;
+          esac
+
+          if [ -e storage/framework/down ]; then
+            if [ "$resume" != "true" ]; then
+              echo "Interrupted deployment detected. Manual recovery required."
+              exit 1
+            fi
+
+            if [ "$RUN_MIGRATIONS" != "true" ]; then
+              echo "Recovery requires database migrations."
+              exit 1
+            fi
+
+            echo "Resuming interrupted development deployment."
+          elif [ "$resume" = "true" ]; then
+            echo "No active maintenance mode to recover."
+            exit 1
+          fi
           test -z "${APP_CONFIG_CACHE:-}"
           git fetch origin refs/heads/development:refs/remotes/origin/development
           test "$sha" = "$(git rev-parse origin/development)"
