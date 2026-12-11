@@ -206,8 +206,8 @@ jobs:
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "pixera-dev@$DEV_HOST" 'bash -se' <<'REMOTE'
           set -euo pipefail
           test "$(whoami)" = pixera-dev
-          cd /home/pixera-dev/htdocs/dev.pixera.in
-          test "$(pwd -P)" = /home/pixera-dev/htdocs/dev.pixera.in
+          cd /var/www/pixera/pixera-dev/current
+          test "$(pwd -P)" = /var/www/pixera/pixera-dev/current
           test -f artisan && test -s composer.lock && test -d .git
           php8.5 -r 'exit(extension_loaded("pdo_pgsql") && extension_loaded("redis") && extension_loaded("pcntl") && extension_loaded("posix") ? 0 : 1);'
           php8.5 "$(command -v composer)" --version
@@ -289,9 +289,9 @@ jobs:
           test -z "${APP_CONFIG_CACHE:-}"
           git fetch origin refs/heads/development:refs/remotes/origin/development
           test "$sha" = "$(git rev-parse origin/development)"
-          backup="$HOME/dev-backups/$(date -u +%Y%m%dT%H%M%S)-${sha:0:12}-$2"
+          backup="/var/www/pixera/pixera-dev/backups/$(date -u +%Y%m%dT%H%M%S)-${sha:0:12}-$2"
           mkdir -p "$backup"
-          chmod 700 "$HOME/dev-backups" "$backup"
+          chmod 700 "/var/www/pixera/pixera-dev/backups" "$backup"
           git rev-parse HEAD > "$backup/previous-commit"
           if [ -f .env ]; then install -m 600 .env "$backup/previous.env"; fi
           scratch=$(mktemp -d "$HOME/.pixera-validate.XXXXXXXX")
