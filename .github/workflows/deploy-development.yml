@@ -128,6 +128,7 @@ jobs:
           umask 077
           cat > .env.testing.pgsql <<'ENV'
           PGSQL_TEST_APPROVED=yes
+          PIXERA_PGSQL_WRITE_TESTS_APPROVED=yes
           PGSQL_TEST_HOST=127.0.0.1
           PGSQL_TEST_PORT=5433
           PGSQL_TEST_DATABASE=storix_testing
