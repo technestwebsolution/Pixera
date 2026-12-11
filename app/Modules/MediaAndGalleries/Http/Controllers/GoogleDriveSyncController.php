@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Modules\MediaAndGalleries\Http\Controllers;
 
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
+use App\Modules\MediaAndGalleries\Contracts\MediaStorageProvider;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
+use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
 use App\Modules\MediaAndGalleries\Jobs\SyncDriveChangesJob;
 use App\Modules\MediaAndGalleries\Jobs\SyncLinkedFolderInventoryJob;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
@@ -14,6 +16,7 @@ use App\Modules\MediaAndGalleries\Models\AssetVariant;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
+use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
 use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaDeliveryService;
@@ -30,6 +33,7 @@ final class GoogleDriveSyncController
         string $gallery,
         RequestMemberContext $contexts,
         ThumbnailCacheManager $cacheManager,
+        MediaStorageProvider $provider,
     ): JsonResponse {
         if (config('media.google_drive.enabled') !== true) {
             return response()->json([
@@ -131,6 +135,24 @@ final class GoogleDriveSyncController
         $syncRunning = $activeSyncPending
             || ($linkedFolder !== null && in_array($linkedFolder->sync_phase, ['inventory_pending', 'inventory_running', 'syncing'], true));
 
+        $writable = null;
+        if ($request->boolean('verify_upload') && $linkedFolder !== null) {
+            $writable = false;
+            if (! $reauthRequired && ! in_array($galleryModel->status, ['archived', 'deleted'], true)) {
+                try {
+                    $metadata = $provider->getFileMetadata($agencyId, $linkedFolder->storage_connection_id, $linkedFolder->external_folder_id);
+                    $writable = $metadata->isFolder && ! $metadata->isTrashed && $metadata->canAddChildren
+                        && $metadata->externalFileId === $linkedFolder->external_folder_id;
+                } catch (MediaAccessException|MediaStorageAuthorizationException|MediaStorageProviderException) {
+                    // Keep uploads unavailable until Drive confirms write access.
+                }
+            }
+        }
+        $canResumeImport = ! $reauthRequired && $linkedFolder !== null && StorageSyncCursor::query()
+            ->where('agency_id', $agencyId)->where('storage_connection_id', $linkedFolder->storage_connection_id)
+            ->where('linked_folder_id', $linkedFolder->id)->where('cursor_scope', 'folder_listing')
+            ->where('connection_generation', $activeConn->lifecycle_generation)->whereNotNull('cursor_value')->exists();
+
         return response()->json([
             'data' => [
                 'integration_enabled' => true,
@@ -138,6 +160,9 @@ final class GoogleDriveSyncController
                 'connection_status' => $latestConn !== null ? $latestConn->status : 'disconnected',
                 'reconnection_required' => $reauthRequired,
                 'account_email' => $latestConn?->external_account_email,
+                'connection_generation' => $activeConn?->lifecycle_generation,
+                'gallery_generation' => (int) $galleryModel->lifecycle_generation,
+                'manual_import_pending' => $canResumeImport,
                 'linked_folder' => $linkedFolder !== null ? [
                     'id' => $linkedFolder->id,
                     'external_folder_id' => $linkedFolder->external_folder_id,
@@ -147,6 +172,7 @@ final class GoogleDriveSyncController
                     'last_synced_at' => $linkedFolder->last_synced_at?->toIso8601String(),
                     'last_error_code' => $linkedFolder->last_error_code,
                     'last_error_message' => $linkedFolder->last_error_message,
+                    'writable' => $writable,
                 ] : null,
                 'sync_running' => $syncRunning,
                 'counts' => [
@@ -332,7 +358,7 @@ final class GoogleDriveSyncController
             ->where('id', $gallery)
             ->first();
 
-        if ($galleryModel === null || $galleryModel->linked_folder_id === null) {
+        if ($galleryModel === null || $galleryModel->linked_folder_id === null || in_array($galleryModel->status, ['archived', 'deleted'], true)) {
             return response()->json(['message' => 'Gallery must be linked to an authorized Google Drive folder before syncing.'], 422);
         }
 

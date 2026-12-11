@@ -4,7 +4,7 @@ import { settingsNavigation, settingsTabForPath } from './settingsCatalog.js';
 import SettingsNavigation from './components/SettingsNavigation.vue';
 import SettingsAvailability from './pages/SettingsAvailability.vue';
 
-const props = defineProps({ page: String, api: Object, agency: Object, capabilities: Array, enabled: Boolean, attendancePreferences: Boolean });
+const props = defineProps({ page: String, api: Object, agency: Object, capabilities: Array, enabled: Boolean, attendancePreferences: Boolean, storageApi: Object });
 const emit = defineEmits(['navigate', 'dirty']);
 const pages = {
     studio: defineAsyncComponent(() => import('./pages/StudioSettings.vue')),
@@ -16,13 +16,16 @@ const pages = {
 };
 const tab = computed(() => settingsTabForPath(props.page));
 const navigation = computed(() => settingsNavigation(props.capabilities));
+const GoogleDriveSettings = defineAsyncComponent(() => import('../administration/components/GoogleDriveSettingsCard.vue'));
 </script>
 
 <template>
     <section class="settings-workspace">
         <SettingsNavigation :items="navigation" :active="tab" @navigate="emit('navigate', $event)" />
         <div class="settings-page-content">
-            <component v-if="tab && navigation.find(item => item.key === tab.key)?.visible"
+            <GoogleDriveSettings v-if="tab?.key === 'google-drive' && navigation.find(item => item.key === tab.key)?.visible && storageApi"
+                :storage-api="storageApi" can-view :can-manage="capabilities.includes('agency.settings.update')" />
+            <component v-else-if="tab && navigation.find(item => item.key === tab.key)?.visible"
                 :is="pages[tab.key] || SettingsAvailability" :key="tab.key" :tab="tab" :api="api" :agency="agency"
                 :capabilities="capabilities" :enabled="enabled" :attendance-preferences="attendancePreferences"
                 @navigate="emit('navigate', $event)" @dirty="emit('dirty', $event)" />

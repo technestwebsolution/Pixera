@@ -94,8 +94,8 @@ export function createGalleryApi({
         createGallery(payload) {
             return request('/api/v1/galleries', 'POST', payload);
         },
-        getGallery(galleryId) {
-            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}`);
+        getGallery(galleryId, options) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}`, 'GET', undefined, options);
         },
         updateGallery(galleryId, payload) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}`, 'PATCH', payload);
@@ -109,17 +109,17 @@ export function createGalleryApi({
         unpublishGallery(galleryId) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/unpublish`, 'POST', {});
         },
-        listAssets(galleryId, filters = {}) {
+        listAssets(galleryId, filters = {}, options) {
             const params = new URLSearchParams(
                 Object.entries(filters).filter(([, value]) => value !== '' && value != null),
             ).toString();
-            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/assets` + (params ? '?' + params : ''));
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/assets` + (params ? '?' + params : ''), 'GET', undefined, options);
         },
         issueGrant(galleryId, payload) {
-            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/grants`, 'POST', payload);
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/grants`, 'POST', { ...payload, share_link_only: true });
         },
         rotateShareLink(galleryId, payload = {}) {
-            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/share-link/rotate`, 'POST', payload);
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/share-link/rotate`, 'POST', { ...payload, share_link_only: true });
         },
         revokeGrant(galleryId, grantId) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/grants/${encodeURIComponent(grantId)}`, 'DELETE');

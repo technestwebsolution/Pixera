@@ -130,7 +130,9 @@ test('valid share link redeems into HttpOnly session, serves Full Gallery withou
         ->postJson("/api/v1/galleries/{$this->galleryId}/grants", [
             'allowed_mode' => 'both',
             'download_allowed' => true,
-        ])->assertCreated();
+            'share_link_only' => true,
+        ])->assertCreated()->assertJsonMissingPath('data.agency_reference')
+        ->assertJsonMissingPath('data.access_credential')->assertJsonMissingPath('data.guest_url');
 
     ['share_reference' => $shareRef, 'credential' => $credential] = parseShareReferenceFromUrl((string) $issued->json('data.share_url'));
     expect($shareRef)->toStartWith('sh_')

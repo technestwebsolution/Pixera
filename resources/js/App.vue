@@ -74,6 +74,14 @@ const galleryApi = createGalleryApi({
     tenantGeneration: () => dashboard.value?.tenant?.generation ?? null,
     agencyId: () => dashboard.value?.agency?.id || null,
 });
+const driveReturn = new URLSearchParams(window.location.search);
+const driveReturnPath = /^\/settings\/(?:agency|google-drive)$|^\/galleries\/[0-9a-f-]{36}$/i.test(window.location.pathname);
+if (driveReturnPath && (driveReturn.has('drive_status') || driveReturn.has('drive_error'))) {
+    driveReturn.delete('drive_status');
+    driveReturn.delete('drive_error');
+    const query = driveReturn.toString();
+    window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
+}
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
     onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
 const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
@@ -141,6 +149,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
             :title="pageTitle"
+            :hide-page-heading="Boolean(activeGalleryId) && (!dashboard.tenant || dashboard.tenant.status === 'ready')"
             :interactive="true"
             :working="busy"
             @navigate="safeNavigate"
@@ -180,7 +189,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             <SettingsLayout
                 v-else-if="settingsPath"
                 :key="dashboard.agency.id"
-                :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []"
+                :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :storage-api="storageApi"
                 :enabled="settingsEnabled" :attendance-preferences="attendancePreferences"
                 @navigate="safeNavigate" @dirty="dirty = $event"
             />
@@ -196,7 +205,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             />
             <GalleryDetailPage
                 v-else-if="activeGalleryId"
-                :key="dashboard.agency.id"
+                :key="dashboard.agency.id + ':' + (dashboard.tenant?.generation ?? '') + ':' + activeGalleryId"
                 :gallery-api="galleryApi"
                 :api="api" :agency="dashboard.agency" :event-links-enabled="dashboard.gallery_local_uploads_enabled === true && dashboard.bookings_enabled === true"
                 :storage-api="storageApi"

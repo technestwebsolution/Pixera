@@ -15,18 +15,20 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Services\GoogleDrive\GoogleDriveTokenManager;
 use App\Modules\MediaAndGalleries\Services\GoogleDrive\GoogleHostPolicy;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Closure;
 use DateTimeImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 
 final class GoogleDriveAdapter implements MediaStorageProvider
 {
     private const int MAX_ATTEMPTS = 3;
 
-    private const string FILE_FIELDS = 'id,name,parents,mimeType,size,sha256Checksum,md5Checksum,version,modifiedTime,trashed,imageMediaMetadata(width,height)';
+    private const string FILE_FIELDS = 'id,name,parents,mimeType,size,sha256Checksum,md5Checksum,version,modifiedTime,trashed,imageMediaMetadata(width,height),capabilities(canAddChildren),appProperties';
 
     public function __construct(
         private readonly HttpFactory $http,
@@ -115,12 +117,30 @@ final class GoogleDriveAdapter implements MediaStorageProvider
     public function ensureFolder(string $agencyId, string $connectionId, string $folderName, ?string $parentFolderId = null): StorageItemDescriptor
     {
         $parent = $parentFolderId ?? 'root';
-        $escapedName = str_replace("'", "\\'", $folderName);
-        $escapedParent = str_replace("'", "\\'", $parent);
+
+        return $this->ensureMarkedFolder($agencyId, $connectionId, $folderName, $parent, $parent.'|'.$folderName);
+    }
+
+    public function ensureGalleryFolder(string $agencyId, string $connectionId, string $galleryId, string $name): StorageItemDescriptor
+    {
+        return $this->ensureMarkedFolder($agencyId, $connectionId, $name, 'root', $galleryId);
+    }
+
+    private function ensureMarkedFolder(string $agencyId, string $connectionId, string $name, string $parent, string $purpose): StorageItemDescriptor
+    {
+        $marker = hash('sha256', $agencyId.'|'.$purpose);
+        $key = MediaDatabase::cacheKey('pixera:gdrive:folder:'.$connectionId.':'.$marker);
+
+        return Cache::lock($key.':lock', 240)->block(5, fn (): StorageItemDescriptor => $this->findOrCreateMarkedFolder($agencyId, $connectionId, $name, $parent, $marker, $key));
+    }
+
+    private function findOrCreateMarkedFolder(string $agencyId, string $connectionId, string $name, string $parent, string $marker, string $key): StorageItemDescriptor
+    {
+        $escapedParent = str_replace(['\\', "'"], ['\\\\', "\\'"], $parent);
         $endpoint = $this->driveEndpoint('/files');
 
         $findResponse = $this->executeAuthenticated($agencyId, $connectionId, static fn (PendingRequest $req): Response => $req->get($endpoint, [
-            'q' => sprintf("'%s' in parents and name = '%s' and mimeType = 'application/vnd.google-apps.folder' and trashed = false", $escapedParent, $escapedName),
+            'q' => sprintf("'%s' in parents and appProperties has { key = 'pixeraFolder' and value = '%s' } and mimeType = 'application/vnd.google-apps.folder' and trashed = false", $escapedParent, $marker),
             'fields' => 'files('.self::FILE_FIELDS.')',
             'pageSize' => 1,
             'includeItemsFromAllDrives' => 'false',
@@ -129,21 +149,46 @@ final class GoogleDriveAdapter implements MediaStorageProvider
 
         $existing = $findResponse->json('files.0');
         if (is_array($existing)) {
-            return $this->mapDescriptor($existing, $parent);
+            return $this->validateMarkedFolder($existing, $marker, $parent);
         }
 
+        $id = Cache::get($key);
+        if (! is_string($id)) {
+            $generated = $this->executeAuthenticated($agencyId, $connectionId, fn (PendingRequest $req): Response => $req->get($this->driveEndpoint('/files/generateIds'), ['count' => 1, 'space' => 'drive', 'type' => 'files']));
+            $id = $generated->json('ids.0');
+            if (! is_string($id) || $id === '') {
+                throw new MediaStorageProviderException('Google Drive did not allocate a folder identity.', 'malformed_drive_response', false);
+            }
+            Cache::put($key, $id, now()->addDays(30));
+        }
         $createResponse = $this->executeAuthenticated($agencyId, $connectionId, static fn (PendingRequest $req): Response => $req->post($endpoint.'?fields='.rawurlencode(self::FILE_FIELDS), [
-            'name' => $folderName,
+            'id' => $id,
+            'name' => $name,
             'mimeType' => 'application/vnd.google-apps.folder',
             'parents' => [$parent],
-        ]));
+            'appProperties' => ['pixeraFolder' => $marker],
+        ]), [409]);
+        if ($createResponse->status() === 409) {
+            $createResponse = $this->executeAuthenticated($agencyId, $connectionId, static fn (PendingRequest $req): Response => $req->get($endpoint.'/'.rawurlencode($id), ['fields' => self::FILE_FIELDS]));
+        }
 
         $created = $createResponse->json();
-        if (! is_array($created) || ! isset($created['id'])) {
+        if (! is_array($created) || ($created['id'] ?? null) !== $id) {
             throw new MediaStorageProviderException('Failed to create Google Drive folder.', 'malformed_drive_response', false, $createResponse->status());
         }
 
-        return $this->mapDescriptor($created, $parent);
+        return $this->validateMarkedFolder($created, $marker, $parent);
+    }
+
+    /** @param array<string, mixed> $raw */
+    private function validateMarkedFolder(array $raw, string $marker, string $parent): StorageItemDescriptor
+    {
+        $item = $this->mapDescriptor($raw, $parent);
+        if (data_get($raw, 'appProperties.pixeraFolder') !== $marker || ! $item->isFolder || $item->isTrashed || ! $item->canAddChildren) {
+            throw new MediaAccessException('The Pixera folder is no longer writable. Select another folder in Google Drive.');
+        }
+
+        return $item;
     }
 
     public function listFolderItems(string $agencyId, string $connectionId, string $folderId, ?string $cursor = null, int $pageSize = 100): array
@@ -548,8 +593,12 @@ final class GoogleDriveAdapter implements MediaStorageProvider
                 ])
                 ->withBody($chunk, $mimeType)
                 ->put($validatedUri),
-            allowedStatusCodes: [200, 201, 308],
+            allowedStatusCodes: [200, 201, 308, 404, 410],
         );
+
+        if (in_array($response->status(), [404, 410], true)) {
+            throw new MediaAccessException('Google Drive upload session is no longer available.');
+        }
 
         if ($response->status() === 308) {
             $acked = $this->parseAckedRangeEnd((string) $response->header('Range'));
@@ -889,6 +938,7 @@ final class GoogleDriveAdapter implements MediaStorageProvider
             height: $height !== null && $height > 0 ? $height : null,
             isTrashed: (bool) ($raw['trashed'] ?? false),
             accessRevoked: false,
+            canAddChildren: data_get($raw, 'capabilities.canAddChildren') === true,
         );
     }
 

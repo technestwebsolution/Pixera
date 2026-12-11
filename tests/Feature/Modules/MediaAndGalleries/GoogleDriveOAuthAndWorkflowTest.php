@@ -20,6 +20,7 @@ use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\Contracts\StorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
+use App\Modules\MediaAndGalleries\Jobs\ProcessFaceIndexIntentJob;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
@@ -27,14 +28,17 @@ use App\Modules\MediaAndGalleries\Models\GallerySubject;
 use App\Modules\MediaAndGalleries\Models\MediaUploadIntent;
 use App\Modules\MediaAndGalleries\Models\StorageOAuthState;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
+use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
 use App\Modules\MediaAndGalleries\Repositories\EloquentGalleryAccess;
 use App\Modules\MediaAndGalleries\Services\GoogleDrive\GoogleDriveTokenManager;
+use App\Modules\MediaAndGalleries\Services\GoogleDrive\StorageSyncReconciliationService;
 use App\Modules\MediaAndGalleries\Services\PhysicalFileCleanupService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -84,6 +88,133 @@ function extractStateFromAuthUrl(string $url): string
 
     return (string) ($params['state'] ?? '');
 }
+
+test('imports 251 photographs over resumable pages and fences linked folder and connection changes', function () {
+    Queue::fake();
+    config(['face_recognition.enabled' => false]);
+    $connection = AgencyStorageConnection::query()->create([
+        'agency_id' => $this->agencyId, 'provider' => 'google_drive', 'status' => 'active',
+        'external_account_id' => 'synthetic-pages-account', 'encrypted_access_credential' => 'synthetic-pages-access',
+        'credential_expires_at' => now()->addHour(), 'lifecycle_generation' => 1,
+    ]);
+    $gallery = Gallery::query()->create(['agency_id' => $this->agencyId, 'title' => 'Paginated synthetic gallery',
+        'slug' => 'paginated-synthetic-gallery', 'status' => 'draft']);
+    $base = '/api/v1/galleries/'.$gallery->id.'/drive-folder/';
+    $blockNextPage = false;
+    $updatedFirstPhoto = false;
+    Http::fake([
+        'https://www.googleapis.com/drive/v3/files/synthetic-folder-*' => function (Request $request) {
+            $folder = basename((string) parse_url($request->url(), PHP_URL_PATH));
+
+            return Http::response(['id' => $folder, 'name' => $folder, 'mimeType' => 'application/vnd.google-apps.folder',
+                'capabilities' => ['canAddChildren' => false]]);
+        },
+        'https://www.googleapis.com/drive/v3/changes/startPageToken*' => Http::response(['startPageToken' => 'synthetic-changes']),
+        'https://www.googleapis.com/drive/v3/files?*' => function (Request $request) use (&$blockNextPage, &$updatedFirstPhoto) {
+            $cursor = $request->data()['pageToken'] ?? null;
+            if ($cursor === 'page-2' && $blockNextPage) {
+                return Http::response([], 403);
+            }
+            [$first, $last, $next] = match ($cursor) {
+                'page-2' => [101, 200, 'page-3'],
+                'page-3' => [201, 251, null],
+                default => [1, 100, 'page-2'],
+            };
+            $photos = array_map(static fn (int $id): array => [
+                'id' => 'synthetic-page-photo-'.$id, 'name' => 'photo-'.$id.'.jpg',
+                'mimeType' => 'image/jpeg', 'size' => 500, 'version' => $id === 1 && $updatedFirstPhoto ? '2' : '1',
+                'parents' => ['synthetic-folder-photos'],
+            ], range($first, $last));
+            if ($cursor === 'page-3') {
+                $photos[] = ['id' => 'synthetic-pdf', 'name' => 'skip.pdf', 'mimeType' => 'application/pdf', 'size' => 500];
+            }
+
+            return Http::response(['files' => $photos, 'nextPageToken' => $next]);
+        },
+    ]);
+
+    $linked = $this->postJson($base.'link', ['external_folder_id' => 'synthetic-folder-photos'])->assertOk()->json('data.linked_folder_id');
+    $context = ['linked_folder_id' => $linked, 'connection_generation' => 1, 'gallery_generation' => $gallery->fresh()->lifecycle_generation];
+    $this->postJson($base.'import', $context)->assertOk()->assertJsonPath('data.imported', 100)->assertJsonPath('data.nextCursor', 'page-2');
+    $blockNextPage = true;
+    $this->postJson($base.'import', $context + ['cursor' => 'page-2'])->assertForbidden();
+    expect(GalleryAsset::query()->where('gallery_id', $gallery->id)->count())->toBe(100);
+    $blockNextPage = false;
+    $this->getJson('/api/v1/galleries/'.$gallery->id.'/drive-sync/status')->assertOk()->assertJsonPath('data.manual_import_pending', true);
+    $this->postJson($base.'import', $context + ['resume' => true])->assertOk()->assertJsonPath('data.imported', 100)->assertJsonPath('data.nextCursor', 'page-3');
+    $this->postJson($base.'import', $context + ['cursor' => 'page-3'])->assertOk()->assertJsonPath('data.imported', 51)
+        ->assertJsonPath('data.unsupported', 1)->assertJsonPath('data.nextCursor', null);
+
+    $held = StorageSyncWorkIntent::query()->where('intent_type', 'face_index_prepare')->where('linked_folder_id', $linked);
+    expect((clone $held)->where('payload->requires_index_request', true)->count())->toBe(251);
+    $gallery->update(['status' => 'published', 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
+    config(['face_recognition.enabled' => true, 'media.google_drive.sync_enabled' => false]);
+    app(StorageSyncReconciliationService::class)->reconcile();
+    Queue::assertNotPushed(ProcessFaceIndexIntentJob::class);
+    $this->postJson('/api/v1/galleries/'.$gallery->id.'/face-indexing/request')->assertAccepted()->assertJsonPath('data.queued', 251);
+    expect((clone $held)->where('payload->requires_index_request', false)->count())->toBe(251);
+    config(['face_recognition.enabled' => false]);
+
+    $first = GalleryAsset::query()->where('gallery_id', $gallery->id)->whereHas('storageObject', fn ($query) => $query->where('external_file_id', 'synthetic-page-photo-1'))->firstOrFail();
+    $first->update(['publication_status' => 'hidden', 'last_intentional_publication_status' => 'hidden']);
+    $updatedFirstPhoto = true;
+    $this->postJson($base.'import', $context)->assertOk()->assertJsonPath('data.imported', 0)
+        ->assertJsonPath('data.updated', 1)->assertJsonPath('data.existing', 99);
+    expect($first->fresh()->publication_status)->toBe('hidden')
+        ->and(GalleryAsset::query()->where('gallery_id', $gallery->id)->count())->toBe(251);
+
+    $this->postJson('/api/v1/galleries/'.$gallery->id.'/upload-intents', ['idempotency_key' => 'readonly-folder', 'original_filename' => 'test.jpg',
+        'mime_type' => 'image/jpeg', 'expected_byte_size' => 500, 'expected_checksum' => str_repeat('a', 64)])->assertUnprocessable();
+    $this->postJson($base.'link', ['external_folder_id' => 'synthetic-folder-new'])->assertOk();
+    $this->postJson($base.'import', $context + ['cursor' => 'page-2'])->assertUnprocessable();
+    $connection->update(['status' => 'revoked', 'lifecycle_generation' => 2]);
+    $this->postJson($base.'import', $context + ['cursor' => 'page-2'])->assertForbidden();
+});
+
+test('an archived gallery cannot finish or replay an in-flight Drive upload', function () {
+    $jpeg = syntheticJpegBytes(40, 40);
+    $connection = AgencyStorageConnection::query()->create([
+        'agency_id' => $this->agencyId, 'provider' => 'google_drive', 'status' => 'active',
+        'external_account_id' => 'synthetic-upload-account', 'encrypted_access_credential' => 'synthetic-upload-access',
+        'credential_expires_at' => now()->addHour(), 'lifecycle_generation' => 1,
+    ]);
+    $folder = app(StorageConnectionRepository::class)->linkFolder($this->agencyId, $connection->id, 'archive-folder', 'Archive folder');
+    $gallery = Gallery::query()->create(['agency_id' => $this->agencyId, 'title' => 'Archive test',
+        'slug' => 'archive-upload-test', 'status' => 'draft', 'storage_connection_id' => $connection->id, 'linked_folder_id' => $folder->id]);
+    $puts = 0;
+    Http::fake([
+        'https://www.googleapis.com/drive/v3/files/archive-folder*' => Http::response([
+            'id' => 'archive-folder', 'name' => 'Archive folder', 'mimeType' => 'application/vnd.google-apps.folder',
+            'capabilities' => ['canAddChildren' => true],
+        ]),
+        'https://www.googleapis.com/upload/drive/v3/files?*' => function (Request $request) use ($gallery, &$puts, $jpeg) {
+            if ($request->method() === 'POST') {
+                return Http::response('', 200, ['Location' => 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=archive-test']);
+            }
+            if (str_starts_with($request->header('Content-Range')[0] ?? '', 'bytes */')) {
+                return Http::response('', 308);
+            }
+            $puts++;
+            $gallery->update(['status' => 'archived', 'lifecycle_generation' => 2]);
+
+            return Http::response(['id' => 'archive-photo', 'name' => 'photo.jpg', 'mimeType' => 'image/jpeg', 'size' => strlen($jpeg),
+                'parents' => ['archive-folder']], 201);
+        },
+    ]);
+
+    $endpoint = '/api/v1/galleries/'.$gallery->id.'/upload-intents';
+    $intent = $this->postJson($endpoint, ['idempotency_key' => 'archived-upload', 'original_filename' => 'photo.jpg',
+        'mime_type' => 'image/jpeg', 'expected_byte_size' => strlen($jpeg), 'expected_checksum' => hash('sha256', $jpeg),
+        'linked_folder_id' => $folder->id, 'connection_generation' => 1, 'gallery_generation' => 1])
+        ->assertCreated()->json('data.upload_intent_id');
+
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $this->post($endpoint.'/'.$intent.'/file', [
+            'file' => UploadedFile::fake()->createWithContent('photo.jpg', $jpeg), 'gallery_generation' => 1,
+        ], ['Accept' => 'application/json'])->assertUnprocessable();
+    }
+    expect($puts)->toBe(1)->and(GalleryAsset::query()->where('gallery_id', $gallery->id)->count())->toBe(0);
+});
 
 function syntheticJpegBytes(int $w = 48, int $h = 48): string
 {
@@ -435,6 +566,7 @@ test('executes folder link, photo import, direct resumable upload convergence, a
             'name' => 'Reception Folder',
             'mimeType' => 'application/vnd.google-apps.folder',
             'parents' => ['root'],
+            'capabilities' => ['canAddChildren' => true],
             'trashed' => false,
         ], 200),
         'https://www.googleapis.com/drive/v3/changes/startPageToken*' => Http::response(['startPageToken' => 'synthetic-cursor-start-1'], 200),
@@ -605,6 +737,7 @@ test('enforces OAuth session binding without burning initiator state, cross-doma
     $createSessionCalls = 0;
     $uploadPutCalls = 0;
     $remoteFileReady = false;
+    $remoteLookups = 0;
     $jpeg = syntheticJpegBytes(64, 64);
     $sha = hash('sha256', $jpeg);
 
@@ -623,11 +756,17 @@ test('enforces OAuth session binding without burning initiator state, cross-doma
             'sub' => 'sub-session-01',
             'email' => 'session-owner@example.test',
         ], 200),
-        'https://www.googleapis.com/drive/v3/files*' => function (Request $req) use (&$remoteFileReady, $jpeg, $sha) {
+        'https://www.googleapis.com/drive/v3/files*' => function (Request $req) use (&$remoteFileReady, &$remoteLookups, $jpeg, $sha) {
+            if (str_contains($req->url(), '/files/folder-sess')) {
+                return Http::response(['id' => 'folder-sess', 'name' => 'Session Folder',
+                    'mimeType' => 'application/vnd.google-apps.folder', 'capabilities' => ['canAddChildren' => true]], 200);
+            }
             $q = (string) ($req->data()['q'] ?? '');
             if ($q !== '') {
+                $remoteLookups++;
+
                 return Http::response([
-                    'files' => $remoteFileReady ? [[
+                    'files' => $remoteFileReady && $remoteLookups >= 3 ? [[
                         'id' => 'drv-410-recovered',
                         'name' => 'photo-410.jpg',
                         'mimeType' => 'image/jpeg',
@@ -662,6 +801,9 @@ test('enforces OAuth session binding without burning initiator state, cross-doma
                 return Http::response('', 200, [
                     'Location' => 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=sess-410',
                 ]);
+            }
+            if (str_starts_with($req->header('Content-Range')[0] ?? '', 'bytes */')) {
+                return Http::response('', $remoteFileReady ? 410 : 308);
             }
             $uploadPutCalls++;
             // Simulate response lost right as remote upload actually completed -> next query/retry sees 410 and finds remote file via appProperties
@@ -736,8 +878,12 @@ test('enforces OAuth session binding without burning initiator state, cross-doma
     ])->assertCreated();
     $intentId = (string) $intentRes->json('data.upload_intent_id');
 
-    $uploadFile = UploadedFile::fake()->createWithContent('photo-410.jpg', $jpeg);
-    $uploadRes = $this->post('/api/v1/galleries/'.$gallery->id.'/upload-intents/'.$intentId.'/file', ['file' => $uploadFile], ['Accept' => 'application/json'])
+    $upload = fn () => $this->post('/api/v1/galleries/'.$gallery->id.'/upload-intents/'.$intentId.'/file', [
+        'file' => UploadedFile::fake()->createWithContent('photo-410.jpg', $jpeg),
+    ], ['Accept' => 'application/json']);
+    $upload()->assertStatus(502)->assertJsonPath('code', 'upload_session_expired');
+    $upload()->assertStatus(502)->assertJsonPath('code', 'upload_completion_unverified');
+    $uploadRes = $upload()
         ->assertOk()
         ->assertJsonPath('data.current_version', 1);
 

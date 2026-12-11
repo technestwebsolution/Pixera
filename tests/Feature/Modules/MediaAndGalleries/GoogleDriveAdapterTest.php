@@ -56,6 +56,38 @@ function createDriveConnectionFixture(): array
     return [$agency->id, $connection->id];
 }
 
+test('reuses a generated folder identity when a successful Drive creation response is lost', function () {
+    [$agencyId, $connectionId] = createDriveConnectionFixture();
+    $postIds = [];
+    $marker = '';
+    Http::fake([
+        'https://www.googleapis.com/drive/v3/files/generateIds*' => Http::response(['ids' => ['generated-folder']]),
+        'https://www.googleapis.com/drive/v3/files/generated-folder*' => function () use (&$marker) {
+            return Http::response(['id' => 'generated-folder', 'name' => 'Photos', 'parents' => ['my-drive-id'],
+                'mimeType' => 'application/vnd.google-apps.folder', 'capabilities' => ['canAddChildren' => true],
+                'appProperties' => ['pixeraFolder' => $marker]]);
+        },
+        'https://www.googleapis.com/drive/v3/files?*' => function (Request $request) use (&$postIds, &$marker) {
+            if ($request->method() === 'GET') {
+                expect($request->data()['q'])->toContain('appProperties')->not->toContain('name =');
+
+                return Http::response(['files' => []]);
+            }
+            $postIds[] = $request->data()['id'];
+            $marker = $request->data()['appProperties']['pixeraFolder'];
+            if (count($postIds) === 1) {
+                throw new ConnectionException('Synthetic lost response');
+            }
+
+            return Http::response([], 409);
+        },
+    ]);
+    $adapter = app(GoogleDriveAdapter::class);
+    $result = $adapter->ensureGalleryFolder($agencyId, $connectionId, 'synthetic-gallery-id', 'Photos');
+    expect($result->externalFileId)->toBe('generated-folder')->and($result->canAddChildren)->toBeTrue()
+        ->and($postIds)->toBe(['generated-folder', 'generated-folder']);
+});
+
 test('GoogleHostPolicy blocks unapproved hosts, plain http, ports, userinfo, and unsafe redirects', function () {
     $policy = app(GoogleHostPolicy::class);
 

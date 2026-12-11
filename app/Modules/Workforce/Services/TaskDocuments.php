@@ -48,7 +48,7 @@ final class TaskDocuments
         $root = realpath(Storage::disk('local')->path('tasks/'.$actor->agencyReference));
         $path = Storage::disk('local')->path($row->path);
         $real = realpath($path);
-        abort_unless(str_starts_with($row->path, 'tasks/'.$actor->agencyReference.'/') && ! str_contains($row->path, '..') && $root && $real && str_starts_with($real, $root.'/') && ! is_link($path) && is_file($real) && hash_equals($row->sha256, hash_file('sha256', $real)), 404);
+        abort_unless(str_starts_with($row->path, 'tasks/'.$actor->agencyReference.'/') && ! str_contains($row->path, '..') && $root && $real && str_starts_with($real, $root.DIRECTORY_SEPARATOR) && ! is_link($path) && is_file($real) && hash_equals($row->sha256, hash_file('sha256', $real)), 404);
 
         return ['path' => $real, 'mime' => $row->mime];
     }

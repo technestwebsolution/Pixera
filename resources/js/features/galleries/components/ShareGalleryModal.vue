@@ -29,6 +29,7 @@ const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 const copied = ref(false);
+const rotating = ref(false);
 const grants = ref([]);
 const activeShare = ref(null);
 
@@ -38,11 +39,20 @@ const options = reactive({
     expires_in_hours: '168',
 });
 
-const modeChoices = [
-    { value: 'both', label: 'Find My Photos + Full Gallery' },
-    { value: 'personalized', label: 'Find My Photos only' },
-    { value: 'full', label: 'Full Gallery only' },
-];
+const modeChoices = computed(() => {
+    const full = props.gallery?.full_gallery_enabled;
+    const personalized = props.gallery?.face_recognition_module_enabled && props.gallery?.face_recognition_enabled
+        && props.gallery?.active_collection?.status === 'active' && props.gallery?.face_indexing?.status === 'ready';
+    return [
+        ...(full && personalized ? [{ value: 'both', label: 'Full Gallery and Find My Photos' }] : []),
+        ...(full ? [{ value: 'full', label: 'Full Gallery' }] : []),
+        ...(personalized ? [{ value: 'personalized', label: 'Find My Photos' }] : []),
+    ];
+});
+
+watch(modeChoices, choices => {
+    if (!choices.some(choice => choice.value === options.allowed_mode)) options.allowed_mode = choices[0]?.value || '';
+}, { immediate: true });
 
 const expiryChoices = [
     { value: '48', label: '48 hours' },
@@ -51,6 +61,8 @@ const expiryChoices = [
 ];
 
 const resolvedShareUrl = computed(() => {
+    const grant = activeShare.value?.grant;
+    if (grant?.expires_at && Date.parse(grant.expires_at) <= Date.now()) return '';
     if (!activeShare.value?.share_url && !activeShare.value?.share_path) return '';
     return normalizeShareUrlForBrowser(activeShare.value.share_url, activeShare.value.share_path);
 });
@@ -66,20 +78,26 @@ const qrSvgMarkup = computed(() => {
 
 const activeGrantsCount = computed(() => grants.value.filter(g => g.status === 'active').length);
 const localOnlyWarning = computed(() => isLocalhostOrigin(resolvedShareUrl.value));
+let detailTicket = 0;
 
 async function loadShareDetails() {
-    if (!props.gallery?.id) return;
+    const galleryId = props.gallery?.id;
+    if (!galleryId) return;
+    const ticket = ++detailTicket;
     loading.value = true;
     error.value = '';
     try {
-        const res = await props.galleryApi.getGallery(props.gallery.id);
+        const res = await props.galleryApi.getGallery(galleryId);
+        if (ticket !== detailTicket || galleryId !== props.gallery?.id) return;
         grants.value = res?.data?.grants || [];
+        if (activeShare.value && !grants.value.some(grant => grant.id === activeShare.value.grant?.id && grant.status === 'active')) activeShare.value = null;
         options.download_allowed = Boolean(res?.data?.download_allowed_default ?? true);
     } catch (failure) {
+        if (ticket !== detailTicket) return;
         error.value = failure?.message || 'Unable to load sharing status.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
-        loading.value = false;
+        if (ticket === detailTicket) loading.value = false;
     }
 }
 
@@ -100,7 +118,8 @@ watch(
             notice.value = '';
             error.value = '';
             copied.value = false;
-            activeShare.value = null;
+            rotating.value = false;
+            if (galleryChanged) activeShare.value = null;
         }
         if (!dialog.value?.open) {
             dialog.value?.showModal();
@@ -112,13 +131,15 @@ watch(
 );
 
 onBeforeUnmount(() => {
+    detailTicket++;
     if (dialog.value?.open) {
         dialog.value.close();
     }
 });
 
-async function generateOrRotateLink() {
-    if (!props.canManage || !props.gallery?.id || busy.value) return;
+async function generateOrRotateLink(rotate = false) {
+    const galleryId = props.gallery?.id;
+    if (!props.canManage || !galleryId || busy.value || loading.value || !options.allowed_mode) return;
     busy.value = true;
     error.value = '';
     notice.value = '';
@@ -130,15 +151,21 @@ async function generateOrRotateLink() {
             download_allowed: Boolean(options.download_allowed),
             expires_in_hours: Number(options.expires_in_hours || 168),
         };
-        const res = activeGrantsCount.value > 0
-            ? await props.galleryApi.rotateShareLink(props.gallery.id, payload)
-            : await props.galleryApi.issueGrant(props.gallery.id, payload);
+        const res = rotate
+            ? await props.galleryApi.rotateShareLink(galleryId, payload)
+            : await props.galleryApi.issueGrant(galleryId, payload);
+        if (galleryId !== props.gallery?.id) return;
 
         activeShare.value = res?.data || null;
-        notice.value = activeGrantsCount.value > 0
+        rotating.value = false;
+        notice.value = rotate
             ? 'Previous share links rotated. Copy or scan your new private link below.'
             : 'Share link created. Guests can open it directly without tokens or manual codes.';
-        await loadShareDetails();
+        const issued = activeShare.value?.grant;
+        grants.value = [
+            ...(issued ? [issued] : []),
+            ...grants.value.map(grant => rotate && grant.status === 'active' ? { ...grant, status: 'revoked' } : grant),
+        ];
         emit('updated');
     } catch (failure) {
         error.value = failure?.message || 'Unable to create share link.';
@@ -261,7 +288,10 @@ function handleClose() {
 
         <div class="share-modal-body">
             <div v-if="canManage" class="share-controls-panel">
-                <div class="gallery-form-grid">
+                <p v-if="activeGrantsCount" class="gallery-meta-line" role="status">{{ activeGrantsCount }} active {{ activeGrantsCount === 1 ? 'link' : 'links' }}.</p>
+                <p v-if="activeGrantsCount && !resolvedShareUrl" class="gallery-meta-line">Copy a link when you create it. Pixera can show its status after you leave this page.</p>
+                <p v-if="!modeChoices.length" class="gallery-meta-line">Enable Full Gallery or finish preparing Find My Photos to create a link.</p>
+                <div v-else class="gallery-form-grid">
                     <UiSelect id="share-mode-select" v-model="options.allowed_mode" label="Guest viewing mode">
                         <option v-for="m in modeChoices" :key="m.value" :value="m.value">{{ m.label }}</option>
                     </UiSelect>
@@ -270,15 +300,21 @@ function handleClose() {
                     </UiSelect>
                 </div>
 
-                <label class="checkbox-label">
+                <label v-if="modeChoices.length" class="checkbox-label">
                     <input v-model="options.download_allowed" type="checkbox" />
                     <span>Allow guests opening this link to download original photos</span>
                 </label>
 
                 <div class="admin-actions">
-                    <UiButton :loading="busy" @click="generateOrRotateLink">
-                        {{ activeGrantsCount > 0 ? 'Generate fresh link & rotate previous' : 'Create share link & QR' }}
-                    </UiButton>
+                    <UiButton v-if="!activeGrantsCount" :disabled="loading || !modeChoices.length" :loading="busy" @click="generateOrRotateLink()">Create share link</UiButton>
+                    <UiButton v-else-if="!rotating" :disabled="loading || busy || !modeChoices.length" variant="secondary" @click="rotating = true">Rotate link</UiButton>
+                </div>
+                <div v-if="rotating" class="admin-form">
+                    <p>Rotation immediately revokes every active link. Share the replacement link and QR with your guests.</p>
+                    <div class="admin-actions">
+                        <UiButton variant="secondary" :disabled="busy" @click="rotating = false">Cancel</UiButton>
+                        <UiButton :loading="busy" @click="generateOrRotateLink(true)">Rotate and create replacement</UiButton>
+                    </div>
                 </div>
             </div>
 
@@ -320,7 +356,7 @@ function handleClose() {
                         Guests enter straight into the gallery — no codes, studio IDs, or passwords required.
                     </p>
                     <p v-if="localOnlyWarning" class="gallery-meta-line">
-                        Local preview note: links on 127.0.0.1 open only on this computer. Use your live domain or LAN address when sharing to mobile phones.
+                        This local link opens on the Pixera computer. A phone needs an address it can reach.
                     </p>
                 </div>
             </div>

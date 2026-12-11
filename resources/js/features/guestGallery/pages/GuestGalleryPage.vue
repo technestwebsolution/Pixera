@@ -725,7 +725,7 @@ onUnmounted(() => {
 
                     <div class="guest-mode-pills" role="tablist" aria-label="Gallery view modes">
                         <button
-                            v-if="galleryContext?.personalized_mode_permitted"
+                            v-if="galleryContext?.personalized_mode_permitted && galleryContext?.recognition_enabled && galleryContext?.collection_ready"
                             type="button"
                             role="tab"
                             :aria-selected="activeMode === 'personalized'"
@@ -745,6 +745,9 @@ onUnmounted(() => {
                             Full Gallery ({{ galleryContext.photo_count }})
                         </button>
                     </div>
+                    <p v-if="galleryContext?.full_gallery_available && !galleryContext?.recognition_enabled" class="gallery-meta-line">Find My Photos is off for this gallery.</p>
+                    <p v-else-if="galleryContext?.full_gallery_available && galleryContext?.personalized_mode_permitted && !galleryContext?.collection_ready"
+                        class="gallery-meta-line">Find My Photos is still being prepared.</p>
                 </div>
             </section>
 
@@ -777,7 +780,7 @@ onUnmounted(() => {
                     </div>
 
                     <div v-else-if="!galleryContext?.consent_active" class="guest-step-card">
-                        <h2>Find your photos in seconds</h2>
+                        <h2>Consent to selfie search</h2>
                         <p class="gallery-subtitle">
                             Upload or capture a clear selfie so Pixera can privately find the photographs you appear in.
                             Your temporary selfie is removed immediately after search completion.
@@ -804,7 +807,7 @@ onUnmounted(() => {
 
                         <div class="guest-upload-zone">
                             <label for="guest-selfie-upload" class="guest-upload-label">
-                                <strong>{{ selectedFile ? selectedFile.name : 'Choose a selfie or take a photo' }}</strong>
+                                <strong>{{ selectedFile ? selectedFile.name : 'Choose a selfie' }}</strong>
                                 <span>{{ selectedFile ? 'Ready to search — click Search My Photos below' : 'Tap to select JPEG, PNG, or WebP' }}</span>
                             </label>
                             <input
@@ -812,10 +815,12 @@ onUnmounted(() => {
                                 ref="selfieFileInput"
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
-                                capture="user"
                                 class="guest-file-input"
                                 @change="handleSelfieFileChange"
                             />
+                            <label for="guest-selfie-camera" class="guest-upload-label sm:hidden">Use camera</label>
+                            <input id="guest-selfie-camera" type="file" accept="image/*" capture="user" class="guest-file-input sm:hidden"
+                                @change="handleSelfieFileChange" />
                         </div>
 
                         <div v-if="selfiePreviewUrl" class="guest-selfie-preview-row">

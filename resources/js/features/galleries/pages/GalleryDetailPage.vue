@@ -1,9 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import AppIcon from '../../../components/ui/AppIcon.vue';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
 import FinancialEventPicker from '../../payments/components/FinancialEventPicker.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
+import UiPageLink from '../../../components/ui/UiPageLink.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 import EmptyState from '../../../components/ui/EmptyState.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
@@ -35,6 +37,12 @@ const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 const activeTab = ref('photos');
+const searchOpen = ref(false);
+const searchField = ref(null);
+const searchButton = ref(null);
+const photoQuery = ref('');
+const compactGrid = ref(false);
+const driveCard = ref(null);
 const shareModalOpen = ref(false);
 const lifecycleOpen = ref(false);
 const eventLinksEnabledForActor = computed(() => props.eventLinksEnabled && props.capabilities.includes('projects.view'));
@@ -44,6 +52,11 @@ const grants = ref([]);
 const assets = ref([]);
 const assetsMeta = ref(null);
 const assetPage = ref(1);
+const filteredAssets = computed(() => {
+    const query = photoQuery.value.trim().toLowerCase();
+    return query ? assets.value.filter(item => item.original_filename?.toLowerCase().includes(query)) : assets.value;
+});
+const lightboxPhotos = computed(() => filteredAssets.value.filter(isVisiblePhoto));
 
 const settingsForm = reactive({
     title: '',
@@ -57,7 +70,13 @@ const settingsForm = reactive({
 });
 
 const assetBlobUrls = reactive({});
-const lightboxIndex = ref(-1);
+const thumbnailFailures = reactive({});
+const lightboxItem = ref(null);
+const lightboxDialog = ref(null);
+const lightboxIndex = computed(() => lightboxPhotos.value.findIndex(asset => asset.asset_id === lightboxItem.value?.asset_id));
+let previewRequest;
+let refreshTimer;
+let openingPhoto;
 const lightboxUrl = ref('');
 const lightboxLoading = ref(false);
 
@@ -66,6 +85,8 @@ let loadTicket = 0;
 
 const canView = computed(() => props.capabilities.includes('agency.settings.view'));
 const canManage = computed(() => props.capabilities.includes('agency.settings.update'));
+const canChangeSettings = computed(() => canManage.value && gallery.value?.status !== 'archived');
+const hasDriveCard = computed(() => Boolean(props.storageApi && gallery.value && (gallery.value.drive_originals_required || !gallery.value.local_uploads_enabled)));
 
 const tabs = [
     { id: 'photos', label: 'Photos' },
@@ -74,16 +95,29 @@ const tabs = [
     { id: 'settings', label: 'Settings' },
 ];
 
-const lightboxItem = computed(() => (
-    lightboxIndex.value >= 0 && lightboxIndex.value < assets.value.length
-        ? assets.value[lightboxIndex.value]
-        : null
-));
+function selectTabWithKeyboard(event) {
+    const current = tabs.findIndex(tab => tab.id === activeTab.value);
+    let index;
+    switch (event.key) {
+        case 'ArrowRight': index = (current + 1) % tabs.length; break;
+        case 'ArrowLeft': index = (current + tabs.length - 1) % tabs.length; break;
+        case 'Home': index = 0; break;
+        case 'End': index = tabs.length - 1; break;
+        default: return;
+    }
+    event.preventDefault();
+    activeTab.value = tabs[index].id;
+    event.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus();
+}
 
-const coverUrl = computed(() => {
-    const coverId = gallery.value?.cover?.asset_id;
-    return coverId ? (assetBlobUrls[coverId] || '') : '';
-});
+async function toggleSearch() {
+    searchOpen.value = !searchOpen.value;
+    if (!searchOpen.value) photoQuery.value = '';
+    await nextTick();
+    (searchOpen.value ? searchField.value : searchButton.value)?.focus();
+}
+
+const coverUrl = computed(() => assetBlobUrls[gallery.value?.cover?.thumbnail_url] || '');
 
 const activeGrantsCount = computed(() => grants.value.filter(g => g.status === 'active').length);
 
@@ -114,87 +148,104 @@ function toDatetimeLocal(isoString) {
     return local.toISOString().slice(0, 16);
 }
 
-function revokeAssetBlobs() {
+function removeUnusedImages(keep = new Set()) {
     for (const key of Object.keys(assetBlobUrls)) {
+        if (keep.has(key)) continue;
         URL.revokeObjectURL(assetBlobUrls[key]);
         delete assetBlobUrls[key];
     }
-    if (lightboxUrl.value) {
-        URL.revokeObjectURL(lightboxUrl.value);
-        lightboxUrl.value = '';
+    for (const key of Object.keys(thumbnailFailures)) {
+        if (!keep.has(key)) delete thumbnailFailures[key];
     }
 }
 
-function abortAssetFetch() {
-    if (assetAbort) {
-        assetAbort.abort();
-        assetAbort = null;
+async function fetchThumbnail(path, signal) {
+    if (!path || assetBlobUrls[path]) return;
+    delete thumbnailFailures[path];
+    try {
+        const url = await props.galleryApi.fetchThumbnailBlobUrl(path, { signal });
+        if (signal.aborted) URL.revokeObjectURL(url);
+        else if (assetBlobUrls[path]) URL.revokeObjectURL(url);
+        else assetBlobUrls[path] = url;
+    } catch {
+        if (!signal.aborted) thumbnailFailures[path] = true;
     }
 }
 
-async function hydrateAssetThumbnails(items, ticket, signal) {
-    for (const item of items) {
-        if (!item?.thumbnail_url || assetBlobUrls[item.asset_id]) {
-            continue;
-        }
-        try {
-            const url = await props.galleryApi.fetchThumbnailBlobUrl(item.thumbnail_url, { signal });
-            if (ticket !== loadTicket) {
-                URL.revokeObjectURL(url);
-                return;
-            }
-            assetBlobUrls[item.asset_id] = url;
-        } catch {
-            // Skip aborted or unavailable thumbnail without breaking grid layout.
-        }
-    }
+async function hydrateAssetThumbnails(items, cover, signal) {
+    const paths = [...new Set([cover?.thumbnail_url, ...items.filter(isVisiblePhoto).map(item => item.thumbnail_url)].filter(Boolean))];
+    removeUnusedImages(new Set(paths));
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(4, paths.length) }, async () => {
+        while (!signal.aborted && next < paths.length) await fetchThumbnail(paths[next++], signal);
+    }));
 }
 
-async function loadDetail() {
+function isVisiblePhoto(item) {
+    return !['unavailable', 'deleted'].includes(item.publication_status);
+}
+
+function applySettings(data) {
+    settingsForm.title = data?.title || '';
+    settingsForm.event_id = data?.event_id || '';
+    settingsForm.event_date = data?.event_date || '';
+    settingsForm.full_gallery_enabled = Boolean(data?.full_gallery_enabled);
+    settingsForm.face_recognition_enabled = Boolean(data?.face_recognition_enabled);
+    settingsForm.biometric_indexing_authorized = Boolean(data?.biometric_indexing_authorized);
+    settingsForm.download_allowed_default = Boolean(data?.download_allowed_default);
+    settingsForm.expires_at = toDatetimeLocal(data?.expires_at);
+}
+
+async function loadDetail({ refreshSettings = !gallery.value, photosOnly = false } = {}) {
     const ticket = ++loadTicket;
-    abortAssetFetch();
-    assetAbort = new AbortController();
+    assetAbort?.abort();
+    const { signal } = (assetAbort = new AbortController());
     loading.value = true;
     error.value = '';
-    revokeAssetBlobs();
-
+    const galleryId = props.galleryId;
+    const includeAssets = activeTab.value === 'photos';
     try {
         const [detailRes, assetsRes] = await Promise.all([
-            props.galleryApi.getGallery(props.galleryId),
-            activeTab.value === 'photos'
-                ? props.galleryApi.listAssets(props.galleryId, { page: assetPage.value, per_page: 24 })
-                : Promise.resolve({data: [], meta: null}),
+            photosOnly ? null : props.galleryApi.getGallery(galleryId, { signal }),
+            includeAssets ? props.galleryApi.listAssets(galleryId, { page: assetPage.value, per_page: 24 }, { signal }) : null,
         ]);
-        if (ticket !== loadTicket) return;
+        if (ticket !== loadTicket || signal.aborted) return;
 
-        const data = detailRes.data;
-        gallery.value = data;
-        grants.value = data?.grants || [];
-        settingsForm.title = data?.title || '';
-        settingsForm.event_id = data?.event_id || '';
-        settingsForm.event_date = data?.event_date || '';
-        settingsForm.full_gallery_enabled = Boolean(data?.full_gallery_enabled);
-        settingsForm.face_recognition_enabled = Boolean(data?.face_recognition_enabled);
-        settingsForm.biometric_indexing_authorized = Boolean(data?.biometric_indexing_authorized);
-        settingsForm.download_allowed_default = Boolean(data?.download_allowed_default);
-        settingsForm.expires_at = toDatetimeLocal(data?.expires_at);
-
-        assets.value = assetsRes.data || [];
-        assetsMeta.value = assetsRes.meta || null;
-        void hydrateAssetThumbnails(assets.value, ticket, assetAbort.signal);
+        if (detailRes) {
+            gallery.value = detailRes.data;
+            grants.value = detailRes.data?.grants || [];
+            if (refreshSettings) applySettings(detailRes.data);
+        }
+        if (assetsRes) {
+            if (assetPage.value > assetsRes.meta?.last_page) {
+                assetPage.value = assetsRes.meta.last_page;
+                return;
+            }
+            assets.value = assetsRes.data || [];
+            assetsMeta.value = assetsRes.meta || null;
+            if (lightboxItem.value) {
+                const current = lightboxPhotos.value.find(item => item.asset_id === lightboxItem.value.asset_id);
+                if (!current) closeLightbox();
+                else if (current.asset_version !== lightboxItem.value.asset_version) void openLightbox(current);
+            }
+        }
+        void hydrateAssetThumbnails(assets.value, shareModalOpen.value ? gallery.value?.cover : null, signal);
     } catch (failure) {
-        if (ticket !== loadTicket) return;
+        if (ticket !== loadTicket || signal.aborted) return;
         error.value = failure?.message || 'Unable to load gallery workspace.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
-        if (ticket === loadTicket) {
-            loading.value = false;
-        }
+        if (ticket === loadTicket) loading.value = false;
     }
 }
 
+function schedulePhotoRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => void loadDetail(), 300);
+}
+
 async function saveSettings() {
-    if (!canManage.value || busy.value) return;
+    if (!canChangeSettings.value || busy.value) return;
     busy.value = true;
     error.value = '';
     notice.value = '';
@@ -210,7 +261,7 @@ async function saveSettings() {
             expires_at: settingsForm.expires_at ? new Date(settingsForm.expires_at).toISOString() : null,
         });
         notice.value = 'Gallery settings updated.';
-        await loadDetail();
+        await loadDetail({ refreshSettings: true });
     } catch (failure) {
         error.value = failure?.message || 'Unable to save gallery settings.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
@@ -275,44 +326,54 @@ async function handleRevokeGrant(grantId) {
     }
 }
 
-async function openLightboxAt(index) {
-    if (index < 0 || index >= assets.value.length) return;
-    lightboxIndex.value = index;
-    const item = assets.value[index];
-    if (lightboxUrl.value) {
-        URL.revokeObjectURL(lightboxUrl.value);
-        lightboxUrl.value = '';
-    }
+async function openLightbox(item, opener = null) {
+    if (!item || !isVisiblePhoto(item)) return;
+    if (opener) openingPhoto = opener;
+    lightboxItem.value = item;
+    previewRequest?.abort();
+    const request = new AbortController();
+    previewRequest = request;
+    if (lightboxUrl.value) URL.revokeObjectURL(lightboxUrl.value);
+    lightboxUrl.value = '';
     lightboxLoading.value = true;
+    await nextTick();
+    if (request.signal.aborted) return;
+    if (!lightboxDialog.value.open) lightboxDialog.value.showModal();
     try {
-        const previewPath = `/api/v1/galleries/${encodeURIComponent(props.galleryId)}/assets/${encodeURIComponent(item.asset_id)}/thumbnail?version=${item.asset_version}&variant=preview`;
-        lightboxUrl.value = await props.galleryApi.fetchThumbnailBlobUrl(previewPath);
+        const path = '/api/v1/galleries/' + encodeURIComponent(props.galleryId) + '/assets/' + encodeURIComponent(item.asset_id)
+            + '/thumbnail?version=' + item.asset_version + '&variant=preview';
+        const url = await props.galleryApi.fetchThumbnailBlobUrl(path, { signal: request.signal });
+        if (request.signal.aborted) URL.revokeObjectURL(url);
+        else lightboxUrl.value = url;
     } catch {
-        lightboxUrl.value = assetBlobUrls[item.asset_id] || '';
+        // The visible grid thumbnail remains available as a fallback.
     } finally {
-        lightboxLoading.value = false;
+        if (previewRequest === request) lightboxLoading.value = false;
     }
 }
 
 function stepLightbox(delta) {
-    if (assets.value.length === 0) return;
-    const nextIndex = (lightboxIndex.value + delta + assets.value.length) % assets.value.length;
-    void openLightboxAt(nextIndex);
+    const count = lightboxPhotos.value.length;
+    if (count < 2) return;
+    const index = (lightboxIndex.value + delta + count) % count;
+    void openLightbox(lightboxPhotos.value[index]);
 }
 
 function closeLightbox() {
-    lightboxIndex.value = -1;
-    if (lightboxUrl.value) {
-        URL.revokeObjectURL(lightboxUrl.value);
-        lightboxUrl.value = '';
-    }
+    previewRequest?.abort();
+    if (lightboxUrl.value) URL.revokeObjectURL(lightboxUrl.value);
+    lightboxUrl.value = '';
+    lightboxItem.value = null;
+    lightboxLoading.value = false;
+    lightboxDialog.value?.close();
+    openingPhoto?.focus();
+    openingPhoto = null;
 }
 
 function handleKeydown(event) {
-    if (lightboxIndex.value < 0) return;
-    if (event.key === 'Escape') closeLightbox();
-    else if (event.key === 'ArrowRight') stepLightbox(1);
-    else if (event.key === 'ArrowLeft') stepLightbox(-1);
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    stepLightbox(event.key === 'ArrowRight' ? 1 : -1);
 }
 
 function assetStatusLabel(item) {
@@ -329,30 +390,27 @@ function assetStatusLabel(item) {
 }
 
 watch(activeTab, tab => {
-    if (tab === 'photos') void loadDetail();
+    if (tab === 'photos') void loadDetail({ photosOnly: true });
 });
-
-watch(() => [props.galleryId, assetPage.value], () => {
-    void loadDetail();
-}, { immediate: true });
-
-if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', handleKeydown);
-}
+watch(assetPage, () => void loadDetail({ photosOnly: true }));
+watch(shareModalOpen, open => {
+    if (open && assetAbort) void fetchThumbnail(gallery.value?.cover?.thumbnail_url, assetAbort.signal);
+});
+void loadDetail();
 
 onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-        window.removeEventListener('keydown', handleKeydown);
-    }
+    clearTimeout(refreshTimer);
     loadTicket++;
-    abortAssetFetch();
-    revokeAssetBlobs();
+    assetAbort?.abort();
+    closeLightbox();
+    removeUnusedImages();
 });
+
 </script>
 
 <template>
     <ConfirmDialog :open="lifecycleOpen" :working="busy" :message="gallery?.status === 'archived' ? 'Restore this gallery as a draft? Previous guest links will stay revoked.' : 'Archive this gallery and revoke its guest links? Photographs and history will be preserved.'" @cancel="lifecycleOpen = false" @confirm="changeLifecycle" />
-    <div class="gallery-stack">
+    <div class="gallery-stack gallery-reference-workspace">
         <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
         <p v-if="notice" role="status" class="success-callout">{{ notice }}</p>
 
@@ -364,118 +422,78 @@ onBeforeUnmount(() => {
         </UiCard>
 
         <template v-else-if="gallery">
-            <UiCard>
-                <div class="gallery-workspace-header">
-                    <div class="gallery-workspace-identity">
-                        <button type="button" class="link-button" @click="emit('navigate', '/galleries')">
-                            ← All galleries
-                        </button>
-                        <div class="gallery-workspace-title-block">
-                            <img v-if="coverUrl" :src="coverUrl" :alt="gallery.title" class="gallery-workspace-thumb" />
-                            <div>
-                                <div class="gallery-title-row">
-                                    <h2>{{ gallery.title }}</h2>
-                                    <span class="status-pill">{{ gallery.status }}</span>
-                                    <span class="status-pill">{{ aiMetrics.status }}</span>
-                                </div>
-                                <p class="gallery-subtitle">
-                                    <span v-if="gallery.event_date">{{ formatGalleryDate(gallery.event_date) }} · </span>
-                                    {{ gallery.photo_count }} {{ gallery.photo_count === 1 ? 'photo' : 'photos' }} ·
-                                    {{ gallery.google_drive_connected ? 'Google Drive connected' : 'Studio storage' }}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="admin-actions">
-                        <UiButton v-if="canManage && gallery.local_uploads_enabled" variant="secondary" :disabled="busy" @click="lifecycleOpen = true">{{ gallery.status === 'archived' ? 'Restore gallery' : 'Archive gallery' }}</UiButton>
-                        <UiButton v-if="gallery.status !== 'archived'" variant="secondary" @click="shareModalOpen = true">
-                            Share gallery
-                        </UiButton>
-                        <UiButton v-if="canManage && gallery.status !== 'archived'" :loading="busy" @click="togglePublication">
-                            {{ gallery.status === 'published' ? 'Unpublish' : 'Publish gallery' }}
-                        </UiButton>
-                    </div>
-                </div>
-
-                <nav class="pixera-tabs" role="tablist" aria-label="Gallery workspace sections">
-                    <button
-                        v-for="tab in tabs"
-                        :key="tab.id"
-                        type="button"
-                        role="tab"
-                        :aria-selected="activeTab === tab.id"
-                        :class="['pixera-tab', { 'is-active': activeTab === tab.id }]"
-                        @click="activeTab = tab.id"
-                    >
-                        <span>{{ tab.label }}</span>
-                        <span v-if="tab.id === 'photos'" class="pixera-tab-count">{{ gallery.photo_count }}</span>
-                        <span v-else-if="tab.id === 'sharing' && activeGrantsCount > 0" class="pixera-tab-count">{{ activeGrantsCount }}</span>
-                    </button>
+            <header class="gallery-reference-header">
+                <nav class="gallery-reference-breadcrumb" aria-label="Gallery breadcrumb">
+                    <UiPageLink href="/galleries" @navigate="emit('navigate', $event)">Galleries</UiPageLink>
+                    <span aria-hidden="true">/</span>
+                    <span aria-current="page">{{ gallery.title }}</span>
                 </nav>
-            </UiCard>
+                <div class="gallery-reference-title">
+                    <div>
+                        <h1>{{ gallery.title }}</h1>
+                        <p>Manage, organize and share photographs</p>
+                    </div>
+                    <UiButton v-if="gallery.status !== 'archived'" class="gallery-share-button" aria-label="Share gallery" @click="shareModalOpen = true">
+                        <AppIcon name="share" />Share
+                    </UiButton>
+                </div>
+                <nav class="gallery-reference-tabs" role="tablist" aria-label="Gallery workspace sections" @keydown="selectTabWithKeyboard">
+                    <button v-for="tab in tabs" :id="'gallery-tab-' + tab.id" :key="tab.id" type="button" role="tab"
+                        :aria-selected="activeTab === tab.id" :aria-controls="'gallery-panel-' + tab.id"
+                        :tabindex="activeTab === tab.id ? 0 : -1" @click="activeTab = tab.id">{{ tab.label }}</button>
+                </nav>
+            </header>
 
-            <!-- TAB 1: PHOTOS -->
-            <template v-if="activeTab === 'photos'">
-                <UiCard>
-                    <div class="gallery-toolbar">
-                        <div>
-                            <h3>Event photographs</h3>
-                            <p class="gallery-subtitle">Click any photograph to open high-resolution preview with keyboard navigation.</p>
+            <section id="gallery-panel-photos" v-show="activeTab === 'photos'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-photos">
+                <GoogleDriveSettingsCard v-if="hasDriveCard" ref="driveCard"
+                    :storage-api="storageApi" :gallery-api="galleryApi" :can-view="canView" :can-manage="canManage"
+                    :gallery-id="galleryId" :archived="gallery.status === 'archived'" @changed="schedulePhotoRefresh" />
+
+                <UiCard class="gallery-reference-card gallery-photos-card" aria-labelledby="gallery-photos-heading">
+                    <div class="gallery-toolbar gallery-photos-toolbar">
+                        <h2 id="gallery-photos-heading">All photographs <span v-if="gallery.photo_count" class="sr-only">({{ gallery.photo_count }})</span></h2>
+                        <div v-if="assets.length" class="gallery-photos-tools">
+                            <UiButton ref="searchButton" variant="ghost" class="gallery-icon-button" aria-label="Search photographs on this page"
+                                :aria-expanded="searchOpen" aria-controls="gallery-photo-filter" @click="toggleSearch"><AppIcon name="search" /></UiButton>
+                            <UiButton variant="ghost" class="gallery-icon-button" aria-label="Compact photo grid"
+                                :aria-pressed="compactGrid" @click="compactGrid = !compactGrid"><AppIcon name="grid" /></UiButton>
                         </div>
-                        <div class="admin-actions"><span class="status-pill">{{ gallery.google_drive_connected ? 'Google Drive connected' : 'Connect Drive below' }}</span></div>
+                    </div>
+                    <div id="gallery-photo-filter" v-show="searchOpen && assets.length" class="gallery-photos-filter">
+                        <TextInput id="gallery-photo-search" ref="searchField" v-model="photoQuery" label="Search this page"
+                            type="search" placeholder="Search by filename" @keydown.esc.stop="toggleSearch" />
                     </div>
 
-                    <LocalPhotoUpload v-if="canManage && gallery.local_uploads_enabled && gallery.status !== 'archived'" :gallery-api="galleryApi" :gallery-id="galleryId" :agency-id="agency?.id" @uploaded="loadDetail"/>
-                    <EmptyState
-                        v-if="assets.length === 0"
-                        title="No photographs in this gallery yet"
-                        :description="gallery.local_uploads_enabled?'Add private photographs above or use your connected Drive workflow.':'Connect Google Drive in Studio Settings or import staged photographs to populate this event gallery.'"
-                    >
-                        <UiButton variant="secondary" @click="emit('navigate', '/settings/google-drive')">
-                            Go to Drive &amp; Studio settings
-                        </UiButton>
+                    <LocalPhotoUpload v-if="canChangeSettings && gallery.local_uploads_enabled && !gallery.drive_originals_required"
+                        :gallery-api="galleryApi" :gallery-id="galleryId" :agency-id="agency?.id" @uploaded="schedulePhotoRefresh" />
+                    <EmptyState v-if="assets.length === 0 && !loading" icon="image" title="No photographs yet"
+                        :description="canChangeSettings ? 'Add photographs to start this gallery.' : 'Photographs will appear here when they are added.'">
+                        <UiButton v-if="driveCard?.canUpload" @click="driveCard.openUpload()"><AppIcon name="upload" />Upload photos</UiButton>
                     </EmptyState>
+                    <p v-else-if="loading && !assets.length" role="status"><LoadingIndicator /> Loading photographs…</p>
+                    <p v-else-if="!filteredAssets.length" class="gallery-photos-no-results" role="status">No photographs on this page match your search.</p>
 
-                    <template v-else>
-                        <div class="studio-photo-grid">
-                            <article v-for="(item, idx) in assets" :key="item.asset_id + '-v' + item.asset_version" class="studio-photo-tile">
-                                <button type="button" class="studio-photo-frame" @click="openLightboxAt(idx)">
-                                    <img
-                                        v-if="assetBlobUrls[item.asset_id]"
-                                        :src="assetBlobUrls[item.asset_id]"
-                                        :alt="item.original_filename"
-                                        loading="lazy"
-                                        class="studio-photo-img"
-                                    />
-                                    <span v-else class="guest-thumb-placeholder">Loading preview…</span>
-                                </button>
-                                <div class="gallery-asset-meta">
-                                    <span class="gallery-filename" :title="item.original_filename">{{ item.original_filename }}</span>
-                                    <span class="status-pill">{{ assetStatusLabel(item) }}</span>
-                                </div>
-                            </article>
-                        </div>
-
-                        <ListPagination
-                            v-if="assetsMeta && assetsMeta.last_page > 1"
-                            :meta="assetsMeta"
-                            @page="assetPage = $event"
-                        />
-                    </template>
+                    <div v-else class="gallery-reference-photos" :class="{ 'is-compact': compactGrid }">
+                        <article v-for="item in filteredAssets" :key="item.asset_id + '-v' + item.asset_version" class="gallery-reference-photo">
+                            <button type="button" class="gallery-reference-photo-frame" :aria-label="item.original_filename"
+                                :disabled="!isVisiblePhoto(item)" @click="openLightbox(item, $event.currentTarget)">
+                                <img v-if="assetBlobUrls[item.thumbnail_url]" :src="assetBlobUrls[item.thumbnail_url]" :alt="item.original_filename" loading="lazy" />
+                                <span v-else-if="!isVisiblePhoto(item) || thumbnailFailures[item.thumbnail_url] || !item.thumbnail_url" class="gallery-photo-unavailable">
+                                    <AppIcon name="image" />Preview unavailable
+                                </span>
+                                <span v-else class="sr-only">Loading preview…</span>
+                            </button>
+                            <UiButton v-if="thumbnailFailures[item.thumbnail_url]" variant="secondary" class="gallery-photo-retry"
+                                @click="fetchThumbnail(item.thumbnail_url, assetAbort.signal)">Retry preview</UiButton>
+                        </article>
+                    </div>
+                    <ListPagination v-if="assetsMeta && assetsMeta.last_page > 1" :meta="assetsMeta" @page="assetPage = $event" />
                 </UiCard>
-                <GoogleDriveSettingsCard
-                    v-if="storageApi"
-                    :storage-api="storageApi"
-                    :can-view="canView"
-                    :can-manage="canManage"
-                    :gallery-id="galleryId"
-                />
-            </template>
+            </section>
 
             <!-- TAB 2: AI SEARCH -->
-            <template v-else-if="activeTab === 'ai'">
-                <UiCard>
+            <section id="gallery-panel-ai" v-show="activeTab === 'ai'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-ai">
+                <UiCard v-if="activeTab === 'ai'" class="gallery-reference-card">
                     <div class="gallery-toolbar">
                         <div>
                             <h3>AI Selfie Search Readiness</h3>
@@ -503,7 +521,7 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
 
-                    <div class="ai-progress-wrap">
+                    <div v-if="aiMetrics.eligible > 0" class="ai-progress-wrap">
                         <div class="ai-progress-labels">
                             <span>Indexing completion</span>
                             <span>{{ aiMetrics.pct }}%</span>
@@ -522,11 +540,11 @@ onBeforeUnmount(() => {
                         />
                     </div>
                 </UiCard>
-            </template>
+            </section>
 
             <!-- TAB 3: SHARING -->
-            <template v-else-if="activeTab === 'sharing'">
-                <UiCard>
+            <section id="gallery-panel-sharing" v-show="activeTab === 'sharing'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-sharing">
+                <UiCard v-if="activeTab === 'sharing'" class="gallery-reference-card">
                     <div class="gallery-toolbar">
                         <div>
                             <h3>Client &amp; Guest Sharing</h3>
@@ -571,11 +589,11 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </UiCard>
-            </template>
+            </section>
 
             <!-- TAB 4: SETTINGS -->
-            <template v-else-if="activeTab === 'settings'">
-                <UiCard>
+            <section id="gallery-panel-settings" v-show="activeTab === 'settings'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-settings">
+                <UiCard v-if="activeTab === 'settings'" class="gallery-reference-card">
                     <form class="admin-form" @submit.prevent="saveSettings">
                         <FinancialEventPicker v-if="canManage && eventLinksEnabledForActor && gallery.status !== 'archived'" :api="api" :agency="agency" operational v-model="settingsForm.event_id" />
                         <h3>Gallery settings &amp; permissions</h3>
@@ -584,21 +602,21 @@ onBeforeUnmount(() => {
                                 id="detail-gallery-title"
                                 v-model="settingsForm.title"
                                 label="Gallery title"
-                                :disabled="!canManage"
+                                :disabled="!canChangeSettings"
                             />
                             <TextInput
                                 id="detail-gallery-event-date"
                                 v-model="settingsForm.event_date"
                                 label="Event date"
                                 type="date"
-                                :disabled="!canManage"
+                                :disabled="!canChangeSettings"
                             />
                             <TextInput
                                 id="detail-gallery-expires"
                                 v-model="settingsForm.expires_at"
                                 label="Expires at"
                                 type="datetime-local"
-                                :disabled="!canManage"
+                                :disabled="!canChangeSettings"
                             />
                         </div>
 
@@ -609,37 +627,50 @@ onBeforeUnmount(() => {
                                     <strong>Full gallery browsing</strong>
                                     <small>Allow guests to browse the entire published album.</small>
                                 </span>
-                                <input v-model="settingsForm.full_gallery_enabled" type="checkbox" :disabled="!canManage" />
+                                <input v-model="settingsForm.full_gallery_enabled" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>
                                     <strong>AI selfie search (Find My Photos)</strong>
                                     <small>Allow guests to locate their photos using a selfie scan.</small>
                                 </span>
-                                <input v-model="settingsForm.face_recognition_enabled" type="checkbox" :disabled="!canManage" />
+                                <input v-model="settingsForm.face_recognition_enabled" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>
                                     <strong>Authorize studio biometric indexing</strong>
                                     <small>Grants SightRadar indexing permission for this gallery.</small>
                                 </span>
-                                <input v-model="settingsForm.biometric_indexing_authorized" type="checkbox" :disabled="!canManage" />
+                                <input v-model="settingsForm.biometric_indexing_authorized" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>
                                     <strong>Original downloads enabled by default</strong>
                                     <small>Newly created share links inherit this download setting.</small>
                                 </span>
-                                <input v-model="settingsForm.download_allowed_default" type="checkbox" :disabled="!canManage" />
+                                <input v-model="settingsForm.download_allowed_default" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                         </fieldset>
 
-                        <div v-if="canManage" class="admin-actions">
+                        <div v-if="canChangeSettings" class="admin-actions">
                             <UiButton type="submit" :loading="busy">Save changes</UiButton>
                         </div>
                     </form>
                 </UiCard>
-            </template>
+                <UiCard v-if="activeTab === 'settings' && canManage" class="gallery-reference-card">
+                    <div class="gallery-toolbar">
+                        <div><h2>Gallery actions</h2><p class="gallery-meta-line">Status · {{ gallery.status }}</p></div>
+                        <div class="admin-actions">
+                            <UiButton v-if="gallery.status !== 'archived'" variant="secondary" :loading="busy" @click="togglePublication">
+                                {{ gallery.status === 'published' ? 'Unpublish' : 'Publish gallery' }}
+                            </UiButton>
+                            <UiButton v-if="gallery.local_uploads_enabled || gallery.drive_originals_required" variant="secondary" :disabled="busy" @click="lifecycleOpen = true">
+                                {{ gallery.status === 'archived' ? 'Restore gallery' : 'Archive gallery' }}
+                            </UiButton>
+                        </div>
+                    </div>
+                </UiCard>
+            </section>
         </template>
 
         <ShareGalleryModal
@@ -653,31 +684,34 @@ onBeforeUnmount(() => {
             @expired="emit('expired')"
         />
 
-        <div
+        <dialog
             v-if="lightboxItem"
+            ref="lightboxDialog"
             class="pixera-lightbox"
-            role="dialog"
-            aria-modal="true"
             :aria-label="lightboxItem.original_filename"
+            @cancel.prevent="closeLightbox"
+            @keydown="handleKeydown"
         >
             <div class="pixera-lightbox-backdrop" @click="closeLightbox" />
             <div class="pixera-lightbox-panel">
                 <div class="pixera-lightbox-head">
                     <div>
                         <strong>{{ lightboxItem.original_filename }}</strong>
-                        <p class="gallery-meta-line">{{ lightboxIndex + 1 }} of {{ assets.length }} · {{ assetStatusLabel(lightboxItem) }}</p>
+                        <p class="gallery-meta-line">{{ lightboxIndex + 1 }} of {{ lightboxPhotos.length }} · {{ assetStatusLabel(lightboxItem) }}</p>
                     </div>
                     <div class="admin-actions">
-                        <UiButton variant="secondary" :disabled="assets.length < 2" @click="stepLightbox(-1)">Prev</UiButton>
-                        <UiButton variant="secondary" :disabled="assets.length < 2" @click="stepLightbox(1)">Next</UiButton>
-                        <UiButton variant="secondary" @click="closeLightbox">Close</UiButton>
+                        <UiButton variant="secondary" :disabled="lightboxPhotos.length < 2" @click="stepLightbox(-1)">Previous</UiButton>
+                        <UiButton variant="secondary" :disabled="lightboxPhotos.length < 2" @click="stepLightbox(1)">Next</UiButton>
+                        <UiButton variant="secondary" autofocus @click="closeLightbox">Close</UiButton>
                     </div>
                 </div>
                 <div class="pixera-lightbox-body">
                     <LoadingIndicator v-if="lightboxLoading && !lightboxUrl" />
-                    <img v-if="lightboxUrl" :src="lightboxUrl" :alt="lightboxItem.original_filename" class="pixera-lightbox-img" />
+                    <img v-else-if="lightboxUrl || assetBlobUrls[lightboxItem.thumbnail_url]"
+                        :src="lightboxUrl || assetBlobUrls[lightboxItem.thumbnail_url]" :alt="lightboxItem.original_filename" class="pixera-lightbox-img" />
+                    <p v-else role="status">Preview unavailable.</p>
                 </div>
             </div>
-        </div>
+        </dialog>
     </div>
 </template>

@@ -54,7 +54,7 @@ export function buildWhatsAppShareUrl(galleryTitle, shareUrl) {
 export function isLocalhostOrigin(url) {
     try {
         const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1');
-        return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+        return ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) || parsed.hostname.endsWith('.test');
     } catch {
         return false;
     }

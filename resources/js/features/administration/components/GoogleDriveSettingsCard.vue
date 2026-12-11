@@ -1,447 +1,382 @@
 <script setup>
-import { onUnmounted, ref, watch } from 'vue';
-import UiFileUpload from '../../../components/ui/UiFileUpload.vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import AppIcon from '../../../components/ui/AppIcon.vue';
+import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
-import EmptyState from '../../../components/ui/EmptyState.vue';
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
-import FaceIndexingProgressCard from './FaceIndexingProgressCard.vue';
+import DriveFolderPicker from '../../galleries/components/DriveFolderPicker.vue';
+import DriveUploadDialog from '../../galleries/components/DriveUploadDialog.vue';
+import driveLogo from '../../galleries/components/google-drive.png';
+import { continueDriveImport, newDriveImport } from '../../galleries/driveImport.js';
+import { driveConnectionState } from '../../galleries/drivePresentation.js';
+import { useDriveUploads } from '../../galleries/useDriveUploads.js';
 
 const props = defineProps({
-    storageApi: { type: Object, default: null },
-    canView: { type: Boolean, default: false },
-    canManage: { type: Boolean, default: false },
-    galleryId: { type: String, default: '' },
+    storageApi: Object, galleryApi: Object, canView: Boolean, canManage: Boolean,
+    galleryId: { type: String, default: '' }, archived: Boolean,
 });
-
+const emit = defineEmits(['changed']);
+const status = ref(null);
+const sync = ref(null);
+const writable = ref(false);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref('');
-const statusData = ref(null);
-const syncData = ref(null);
-const folders = ref([]);
-const folderPath = ref([{ id: 'root', name: 'My Drive' }]);
-const folderCursor = ref(null);
-const foldersLoading = ref(false);
-const linkedFolder = ref(null);
-const importSummary = ref(null);
-const newFolderName = ref('');
-const uploadQueue = ref([]);
-const activeUploads = ref(0);
-const maxConcurrentUploads = 2;
-let uploadSequence = 0;
-let pollTimer = null;
-let folderRequest = 0;
+const pickerOpen = ref(false);
+const pickerMode = ref('browse');
+const uploadOpen = ref(false);
+const disconnectOpen = ref(false);
+const importRun = ref(null);
+const importing = ref(false);
+const linkedFolder = computed(() => sync.value?.linked_folder);
+const limits = computed(() => status.value?.upload_limits);
+const connectionState = computed(() => driveConnectionState(status.value, sync.value));
+const connected = computed(() => connectionState.value === 'connected');
+const canEditGallery = computed(() => props.canManage && !props.archived && connected.value);
+const reconnectRequired = computed(() => connectionState.value === 'reconnect');
+const connectionLabel = computed(() => connected.value ? 'Connected' : reconnectRequired.value ? 'Reconnect required' : 'Disconnected');
+const importCanContinue = computed(() => {
+    if (!importRun.value) return Boolean(sync.value?.manual_import_pending);
+    const { key, state } = importRun.value;
+    return key === destinationKey() && !state.complete && !state.invalidCursor;
+});
+const importProgress = computed(() => {
+    if (!importRun.value) return '';
+    const { state } = importRun.value;
+    const { imported, existing, updated, unsupported, failed } = state.counts;
+    const phase = importing.value ? 'Importing' : state.complete ? 'Import finished' : 'Import paused';
+    return [phase, state.pages + (state.pages === 1 ? ' page' : ' pages'), imported + ' new', existing + ' existing',
+        updated + ' updated', unsupported + ' unsupported', failed + ' failed'].join(' · ');
+});
 
-function stopPolling() {
-    if (pollTimer !== null) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-    }
+let scope;
+let pollTimer;
+let syncRequest;
+let importRequest;
+
+function destinationKey() {
+    const context = props.storageApi?.captureContext();
+    return JSON.stringify([context?.agencyId, context?.tenantGeneration, props.galleryId, linkedFolder.value?.id,
+        sync.value?.connection_generation, sync.value?.gallery_generation]);
 }
 
-function effectiveGalleryId() {
-    return props.galleryId || syncData.value?.primary_gallery_id || '';
+function currentDestination() {
+    if (!canEditGallery.value || !linkedFolder.value?.id || !writable.value || !props.galleryApi) return null;
+    return Object.freeze({
+        api: props.storageApi, context: props.storageApi.captureContext(), key: destinationKey(),
+        galleryId: props.galleryId, folderId: linkedFolder.value.id,
+        connectionGeneration: sync.value.connection_generation, galleryGeneration: sync.value.gallery_generation,
+    });
 }
 
-function schedulePollingIfActive() {
-    stopPolling();
-    if (!props.storageApi || !props.canView) return;
-    if (!props.galleryId && typeof props.storageApi.agencySyncStatus !== 'function') return;
-    const isRunning = Boolean(syncData.value?.sync_running || (syncData.value?.thumbnails?.pending ?? 0) > 0);
-    if (!isRunning) return;
-    pollTimer = setInterval(() => {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-        loadSyncStatus();
-    }, 5000);
+const { entries, completed, failed, selectionError, addFiles, retry, cancel, clearFinished, reset, isActive } = useDriveUploads({
+    currentDestination, limits, galleryApi: () => props.galleryApi, onRegistered: () => emit('changed'),
+});
+const activeCount = computed(() => entries.value.filter(isActive).length);
+const canUpload = computed(() => Boolean(currentDestination() && limits.value));
+
+function openUpload() {
+    if (canUpload.value) uploadOpen.value = true;
 }
 
-async function loadSyncStatus() {
-    if (!props.storageApi || !props.canView) {
-        syncData.value = null;
-        stopPolling();
-        return;
-    }
+defineExpose({ openUpload, canUpload });
+
+function receiveFiles(files) {
+    if (!busy.value && files?.length) addFiles(files);
+}
+
+function openPicker(mode = 'browse') {
+    if (!canEditGallery.value || busy.value) return;
+    error.value = '';
+    pickerMode.value = mode;
+    pickerOpen.value = true;
+}
+
+function closePicker() {
+    pickerOpen.value = false;
+    error.value = '';
+}
+
+function startImport(restart = false) {
+    void perform(owner => runImport(owner, restart), 'Unable to import Drive photographs.');
+}
+
+function pauseImport() {
+    importRequest?.abort();
+}
+
+function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (!scope || scope.signal.aborted || !props.galleryId || !status.value?.connected) return;
+    pollTimer = setTimeout(() => {
+        if (document.visibilityState === 'hidden') schedulePoll();
+        else void loadSync();
+    }, sync.value?.sync_running || sync.value?.thumbnails?.pending > 0 ? 4000 : 30000);
+}
+
+function revision(value) {
+    return JSON.stringify([value?.linked_folder?.id, value?.linked_folder?.last_synced_at, value?.sync_running,
+        value?.reconnection_required, value?.connection_generation, value?.counts, value?.thumbnails?.ready, value?.thumbnails?.pending]);
+}
+
+async function loadSync(verifyUpload = false, notify = true) {
+    const owner = scope;
+    if (!owner || owner.signal.aborted) return;
+    const { api, galleryId, context, signal } = owner;
+    syncRequest?.abort();
+    const request = new AbortController();
+    syncRequest = request;
+    const combined = AbortSignal.any([signal, request.signal]);
     try {
-        const result = props.galleryId
-            ? await props.storageApi.syncStatus(props.galleryId)
-            : (typeof props.storageApi.agencySyncStatus === 'function'
-                ? await props.storageApi.agencySyncStatus()
-                : { data: null });
-        syncData.value = result.data || null;
-        schedulePollingIfActive();
-    } catch {
-        stopPolling();
+        const response = galleryId
+            ? await api.syncStatus(galleryId, { verifyUpload, context, signal: combined })
+            : await api.agencySyncStatus();
+        if (combined.aborted) return;
+        const previous = sync.value;
+        const key = destinationKey();
+        sync.value = response.data;
+        const changed = key !== destinationKey();
+        if (changed || !connected.value) {
+            reset();
+            writable.value = false;
+        }
+        const permission = response.data?.linked_folder?.writable;
+        if (typeof permission === 'boolean') writable.value = permission;
+        if (changed && galleryId && !verifyUpload && canEditGallery.value && linkedFolder.value) {
+            void loadSync(true, false);
+        }
+        if (notify && galleryId && previous && revision(previous) !== revision(sync.value)) emit('changed');
+    } catch (failure) {
+        if (!combined.aborted && verifyUpload) error.value = failure.message || 'Unable to verify the linked folder.';
+    } finally {
+        if (!combined.aborted) schedulePoll();
     }
 }
 
 async function loadStatus() {
-    if (!props.storageApi || !props.canView) return;
+    const owner = scope;
     loading.value = true;
     error.value = '';
     try {
-        const result = await props.storageApi.status();
-        statusData.value = result.data || null;
-        await loadSyncStatus();
+        const response = await owner.api.status({ signal: owner.signal, context: owner.context });
+        if (owner.signal.aborted) return;
+        status.value = response.data;
+        if (status.value?.integration_enabled) await loadSync(Boolean(owner.galleryId && props.canManage), false);
     } catch (failure) {
-        if (failure?.status === 503 || failure?.status === 404) {
-            statusData.value = { integration_enabled: false, connected: false, status: 'disabled' };
-        } else {
-            error.value = failure?.message || 'Unable to load Google Drive status.';
-        }
+        if (!owner.signal.aborted) error.value = failure.message || 'Unable to load Google Drive.';
     } finally {
-        loading.value = false;
+        if (!owner.signal.aborted) loading.value = false;
     }
 }
 
-async function startConnect() {
-    if (!props.storageApi || !props.canManage || busy.value) return;
+async function perform(action, fallback) {
+    if (!scope || !props.canManage || busy.value) return;
+    const owner = scope;
     busy.value = true;
     error.value = '';
     try {
-        const result = await props.storageApi.connect('/settings/agency');
-        if (result.data?.authorization_url) {
-            window.location.assign(result.data.authorization_url);
-        }
+        await action(owner);
     } catch (failure) {
-        error.value = failure?.message || 'Unable to initiate Google Drive authorization.';
+        if (!owner.signal.aborted) error.value = failure.message || fallback;
     } finally {
-        busy.value = false;
+        if (!owner.signal.aborted) busy.value = false;
     }
 }
 
-async function disconnectDrive() {
-    if (!props.storageApi || !props.canManage || busy.value) return;
-    busy.value = true;
-    error.value = '';
-    try {
-        await props.storageApi.disconnect();
-        folders.value = [];
-        linkedFolder.value = null;
+function connect() {
+    void perform(async ({ api, galleryId, signal, context }) => {
+        const path = galleryId ? '/galleries/' + encodeURIComponent(galleryId) : '/settings/google-drive';
+        const response = await api.connect(path, { signal, context });
+        if (!signal.aborted && response.data?.authorization_url) window.location.assign(response.data.authorization_url);
+    }, 'Unable to connect Google Drive.');
+}
+
+function disconnect() {
+    void perform(async ({ api, signal, context }) => {
+        await api.disconnect({ signal, context });
+        if (signal.aborted) return;
+        disconnectOpen.value = false;
         await loadStatus();
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to disconnect Google Drive.';
-    } finally {
-        busy.value = false;
-    }
+    }, 'Unable to disconnect Google Drive.');
 }
 
-async function loadFolders() {
-    if (!props.storageApi || !props.canView || busy.value) return;
-    const requestId = ++folderRequest;
-    foldersLoading.value = true;
-    error.value = '';
-    try {
-        folderPath.value = [{ id: 'root', name: 'My Drive' }];
-        const result = await props.storageApi.folders('root', null, 50);
-        if (requestId !== folderRequest) return;
-        folders.value = result.data || [];
-        folderCursor.value = result.meta?.next_cursor || null;
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to browse Google Drive folders.';
-    } finally {
-        foldersLoading.value = false;
-    }
-}
-
-async function openFolder(folder) {
-    if (!props.storageApi || foldersLoading.value) return;
-    const requestId = ++folderRequest;
-    foldersLoading.value = true;
-    error.value = '';
-    try {
-        const result = await props.storageApi.folders(folder.external_folder_id, null, 50);
-        if (requestId !== folderRequest) return;
-        folderPath.value.push({ id: folder.external_folder_id, name: folder.name });
-        folders.value = result.data || [];
-        folderCursor.value = result.meta?.next_cursor || null;
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to open this Google Drive folder.';
-    } finally {
-        foldersLoading.value = false;
-    }
-}
-
-async function loadMoreFolders() {
-    if (!folderCursor.value || foldersLoading.value) return;
-    const requestId = ++folderRequest;
-    foldersLoading.value = true;
-    try {
-        const current = folderPath.value.at(-1)?.id || 'root';
-        const result = await props.storageApi.folders(current, folderCursor.value, 50);
-        if (requestId !== folderRequest) return;
-        folders.value.push(...(result.data || []));
-        folderCursor.value = result.meta?.next_cursor || null;
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to load more folders.';
-    } finally {
-        foldersLoading.value = false;
-    }
-}
-
-async function goToFolder(index) {
-    if (index === folderPath.value.length - 1 || foldersLoading.value) return;
-    const requestId = ++folderRequest;
-    foldersLoading.value = true;
-    error.value = '';
-    try {
-        const target = folderPath.value[index];
-        const result = await props.storageApi.folders(target.id, null, 50);
-        if (requestId !== folderRequest) return;
-        folderPath.value = folderPath.value.slice(0, index + 1);
-        folders.value = result.data || [];
-        folderCursor.value = result.meta?.next_cursor || null;
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to return to this folder.';
-    } finally {
-        foldersLoading.value = false;
-    }
-}
-
-async function selectAndImport(folder) {
-    if (!props.storageApi || !props.canManage || !props.galleryId || busy.value) return;
-    busy.value = true;
-    error.value = '';
-    try {
-        const linked = await props.storageApi.linkFolder(props.galleryId, folder.external_folder_id, folder.name);
-        linkedFolder.value = linked.data || null;
-        if (linkedFolder.value?.linked_folder_id) {
-            const imported = await props.storageApi.importFolder(props.galleryId, linkedFolder.value.linked_folder_id);
-            importSummary.value = imported.data || null;
+function updateFolder(folder, importAfter = false) {
+    void perform(async ({ api, galleryId, signal, context }) => {
+        if (!canEditGallery.value) return;
+        const response = typeof folder === 'string'
+            ? await api.createFolder(galleryId, folder, { signal, context })
+            : await api.linkFolder(galleryId, folder.id, folder.name, { signal, context });
+        if (signal.aborted) return;
+        writable.value = false;
+        if (!importAfter) pickerOpen.value = false;
+        importRun.value = null;
+        await loadSync(true, false);
+        if (signal.aborted) return;
+        emit('changed');
+        if (importAfter) {
+            if (response.data?.linked_folder_id !== linkedFolder.value?.id) throw new Error('Folder linked. Reopen the gallery before importing.');
+            await runImport(scope, true);
         }
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to link or import selected folder.';
-    } finally {
-        busy.value = false;
-    }
+    }, 'Unable to update the gallery folder.');
 }
 
-async function createAndLinkFolder() {
-    if (!newFolderName.value.trim() || !props.storageApi || !props.canManage || !props.galleryId || busy.value) return;
-    busy.value = true;
-    error.value = '';
+async function runImport(owner, restart = false) {
+    if (!canEditGallery.value || !linkedFolder.value || importing.value) return;
+    const key = destinationKey();
+    if (restart || importRun.value?.key !== key || importRun.value?.state.complete || importRun.value?.state.invalidCursor) {
+        importRun.value = { key, state: newDriveImport() };
+    }
+    const { state } = importRun.value;
+    const { api, context, galleryId, signal: scopeSignal } = owner;
+    const request = new AbortController();
+    importRequest = request;
+    const signal = AbortSignal.any([scopeSignal, request.signal]);
+    const folderId = linkedFolder.value.id;
+    const connectionGeneration = sync.value.connection_generation;
+    const galleryGeneration = sync.value.gallery_generation;
+    importing.value = true;
+    const startPages = state.pages;
     try {
-        const result = await props.storageApi.createFolder(props.galleryId, newFolderName.value.trim());
-        linkedFolder.value = result.data || null;
-        newFolderName.value = '';
+        await continueDriveImport(state, cursor => {
+            if (key !== destinationKey()) throw new Error('Gallery storage changed. Start a new import.');
+            return api.importFolder(galleryId, folderId, cursor, {
+                signal, context, connectionGeneration, galleryGeneration,
+                resume: !restart && state.pages === 0 && sync.value.manual_import_pending,
+            });
+        }, { signal });
     } catch (failure) {
-        error.value = failure?.message || 'Unable to create a Google Drive gallery folder.';
+        if (!request.signal.aborted) throw failure;
     } finally {
-        busy.value = false;
+        if (importRequest === request) importRequest = null;
+        if (!scopeSignal.aborted) {
+            importing.value = false;
+            if (state.pages !== startPages || request.signal.aborted) {
+                await loadSync(false, false);
+                if (!scopeSignal.aborted) emit('changed');
+            }
+        }
     }
 }
 
-function addFiles(selectedFiles) {
-    const files = Array.from(selectedFiles || []);
-    if (!props.storageApi || !props.canManage || !props.galleryId) return;
-    uploadQueue.value.push(...files.map(file => ({ id: `${Date.now()}-${uploadSequence++}`, file, status: 'queued', progress: 0, controller: null })));
-    void processUploadQueue();
+function syncNow() {
+    void perform(async ({ api, galleryId, signal, context }) => {
+        await api.triggerSync(galleryId, false, { signal, context });
+        if (!signal.aborted) await loadSync();
+    }, 'Unable to queue synchronization.');
 }
 
-async function processUploadQueue() {
-    while (activeUploads.value < maxConcurrentUploads) {
-        const item = uploadQueue.value.find(candidate => candidate.status === 'queued' || candidate.status === 'retry');
-        if (!item) return;
-        activeUploads.value++;
-        void uploadItem(item).finally(() => {
-            activeUploads.value--;
-            void processUploadQueue();
-        });
-    }
+function stop() {
+    scope?.controller.abort();
+    syncRequest?.abort();
+    clearTimeout(pollTimer);
+    reset();
 }
 
-async function uploadItem(item) {
-    item.status = 'hashing';
-    item.controller = new AbortController();
-    try {
-        const checksumBuffer = await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer());
-        const checksum = Array.from(new Uint8Array(checksumBuffer)).map(byte => byte.toString(16).padStart(2, '0')).join('');
-        const intent = await props.storageApi.createUploadIntent(props.galleryId, {
-            idempotency_key: item.id,
-            original_filename: item.file.name,
-            mime_type: item.file.type || 'image/jpeg',
-            expected_byte_size: item.file.size,
-            expected_checksum: checksum,
-        });
-        item.status = 'uploading';
-        await props.storageApi.uploadFile(props.galleryId, intent.data.upload_intent_id, item.file, {
-            signal: item.controller.signal,
-            onProgress: (loaded, total) => { item.progress = total > 0 ? Math.round((loaded / total) * 100) : 0; },
-        });
-        item.status = 'ready';
-        item.progress = 100;
-    } catch (failure) {
-        item.status = failure?.message === 'Upload cancelled.' ? 'cancelled' : 'failed';
-        item.error = failure?.message || 'Upload could not be completed.';
-    } finally {
-        item.controller = null;
-    }
-}
+watch(() => {
+    const context = props.storageApi?.captureContext();
+    return [props.storageApi, props.canView, props.canManage, props.galleryId, props.archived, context?.agencyId, context?.tenantGeneration];
+}, () => {
+    stop();
+    status.value = null;
+    sync.value = null;
+    writable.value = false;
+    pickerOpen.value = false;
+    uploadOpen.value = false;
+    disconnectOpen.value = false;
+    importing.value = false;
+    importRun.value = null;
+    busy.value = false;
+    if (!props.canView || !props.storageApi) return;
+    const controller = new AbortController();
+    const api = props.storageApi;
+    scope = { controller, signal: controller.signal, api, context: api.captureContext(), galleryId: props.galleryId };
+    void loadStatus();
+}, { immediate: true, flush: 'sync' });
 
-function cancelUpload(item) {
-    if (item.controller) item.controller.abort();
-    else item.status = 'cancelled';
-}
-
-function retryUpload(item) {
-    item.status = 'retry';
-    item.error = '';
-    void processUploadQueue();
-}
-
-async function triggerManualSync() {
-    const targetGalleryId = effectiveGalleryId();
-    if (!props.storageApi || !props.canManage || !targetGalleryId || busy.value) return;
-    busy.value = true;
-    error.value = '';
-    try {
-        await props.storageApi.triggerSync(targetGalleryId, false);
-        await loadSyncStatus();
-    } catch (failure) {
-        error.value = failure?.message || 'Unable to queue Google Drive synchronization.';
-    } finally {
-        busy.value = false;
-    }
-}
-
-watch(() => [props.canView, props.storageApi, props.galleryId], loadStatus, { immediate: true });
-onUnmounted(stopPolling);
+onBeforeUnmount(stop);
 </script>
 
 <template>
-    <section v-if="canView && storageApi" class="admin-form" aria-label="Google Drive storage">
-        <h2>Google Drive storage</h2>
-        <p>Keep original high-resolution gallery photographs stored in your studio's connected Google Drive account.</p>
-
-        <div v-if="loading" role="status" class="admin-loading"><LoadingIndicator />Checking storage status…</div>
-        <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
-
-        <template v-if="statusData && !statusData.integration_enabled">
-            <EmptyState title="Google Drive integration disabled" description="Integration stays disabled until approved OAuth credentials and storage policy checks are enabled." />
-        </template>
-
-        <template v-else-if="statusData">
-            <div class="admin-actions">
-                <span class="status-pill">{{ statusData.status }}</span>
-                <span v-if="statusData.account_email">{{ statusData.account_email }}</span>
+    <UiCard v-if="galleryId && canView && storageApi" class="gallery-reference-card gallery-drive-card" aria-label="Google Drive storage">
+        <div class="gallery-drive-heading">
+            <div class="gallery-drive-provider">
+                <img :src="driveLogo" alt="" width="32" height="32">
+                <div>
+                    <h2>Google Drive</h2>
+                    <p v-if="loading" role="status">Checking Google Drive…</p>
+                    <p v-else-if="status?.integration_enabled && !connected">Connect your Google account to upload and import photographs.</p>
+                    <p v-else-if="connected && linkedFolder">{{ linkedFolder.folder_name }}</p>
+                    <p v-else-if="connected">Select a Google Drive folder for this gallery.</p>
+                    <p v-else>Google Drive storage is unavailable.</p>
+                </div>
             </div>
-            <p v-if="statusData.granted_scopes?.length"><small>Granted scopes: {{ statusData.granted_scopes.join(', ') }}</small></p>
+            <span v-if="!loading && status?.integration_enabled" class="gallery-drive-connection" :class="{ 'is-connected': connected }" role="status">
+                <AppIcon v-if="connected" name="checkCircle" />{{ connectionLabel }}
+            </span>
+        </div>
 
-            <div v-if="canManage" class="admin-actions">
-                <UiButton v-if="!statusData.connected" :loading="busy" @click="startConnect">Connect Google Drive</UiButton>
-                <template v-else>
-                    <UiButton variant="secondary" :disabled="busy" @click="startConnect">Reconnect</UiButton>
-                    <UiButton variant="secondary" :disabled="busy" @click="disconnectDrive">Disconnect</UiButton>
-                    <UiButton variant="secondary" :disabled="busy" @click="loadFolders">Browse folders</UiButton>
+        <template v-if="!loading && status?.integration_enabled">
+            <div v-if="canManage && !archived" class="gallery-drive-actions">
+                <template v-if="connected && linkedFolder">
+                    <UiButton :disabled="!canUpload || busy" @click="openUpload"><AppIcon name="upload" />Upload photos</UiButton>
+                    <UiButton variant="secondary" :disabled="busy" @click="openPicker('browse')"><AppIcon name="folder" />Import from Drive</UiButton>
                 </template>
+                <template v-else-if="connected">
+                    <UiButton :disabled="busy" @click="openPicker('browse')"><AppIcon name="folder" />Select folder</UiButton>
+                    <UiButton variant="secondary" :disabled="busy" @click="openPicker('create')"><AppIcon name="plus" />Create folder</UiButton>
+                </template>
+                <UiButton v-else :loading="busy" @click="connect">{{ reconnectRequired ? 'Reconnect Google Drive' : 'Connect Google Drive' }}</UiButton>
             </div>
-
-            <div v-if="folders.length || folderPath.length > 1" class="admin-form" aria-label="Google Drive folder browser">
-                <nav class="admin-actions" aria-label="Folder breadcrumb">
-                    <button v-for="(crumb, index) in folderPath" :key="crumb.id" type="button" class="link-button" :disabled="index === folderPath.length - 1 || foldersLoading" @click="goToFolder(index)">
-                        {{ crumb.name }}<span v-if="index < folderPath.length - 1"> / </span>
-                    </button>
-                </nav>
-                <div v-if="foldersLoading" role="status" class="admin-loading"><LoadingIndicator />Loading folders…</div>
-                <div v-if="!foldersLoading && !folders.length" class="admin-empty">This folder has no child folders.</div>
-                <div v-if="folders.length" class="table-scroll">
-                <table class="admin-table">
-                    <thead><tr><th>Folder</th><th>Actions</th></tr></thead>
-                    <tbody>
-                        <tr v-for="folder in folders" :key="folder.external_folder_id">
-                            <td>{{ folder.name }}</td>
-                            <td class="admin-actions">
-                                <UiButton variant="secondary" :disabled="foldersLoading" @click="openFolder(folder)">Open</UiButton>
-                                <UiButton v-if="canManage && galleryId" variant="secondary" :disabled="busy || foldersLoading" @click="selectAndImport(folder)">Link &amp; import</UiButton>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-                </div>
-                <UiButton v-if="folderCursor" variant="secondary" :disabled="foldersLoading" @click="loadMoreFolders">Load more folders</UiButton>
+            <div v-if="connected && linkedFolder" class="gallery-drive-sync">
+                <span role="status" :title="linkedFolder.last_synced_at ? 'Last synced ' + new Date(linkedFolder.last_synced_at).toLocaleString() : undefined">
+                    {{ sync?.sync_running ? 'Synchronizing photographs…' : linkedFolder.last_error_code ? 'Synchronization needs attention' :
+                        sync?.sync_enabled ? 'Automatic synchronization enabled' : 'Automatic synchronization disabled' }}
+                </span>
+                <UiButton v-if="canEditGallery && sync?.sync_enabled" variant="ghost" class="gallery-sync-button"
+                    :disabled="busy || sync.sync_running" @click="syncNow"><AppIcon name="refresh" />Sync now</UiButton>
             </div>
-
-            <form v-if="statusData.connected && canManage && galleryId" class="admin-actions" @submit.prevent="createAndLinkFolder">
-                <label>
-                    Create app-owned gallery folder
-                    <input v-model="newFolderName" type="text" maxlength="255" placeholder="Gallery folder name" :disabled="busy" />
-                </label>
-                <UiButton type="submit" :disabled="busy || !newFolderName.trim()">Create &amp; link</UiButton>
-            </form>
-
-            <p v-if="importSummary" role="status" class="success-callout">
-                Imported {{ importSummary.imported }} photo(s) ({{ importSummary.skipped }} skipped).
-            </p>
-
-            <div v-if="statusData.connected && canManage && galleryId" class="admin-form" aria-label="Google Drive photo uploads">
-                <div class="admin-actions">
-                    <UiFileUpload label="Upload photos" multiple accept="image/jpeg,image/png,image/webp" :disabled="activeUploads >= maxConcurrentUploads" @select="addFiles" />
-                    <span>Up to two transfers run at once.</span>
-                </div>
-                <div v-if="uploadQueue.length" class="table-scroll">
-                    <table class="admin-table">
-                        <thead><tr><th>Photo</th><th>Status</th><th>Progress</th><th>Action</th></tr></thead>
-                        <tbody>
-                            <tr v-for="item in uploadQueue" :key="item.id">
-                                <td>{{ item.file.name }}</td>
-                                <td>{{ item.status }}<small v-if="item.error"> · {{ item.error }}</small></td>
-                                <td>{{ item.progress }}%</td>
-                                <td class="admin-actions">
-                                    <UiButton v-if="['failed', 'cancelled'].includes(item.status)" variant="secondary" @click="retryUpload(item)">Retry</UiButton>
-                                    <UiButton v-if="['queued', 'retry', 'hashing', 'uploading'].includes(item.status)" variant="secondary" @click="cancelUpload(item)">Cancel</UiButton>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div v-if="syncData && syncData.integration_enabled" class="admin-form" aria-label="Google Drive synchronization status">
-                <h3>Synchronization and thumbnail cache</h3>
-                <p v-if="syncData.reconnection_required" role="alert" class="error-callout">
-                    Google Drive reconnection required before background sync can resume.
-                </p>
-                <div class="admin-actions">
-                    <span class="status-pill">{{ syncData.sync_running ? 'sync running' : (syncData.linked_folder?.sync_phase || 'idle') }}</span>
-                    <span v-if="syncData.linked_folder">Linked folder: {{ syncData.linked_folder.folder_name }}</span>
-                    <span v-if="syncData.linked_folder?.last_synced_at">Last synced: {{ syncData.linked_folder.last_synced_at }}</span>
-                </div>
-                <div class="table-scroll">
-                    <table class="admin-table">
-                        <thead>
-                            <tr>
-                                <th>Discovered</th>
-                                <th>Registered</th>
-                                <th>Updated</th>
-                                <th>Unavailable</th>
-                                <th>Thumbnails Ready</th>
-                                <th>Failed</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td>{{ syncData.counts?.discovered ?? 0 }}</td>
-                                <td>{{ syncData.counts?.registered ?? 0 }}</td>
-                                <td>{{ syncData.counts?.updated ?? 0 }}</td>
-                                <td>{{ syncData.counts?.unavailable ?? 0 }}</td>
-                                <td>{{ syncData.thumbnails?.ready ?? 0 }} / {{ syncData.thumbnails?.total_assets ?? 0 }} ({{ syncData.thumbnails?.pending ?? 0 }} pending)</td>
-                                <td>{{ syncData.counts?.failed ?? 0 }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-                <p><small>Synchronization registers Full Gallery photographs and private thumbnails only; face recognition indexing remains inactive.</small></p>
-                <div v-if="canManage && syncData.sync_enabled && syncData.linked_folder && (galleryId || syncData.primary_gallery_id) && !syncData.reconnection_required" class="admin-actions">
-                    <UiButton variant="secondary" :disabled="busy || syncData.sync_running" @click="triggerManualSync">
-                        Sync now
-                    </UiButton>
-                </div>
-                <FaceIndexingProgressCard
-                    :storage-api="storageApi"
-                    :can-view="canView"
-                    :can-manage="canManage"
-                    :gallery-id="effectiveGalleryId()"
-                />
+            <p v-if="canEditGallery && linkedFolder && !writable" class="gallery-drive-note">Imports are available. Uploads require a writable folder.</p>
+            <p v-else-if="archived" class="gallery-drive-note">Restore this gallery in Settings to change its storage.</p>
+            <p v-else-if="!canManage" class="gallery-drive-note">This gallery is read-only for your account.</p>
+            <p v-if="importProgress && !pickerOpen" class="gallery-drive-note" role="status">{{ importProgress }}</p>
+            <div v-if="entries.length && !uploadOpen" class="gallery-drive-progress">
+                <p role="status">{{ completed }} ready · {{ failed }} need attention<span v-if="activeCount"> · {{ activeCount }} in queue</span></p>
+                <UiButton :disabled="!canUpload" variant="ghost" class="gallery-sync-button" @click="openUpload">View uploads</UiButton>
             </div>
         </template>
+        <p v-if="error && !pickerOpen" role="alert" class="error-callout">{{ error }}</p>
+
+        <DriveUploadDialog :open="uploadOpen" :disabled="!canUpload || busy" :limits="limits" :entries="entries"
+            :completed="completed" :failed="failed" :active-count="activeCount" :selection-error="selectionError" :is-active="isActive"
+            @close="uploadOpen = false" @files="receiveFiles" @cancel="cancel" @retry="retry" @clear="clearFinished" />
+        <DriveFolderPicker :open="pickerOpen" :initial-mode="pickerMode" :busy="busy" :storage-api="storageApi"
+            :operation-error="error" :linked-folder="linkedFolder" :importing="importing" :can-continue="importCanContinue"
+            :import-progress="importProgress" @close="closePicker" @link="updateFolder" @create="updateFolder"
+            @import-linked="startImport" @pause-import="pauseImport" />
+    </UiCard>
+
+    <section v-else-if="canView && storageApi" class="admin-form" aria-label="Google Drive storage">
+        <div class="gallery-toolbar">
+            <div>
+                <h3>Google Drive</h3>
+                <p v-if="loading" class="gallery-meta-line" role="status"><LoadingIndicator /> Checking Google Drive…</p>
+                <p v-else-if="status?.integration_enabled" class="gallery-meta-line">
+                    {{ connectionLabel }}<span v-if="status.account_email"> · {{ status.account_email }}</span>
+                </p>
+                <p v-else class="gallery-meta-line">Google Drive storage is unavailable.</p>
+                <p v-if="linkedFolder?.last_synced_at" class="gallery-meta-line">Last synced {{ new Date(linkedFolder.last_synced_at).toLocaleString() }}</p>
+            </div>
+            <div v-if="status?.integration_enabled && canManage" class="admin-actions">
+                <UiButton :disabled="busy" @click="connect">{{ connected || reconnectRequired ? 'Reconnect' : 'Connect Google Drive' }}</UiButton>
+                <UiButton v-if="status.connected" variant="secondary" :disabled="busy" @click="disconnectOpen = true">Disconnect</UiButton>
+            </div>
+        </div>
+        <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
+        <p v-if="sync?.sync_running" role="status">Synchronizing photographs…</p>
+        <p v-else-if="linkedFolder?.last_error_code" role="status">Drive synchronization needs attention.</p>
+        <ConfirmDialog :open="disconnectOpen" :working="busy"
+            message="Disconnect Google Drive? Pixera will stop importing, syncing and accessing your Drive originals."
+            @cancel="disconnectOpen = false" @confirm="disconnect" />
     </section>
 </template>
