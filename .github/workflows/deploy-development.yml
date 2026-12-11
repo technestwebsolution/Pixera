@@ -128,7 +128,6 @@ jobs:
           umask 077
           cat > .env.testing.pgsql <<'ENV'
           PGSQL_TEST_APPROVED=yes
-          PIXERA_PGSQL_WRITE_TESTS_APPROVED=yes
           PGSQL_TEST_HOST=127.0.0.1
           PGSQL_TEST_PORT=5433
           PGSQL_TEST_DATABASE=storix_testing
@@ -150,6 +149,8 @@ jobs:
           printf 'APP_KEY=%s\n' "$APP_KEY" >> "$GITHUB_ENV"
           php artisan package:discover --ansi --no-interaction
       - name: Run guarded PostgreSQL suite
+        env:
+          PIXERA_PGSQL_WRITE_TESTS_APPROVED: yes
         run: php vendor/bin/pest --configuration=phpunit.pgsql.xml --compact --fail-on-skipped --fail-on-empty-test-suite
       - name: Remove CI test settings
         if: always()
