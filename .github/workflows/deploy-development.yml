@@ -281,7 +281,7 @@ jobs:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
           RUN_MIGRATIONS: ${{ (github.event_name == 'push' || inputs.run_migrations == true) && 'true' || 'false' }}
-          RESUME_FAILED_DEPLOYMENT: "${{ ((github.event_name == 'workflow_dispatch' && inputs.resume_failed_deployment == true) || (github.event_name == 'push' && github.actor == 'technestwebsolution' && startsWith(github.event.before, '6c1d245') && startsWith(github.event.head_commit.message, 'recover: interrupted development deployment'))) && 'true' || 'false' }}"
+          RESUME_FAILED_DEPLOYMENT: ${{ vars.DEV_RESUME_FAILED_DEPLOYMENT == 'true' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
