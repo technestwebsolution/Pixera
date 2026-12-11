@@ -151,6 +151,10 @@ it('does not manufacture financial obligations for a draft or duplicate confirma
 });
 
 it('renders a private receipt PDF from its original immutable snapshot and safely retries rendering', function () {
+    if (! app(QuotationPdf::class)->available()) {
+        test()->markTestSkipped('Approved local macOS PDF runtime unavailable.');
+    }
+
     Storage::fake('local');
     $data = $this->postJson('/api/v1/payments', paymentInput($this))->assertCreated()->json('data');
     $path = app(PaymentReceipts::class)->download($this->actor, $data['receipt']['id']);
