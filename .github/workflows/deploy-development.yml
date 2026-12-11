@@ -310,7 +310,12 @@ jobs:
               try { return Dotenv\Dotenv::createArrayBacked(dirname($file), basename($file))->load(); }
               catch (Throwable) { throw new RuntimeException('Invalid development ENV syntax.'); }
           };
-          $env = $read(getenv('ENV_INPUT'));
+          $input = getenv('ENV_INPUT');
+          // This approved debug-only retry preserves the server's existing environment as its baseline.
+          if (!is_file(getenv('OLD_ENV'))) { throw new RuntimeException('Existing development environment is required to verify unchanged settings.'); }
+          $old = $read(getenv('OLD_ENV'));
+          $prepared = App\Modules\IdentityAndOrganizations\Services\DevelopmentEnvironment::disableDebug(file_get_contents(getenv('OLD_ENV')));
+          $env = Dotenv\Dotenv::parse($prepared);
           $expected = [
               'APP_ENV'=>'staging', 'APP_DEBUG'=>'false', 'APP_URL'=>'https://dev.pixera.in',
               'APP_MAINTENANCE_DRIVER'=>'file', 'DB_CONNECTION'=>'pgsql', 'DB_HOST'=>'127.0.0.1',
@@ -334,10 +339,10 @@ jobs:
           if (!str_starts_with($key, 'base64:') || strlen(base64_decode(substr($key,7), true) ?: '') !== 32 || empty($env['DB_PASSWORD'])) {
               throw new RuntimeException('Invalid APP_KEY or missing database password.');
           }
-          if (is_file(getenv('OLD_ENV'))) {
-              $old = $read(getenv('OLD_ENV'));
-              if (!empty($old['APP_KEY']) && !hash_equals($old['APP_KEY'], $key)) { throw new RuntimeException('Refusing to replace existing APP_KEY.'); }
-          }
+          if (empty($old['APP_KEY']) || !hash_equals($old['APP_KEY'], $key)) { throw new RuntimeException('Refusing to replace existing APP_KEY.'); }
+          App\Modules\IdentityAndOrganizations\Services\DevelopmentEnvironment::assertUnchangedExceptDebug($old, $env);
+          if (file_put_contents($input, $prepared, LOCK_EX) !== strlen($prepared)) { throw new RuntimeException('Development environment preparation could not be saved.'); }
+          chmod($input, 0600);
           try {
               $pdo = new PDO('pgsql:host=127.0.0.1;port=5432;dbname=dev_database', 'pixera_dev_user', $env['DB_PASSWORD'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
               $row = $pdo->query("SELECT current_database() AS db, current_user AS usr, (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)::int AS privileged FROM pg_roles WHERE rolname=current_user")->fetch(PDO::FETCH_ASSOC);
