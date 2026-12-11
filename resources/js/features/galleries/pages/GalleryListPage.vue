@@ -11,6 +11,9 @@ import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import { formatGalleryDate, formatIndexingStatusLabel } from '../utils.js';
 
 const props = defineProps({
+    api: Object,
+    agency: Object,
+    eventLinksEnabled: Boolean,
     galleryApi: { type: Object, required: true },
     page: { type: String, default: '/galleries' },
     capabilities: { type: Array, default: () => [] },
@@ -216,20 +219,11 @@ onBeforeUnmount(() => {
                         id="gallery-search-input"
                         :model-value="filters.search"
                         label="Search galleries"
-                        placeholder="Filter by event or gallery title…"
+                        placeholder="Search by event or gallery title…"
                         @update:model-value="handleSearchInput"
                     />
                 </div>
-                <div class="gallery-status-field">
-                    <UiSelect
-                        id="gallery-status-filter"
-                        v-model="filters.status"
-                        label="Status"
-                        @update:model-value="filters.page = 1"
-                    >
-                        <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                    </UiSelect>
-                </div>
+
             </div>
         </UiCard>
 
@@ -328,6 +322,7 @@ onBeforeUnmount(() => {
 
         <CreateGalleryModal
             :open="createOpen"
+            :api="api" :agency="agency" :event-links-enabled="eventLinksEnabled && capabilities.includes('projects.view')"
             :busy="busy"
             :server-errors="createErrors"
             :server-error="createError"

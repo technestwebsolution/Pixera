@@ -12,9 +12,9 @@ use App\Modules\MediaAndGalleries\Models\MediaUploadIntent;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Models\StorageObjectVersion;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaValidator;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use DateTimeImmutable;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 
 final class EloquentAssetRegistrationRepository implements AssetRegistrationRepository
 {

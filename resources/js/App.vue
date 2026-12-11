@@ -23,6 +23,8 @@ const AdministrationPage = defineAsyncComponent(() => import('./features/adminis
 const GalleryListPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryListPage.vue'));
 const GalleryDetailPage = defineAsyncComponent(() => import('./features/galleries/pages/GalleryDetailPage.vue'));
 
+const TasksWorkspace = defineAsyncComponent(() => import('./features/tasks/TasksWorkspace.vue'));
+const CashBookWorkspace = defineAsyncComponent(() => import('./features/cashbook/CashBookWorkspace.vue'));
 const PaymentsWorkspace = defineAsyncComponent(() => import('./features/payments/PaymentsWorkspace.vue'));
 const EventsWorkspace = defineAsyncComponent(() => import('./features/bookings/EventsWorkspace.vue'));
 const QuotationsWorkspace = defineAsyncComponent(() => import('./features/quotations/QuotationsWorkspace.vue'));
@@ -46,6 +48,7 @@ const runtimeEnabled = document.getElementById('app').dataset.runtimeEnabled ===
 const api = createIdentityApi({ enabled: runtimeEnabled });
 const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('preview');
 const DevelopmentPreview = import.meta.env.DEV ? defineAsyncComponent(() => import('./previews/DevelopmentPreview.vue')) : null;
+const localGalleriesEnabled = document.querySelector('meta[name="pixera-local-galleries-enabled"]')?.content === 'true';
 const storageEnabled = document.querySelector('meta[name="pixera-storage-enabled"]')?.content === 'true';
 const recognitionEnabled = document.querySelector('meta[name="pixera-face-recognition-enabled"]')?.content === 'true';
 const shareMatch = window.location.pathname.match(/^\/g\/([A-Za-z0-9_-]{12,64})\/?$/);
@@ -57,16 +60,18 @@ const guestQuery = galleryMatch ? new URLSearchParams(window.location.search) : 
 const guestInitialAgencyId = guestQuery?.get('agency_id') || '';
 const isGuestRoute = Boolean(guestShareReference || guestGalleryId);
 const guestGalleryApi = createGuestGalleryApi({
-    enabled: storageEnabled || recognitionEnabled,
+    enabled: storageEnabled || recognitionEnabled || localGalleriesEnabled,
     recognitionEnabled,
 });
 const storageApi = createStorageApi({
     enabled: runtimeEnabled && storageEnabled,
     faceIndexingEnabled: runtimeEnabled && recognitionEnabled,
+    tenantGeneration: () => dashboard.value?.tenant?.generation ?? null,
     agencyId: () => dashboard.value?.agency?.id || null,
 });
 const galleryApi = createGalleryApi({
     enabled: runtimeEnabled,
+    tenantGeneration: () => dashboard.value?.tenant?.generation ?? null,
     agencyId: () => dashboard.value?.agency?.id || null,
 });
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
@@ -85,6 +90,8 @@ const activeGalleryId = computed(() => {
 });
 const pageTitle = computed(() => {
     if (page.value === '/dashboard') return 'Dashboard';
+    if (/^\/tasks(?:\/|\?|$)/.test(page.value)) return 'Tasks';
+    if (/^\/cashbook(?:\?|$)/.test(page.value)) return 'Cash Book';
     if (/^\/payments(?:\/|\?|$)/.test(page.value)) return 'Payments & receipts';
     if (eventsPath.value) return page.value.startsWith('/events/calendar') ? 'Events calendar' : 'Events';
     if (quotationsPath.value) return 'Quotations';
@@ -152,6 +159,8 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :working="busy"
                 @navigate="safeNavigate"
             />
+            <TasksWorkspace v-else-if="/^\/tasks(?:\/|\?|$)/.test(page)" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.tasks_enabled === true" @navigate="safeNavigate" @dirty="dirty = $event" />
+            <CashBookWorkspace v-else-if="/^\/cashbook(?:\?|$)/.test(page)" :key="dashboard.agency.id" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.cashbook_enabled === true" @dirty="dirty = $event" />
             <PaymentsWorkspace v-else-if="/^\/payments(?:\/|\?|$)/.test(page)" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.payments_enabled === true" @navigate="safeNavigate" @dirty="dirty = $event" />
             <EventsWorkspace :page="page" @navigate="safeNavigate" v-else-if="eventsPath" :key="dashboard.agency.id" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.bookings_enabled === true" @dirty="dirty = $event" />
             <QuotationsWorkspace :enabled="dashboard.quotations_enabled !== false" v-else-if="quotationsPath" :key="dashboard.agency.id" :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
@@ -177,7 +186,9 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             />
             <GalleryListPage
                 v-else-if="page === '/galleries' || page === '/galleries/create'"
+                :key="dashboard.agency.id"
                 :gallery-api="galleryApi"
+                :api="api" :agency="dashboard.agency" :event-links-enabled="dashboard.gallery_local_uploads_enabled === true && dashboard.bookings_enabled === true"
                 :page="page"
                 :capabilities="dashboard.capabilities || []"
                 @navigate="safeNavigate"
@@ -185,7 +196,9 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             />
             <GalleryDetailPage
                 v-else-if="activeGalleryId"
+                :key="dashboard.agency.id"
                 :gallery-api="galleryApi"
+                :api="api" :agency="dashboard.agency" :event-links-enabled="dashboard.gallery_local_uploads_enabled === true && dashboard.bookings_enabled === true"
                 :storage-api="storageApi"
                 :gallery-id="activeGalleryId"
                 :capabilities="dashboard.capabilities || []"

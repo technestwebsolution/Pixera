@@ -18,7 +18,7 @@ use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Models\GalleryGrant;
 use App\Modules\MediaAndGalleries\Models\GallerySubject;
-use Illuminate\Support\Facades\DB;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 
 final class EloquentBiometricDeletionRepository implements BiometricDeletionRepository
 {

@@ -11,6 +11,7 @@ use App\Modules\MediaAndGalleries\Contracts\PrivateFileUnlinker;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaValidator;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use GdImage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -50,7 +51,7 @@ final class SelfiePreparationService
         }
 
         $disk = (string) config('media.storage.private_disk', 'local');
-        $tempRootDir = trim((string) config('media.storage.temp_directory', 'media-temp'), '/');
+        $tempRootDir = MediaDatabase::tempDirectory();
         $selfieDir = sprintf('%s/selfies/%s/%s', $tempRootDir, $context->agencyId, $context->galleryId);
         $rawRelPath = sprintf('%s/raw-%s.bin', $selfieDir, Str::uuid());
         $preparedRelPath = sprintf('%s/selfie-%s.jpg', $selfieDir, Str::uuid());

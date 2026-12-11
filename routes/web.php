@@ -95,3 +95,11 @@ if (config('identity.runtime_enabled') && config('identity.administration_enable
 if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
     Route::group([], app_path('Modules/Finance/Routes/payments-web.php'));
 }
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
+    Route::group([], app_path('Modules/Finance/Routes/cashbook-web.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled')) {
+    Route::group([], app_path('Modules/Workforce/Routes/tasks-web.php'));
+}

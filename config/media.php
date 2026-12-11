@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'tenant_runtime_enabled' => (bool) env('PIXERA_MEDIA_TENANCY_ENABLED', false),
+    'local_uploads' => ['enabled' => (bool) env('PIXERA_GALLERY_LOCAL_UPLOADS_ENABLED', false)],
     'google_drive' => [
         'enabled' => (bool) env('MEDIA_GOOGLE_DRIVE_ENABLED', false),
         'sync_enabled' => (bool) env('MEDIA_DRIVE_SYNC_ENABLED', false),

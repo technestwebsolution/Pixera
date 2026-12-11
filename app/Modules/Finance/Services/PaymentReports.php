@@ -90,6 +90,7 @@ final class PaymentReports
         if (! empty($input['to'])) {
             $q->where('p.payment_date', '<=', $input['to']);
         }
+        $q->where('p.payment_date', '<=', $input['cutoff'] ?? $this->today($actor));
         if (! empty($input['search'])) {
             $term = '%'.addcslashes($input['search'], '%_\\').'%';
             $q->where(fn ($w) => $w->where('o.event_title', 'like', $term)->orWhere('o.client_name', 'like', $term)->orWhere('p.transaction_reference', 'like', $term)->orWhere('r.number', 'like', $term));

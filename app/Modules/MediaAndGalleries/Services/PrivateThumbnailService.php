@@ -12,6 +12,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Models\StorageObjectVersion;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -71,7 +72,7 @@ final class PrivateThumbnailService
         $lockKey = sprintf('pixera:thumb:%s:%s:v%d:%s', $agencyId, $object->id, $expectedVersion, $variantName);
 
         /** @var AssetVariant $generated */
-        $generated = Cache::lock($lockKey, 60)->block(20, function () use (
+        $generated = Cache::lock(MediaDatabase::cacheKey($lockKey), 60)->block(20, function () use (
             $agencyId,
             $galleryId,
             $assetId,
@@ -203,7 +204,7 @@ final class PrivateThumbnailService
             if ($object->storage_connection_id === null || $object->external_file_id === null) {
                 throw new MediaAccessException('No source binary location is available for thumbnail generation.');
             }
-            $tempDir = trim((string) config('media.storage.temp_directory', 'media-temp'), '/');
+            $tempDir = MediaDatabase::tempDirectory();
             $sourceRelPath = $tempDir.'/thumb-src-'.Str::uuid().'.bin';
             $destPath = $canonicalRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $sourceRelPath);
             $cleanupTempSource = true;
@@ -283,7 +284,7 @@ final class PrivateThumbnailService
             }
 
             /** @var AssetVariant $published */
-            $published = Cache::lock('pixera:media:cache-quota', 15)->block(10, function () use (
+            $published = Cache::lock(MediaDatabase::cacheKey('pixera:media:cache-quota'), 15)->block(10, function () use (
                 $agencyId,
                 $object,
                 $version,

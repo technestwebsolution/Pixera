@@ -3,7 +3,6 @@ import {defineAsyncComponent,ref} from 'vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiCard from '../../components/ui/UiCard.vue';
 import UiDrawer from '../../components/ui/UiDrawer.vue';
-import UiSelect from '../../components/ui/UiSelect.vue';
 import TextInput from '../../components/ui/TextInput.vue';
 import UiRequestState from '../../components/ui/UiRequestState.vue';
 import UiPageLink from '../../components/ui/UiPageLink.vue';
@@ -13,8 +12,6 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog.vue';
 import {useQuotationsWorkspace} from './composables/useQuotationsWorkspace.js';
 import {quotationMoney} from './pricing.js';
 import QuotationPreview from './components/QuotationPreview.vue';
-const filterClientOpen=ref(false);
-const ClientPicker=defineAsyncComponent(()=>import('../clients/components/ClientPicker.vue'));
 const Editor=defineAsyncComponent(()=>import('./components/QuotationEditor.vue'));
 const Directory=defineAsyncComponent(()=>import('./components/QuotationDirectory.vue'));
 const Import=defineAsyncComponent(()=>import('./components/QuotationImport.vue'));
@@ -159,34 +156,13 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             <UiCard>
                 <div class="client-filters">
                     <TextInput id="quotations-search" label="Search number, title or authorized client contacts" v-model="search" maxlength="160"/>
-                    <UiSelect id="quotations-sort" label="Sort" :model-value="url.searchParams.get('sort')||'newest'" @update:model-value="navigate({sort:$event,page:1})">
-                        <option value="newest">
-                            Newest
-                        </option>
-                        <option value="oldest">
-                            Oldest
-                        </option>
-                        <option value="number">
-                            Number
-                        </option>
-                    </UiSelect>
-                    <UiSelect id="quotations-archive" label="Directory" :model-value="url.searchParams.get('archived')||'0'" @update:model-value="navigate({archived:$event,page:1})">
-                        <option value="0">
-                            Current
-                        </option>
-                        <option value="1">
-                            Archived drafts
-                        </option>
-                    </UiSelect>
+
+
+                    <UiButton variant="secondary" @click="navigate({archived:url.searchParams.get('archived')==='1'?'0':'1',page:1})">{{url.searchParams.get('archived')==='1'?'Show current quotations':'View archived drafts'}}</UiButton>
                     <TextInput id="quotation-date-from" label="Created from" type="date" :model-value="url.searchParams.get('date_from')||''" @update:model-value="navigate({date_from:$event,page:1})"/>
                     <TextInput id="quotation-date-to" label="Created until" type="date" :model-value="url.searchParams.get('date_to')||''" @update:model-value="navigate({date_to:$event,page:1})"/>
                 </div>
-                <details v-if="capabilities.includes('clients.view')" @toggle="filterClientOpen=$event.target.open">
-                    <summary>
-                        Filter by client
-                    </summary>
-                    <ClientPicker v-if="filterClientOpen" :api="api" :agency="agency.id" :can-create="false" context-message="Filter quotations by canonical client." :model-value="{client_id:url.searchParams.get('client_id')||''}" @update:model-value="navigate({client_id:$event.client_id,page:1})"/>
-                </details>
+
                 <nav class="workforce-tabs" aria-label="Quotation status">
                     <UiButton v-for="status in statuses" :key="status" :variant="(url.searchParams.get('status')||'all')===status?'primary':'secondary'" @click="navigate({status,page:1})">
                         {{status}}

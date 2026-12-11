@@ -92,6 +92,17 @@ it('keeps Dashboard Event and Client balances consistent and isolates reporting 
     $this->getJson('/api/v1/payments/events/'.$this->event)->assertOk()->assertJsonPath('data.obligation.pending_minor', 7500);
     $this->getJson('/api/v1/payments?cutoff=2026-12-08')->assertOk()->assertJsonCount(0, 'data.summary');
 });
+it('limits transaction and receipt history to the selected reporting cutoff', function () {
+    $first = $this->postJson('/api/v1/payments', paymentInput($this))->assertCreated()->json('data.payment.id');
+    $this->travelTo(CarbonImmutable::parse('2026-12-10T12:00:00Z'));
+    $this->postJson('/api/v1/payments', paymentInput($this, ['payment_date' => '2026-12-10']))->assertCreated();
+    foreach (['all', 'receipts'] as $section) {
+        $this->getJson('/api/v1/payments?section='.$section.'&cutoff=2026-12-09')->assertOk()
+            ->assertJsonPath('data.records.total', 1)->assertJsonPath('data.records.data.0.id', $first);
+        $this->getJson('/api/v1/payments?section='.$section.'&cutoff=2026-12-08')->assertOk()->assertJsonPath('data.records.total', 0);
+        $this->getJson('/api/v1/payments?section='.$section.'&cutoff=2026-12-10&to=2026-12-09')->assertOk()->assertJsonPath('data.records.total', 1);
+    }
+});
 it('checks fresh permissions and context on every financial read and write', function () {
     $input = paymentInput($this, ['event_id' => (string) Str::uuid()]);
     $this->postJson('/api/v1/payments', $input)->assertNotFound();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Models;
 
+use App\Modules\MediaAndGalleries\Support\UsesMediaTenantConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 final class MediaUploadIntent extends Model
 {
     use HasUuids;
+    use UsesMediaTenantConnection;
 
     protected $table = 'media_upload_intents';
 

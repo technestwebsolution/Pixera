@@ -1,5 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.vue';
+import FinancialEventPicker from '../../payments/components/FinancialEventPicker.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
@@ -8,6 +10,7 @@ import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
 import FaceIndexingProgressCard from '../../administration/components/FaceIndexingProgressCard.vue';
 import GoogleDriveSettingsCard from '../../administration/components/GoogleDriveSettingsCard.vue';
+import LocalPhotoUpload from '../components/LocalPhotoUpload.vue';
 import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import {
     formatGalleryDate,
@@ -16,6 +19,9 @@ import {
 } from '../utils.js';
 
 const props = defineProps({
+    api: Object,
+    agency: Object,
+    eventLinksEnabled: Boolean,
     galleryApi: { type: Object, required: true },
     storageApi: { type: Object, default: null },
     galleryId: { type: String, required: true },
@@ -30,6 +36,8 @@ const error = ref('');
 const notice = ref('');
 const activeTab = ref('photos');
 const shareModalOpen = ref(false);
+const lifecycleOpen = ref(false);
+const eventLinksEnabledForActor = computed(() => props.eventLinksEnabled && props.capabilities.includes('projects.view'));
 
 const gallery = ref(null);
 const grants = ref([]);
@@ -39,6 +47,7 @@ const assetPage = ref(1);
 
 const settingsForm = reactive({
     title: '',
+    event_id: '',
     event_date: '',
     full_gallery_enabled: true,
     face_recognition_enabled: true,
@@ -152,7 +161,9 @@ async function loadDetail() {
     try {
         const [detailRes, assetsRes] = await Promise.all([
             props.galleryApi.getGallery(props.galleryId),
-            props.galleryApi.listAssets(props.galleryId, { page: assetPage.value, per_page: 24 }),
+            activeTab.value === 'photos'
+                ? props.galleryApi.listAssets(props.galleryId, { page: assetPage.value, per_page: 24 })
+                : Promise.resolve({data: [], meta: null}),
         ]);
         if (ticket !== loadTicket) return;
 
@@ -160,6 +171,7 @@ async function loadDetail() {
         gallery.value = data;
         grants.value = data?.grants || [];
         settingsForm.title = data?.title || '';
+        settingsForm.event_id = data?.event_id || '';
         settingsForm.event_date = data?.event_date || '';
         settingsForm.full_gallery_enabled = Boolean(data?.full_gallery_enabled);
         settingsForm.face_recognition_enabled = Boolean(data?.face_recognition_enabled);
@@ -189,6 +201,7 @@ async function saveSettings() {
     try {
         await props.galleryApi.updateGallery(props.galleryId, {
             title: settingsForm.title.trim(),
+            ...(eventLinksEnabledForActor.value ? {event_id: settingsForm.event_id || null} : {}),
             event_date: settingsForm.event_date || null,
             full_gallery_enabled: Boolean(settingsForm.full_gallery_enabled),
             face_recognition_enabled: Boolean(settingsForm.face_recognition_enabled),
@@ -201,6 +214,23 @@ async function saveSettings() {
     } catch (failure) {
         error.value = failure?.message || 'Unable to save gallery settings.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
+    } finally {
+        busy.value = false;
+    }
+}
+
+async function changeLifecycle() {
+    if (busy.value || !gallery.value) return;
+    busy.value = true;
+    error.value = '';
+    try {
+        const restore = gallery.value.status === 'archived';
+        await props.galleryApi.changeLifecycle(props.galleryId, {action: restore ? 'restore' : 'archive', expected_generation: gallery.value.lifecycle_generation});
+        lifecycleOpen.value = false;
+        notice.value = restore ? 'Gallery restored as a draft. Previous guest links remain revoked.' : 'Gallery archived. Previous guest links are revoked.';
+        await loadDetail();
+    } catch (failure) {
+        error.value = failure.message;
     } finally {
         busy.value = false;
     }
@@ -298,6 +328,10 @@ function assetStatusLabel(item) {
     }
 }
 
+watch(activeTab, tab => {
+    if (tab === 'photos') void loadDetail();
+});
+
 watch(() => [props.galleryId, assetPage.value], () => {
     void loadDetail();
 }, { immediate: true });
@@ -317,6 +351,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+    <ConfirmDialog :open="lifecycleOpen" :working="busy" :message="gallery?.status === 'archived' ? 'Restore this gallery as a draft? Previous guest links will stay revoked.' : 'Archive this gallery and revoke its guest links? Photographs and history will be preserved.'" @cancel="lifecycleOpen = false" @confirm="changeLifecycle" />
     <div class="gallery-stack">
         <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
         <p v-if="notice" role="status" class="success-callout">{{ notice }}</p>
@@ -353,10 +388,11 @@ onBeforeUnmount(() => {
                     </div>
 
                     <div class="admin-actions">
-                        <UiButton variant="secondary" @click="shareModalOpen = true">
+                        <UiButton v-if="canManage && gallery.local_uploads_enabled" variant="secondary" :disabled="busy" @click="lifecycleOpen = true">{{ gallery.status === 'archived' ? 'Restore gallery' : 'Archive gallery' }}</UiButton>
+                        <UiButton v-if="gallery.status !== 'archived'" variant="secondary" @click="shareModalOpen = true">
                             Share gallery
                         </UiButton>
-                        <UiButton v-if="canManage" :loading="busy" @click="togglePublication">
+                        <UiButton v-if="canManage && gallery.status !== 'archived'" :loading="busy" @click="togglePublication">
                             {{ gallery.status === 'published' ? 'Unpublish' : 'Publish gallery' }}
                         </UiButton>
                     </div>
@@ -390,10 +426,11 @@ onBeforeUnmount(() => {
                         <div class="admin-actions"><span class="status-pill">{{ gallery.google_drive_connected ? 'Google Drive connected' : 'Connect Drive below' }}</span></div>
                     </div>
 
+                    <LocalPhotoUpload v-if="canManage && gallery.local_uploads_enabled && gallery.status !== 'archived'" :gallery-api="galleryApi" :gallery-id="galleryId" :agency-id="agency?.id" @uploaded="loadDetail"/>
                     <EmptyState
                         v-if="assets.length === 0"
                         title="No photographs in this gallery yet"
-                        description="Connect Google Drive in Studio Settings or import staged photographs to populate this event gallery."
+                        :description="gallery.local_uploads_enabled?'Add private photographs above or use your connected Drive workflow.':'Connect Google Drive in Studio Settings or import staged photographs to populate this event gallery.'"
                     >
                         <UiButton variant="secondary" @click="emit('navigate', '/settings/google-drive')">
                             Go to Drive &amp; Studio settings
@@ -540,6 +577,7 @@ onBeforeUnmount(() => {
             <template v-else-if="activeTab === 'settings'">
                 <UiCard>
                     <form class="admin-form" @submit.prevent="saveSettings">
+                        <FinancialEventPicker v-if="canManage && eventLinksEnabledForActor && gallery.status !== 'archived'" :api="api" :agency="agency" operational v-model="settingsForm.event_id" />
                         <h3>Gallery settings &amp; permissions</h3>
                         <div class="gallery-form-grid">
                             <TextInput

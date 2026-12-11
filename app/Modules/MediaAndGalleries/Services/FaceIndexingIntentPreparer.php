@@ -11,8 +11,8 @@ use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use App\Modules\MediaAndGalleries\Support\QueueRouting;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Prepares durable Phase F face-indexing intents without executing SightRadar calls

@@ -298,7 +298,10 @@ input:disabled { background: var(--disabled-background); color: var(--disabled-f
 .admin-heading h2 { font-size: var(--type-page-heading); letter-spacing: var(--letter-heading); margin: 6px 0 10px; }
 .admin-heading p, .admin-form p { color: var(--secondary); }
 .admin-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-.admin-form { display: grid; gap: var(--space-6); }
+.admin-form { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-6); }
+.admin-form > * { min-width: 0; }
+.admin-form p { overflow-wrap: anywhere; }
+.field input[type=file] { width: 100%; min-width: 0; }
 .admin-form h2 { font-size: var(--type-drawer-heading); margin-bottom: 12px; }
 .admin-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); border: 0; padding: 0; min-width: 0; }
 .field select, .admin-form select { width: 100%; min-height: var(--control-height); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 12px; color: var(--ink); font: inherit; }

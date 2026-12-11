@@ -25,7 +25,8 @@ test('actual dashboard composition shows the approved four unknown summaries and
 });
 test('rendered sidebar respects active invitations and disables only unimplemented destinations',async()=>{
  const workspace=await render('components/layout/SidebarGroup.vue',{group:studioNavigation[2],expanded:true,currentPath:'/employees/invitations',working:false});
- assert.match(workspace,/Crew/);assert.doesNotMatch(workspace,/aria-current="page"/);assert.match(workspace,/disabled/);assert.match(workspace,/Coming Soon/);
+ assert.match(workspace,/Crew/);assert.doesNotMatch(workspace,/aria-current="page"/);assert.doesNotMatch(workspace,/Coming Soon/);
+ const studio=await render('components/layout/SidebarGroup.vue',{group:studioNavigation[3],expanded:true,currentPath:'/dashboard',working:false});assert.match(studio,/disabled/);assert.match(studio,/Coming Soon/);
  const team=await render('components/layout/SidebarGroup.vue',{group:studioNavigation[4],expanded:true,currentPath:'/employees/invitations',working:false});
  assert.equal((team.match(/aria-current="page"/g)||[]).length,1);assert.match(team,/Roles &amp; Permissions/);
 });

@@ -16,6 +16,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\MediaUploadIntent;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\Cache;
 
@@ -134,7 +135,7 @@ final class DirectUploadService
         }
 
         /** @var GalleryAsset $uploadedAsset */
-        $uploadedAsset = Cache::lock('pixera:gdrive:upload:'.$agencyId.':'.$uploadIntentId, 180)
+        $uploadedAsset = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:upload:'.$agencyId.':'.$uploadIntentId), 180)
             ->block(15, function () use ($agencyId, $galleryId, $uploadIntentId, $disk, $relativePath, $publicationStatus, $validated, $fullPath, $actualChecksum): GalleryAsset {
                 $intent = MediaUploadIntent::query()
                     ->where('agency_id', $agencyId)

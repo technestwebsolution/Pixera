@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Models;
 
+use App\Modules\MediaAndGalleries\Support\UsesMediaTenantConnection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 final class FaceSearchMatch extends Model
 {
     use HasUuids;
+    use UsesMediaTenantConnection;
 
     protected $table = 'face_search_matches';
 

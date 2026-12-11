@@ -22,6 +22,8 @@ export function permissionForWorkspacePath(path) {
     return null;
 }
 export function workspacePermission(path) {
+    if (/^\/tasks(?:\/[0-9a-f-]{36})?(?:\?[^#]*)?$/.test(path || '')) return 'tasks.view';
+    if (/^\/cashbook(?:\?[^#]*)?$/.test(path || '')) return 'cashbook.view';
     if (/^\/payments(?:\/(?:overview|all|pending|overdue|receipts))?(?:\?[^#]*)?$/.test(path || '')) return 'payments.view';
     return isEventPath(path) ? 'projects.view' : quotationPath(path) ? 'quotations.view' : /^\/clients(?:\/[0-9a-f-]{36})?(?:\?[^#]*)?$/.test(path || '') ? 'clients.view' : leadPath(path) ? 'leads.view' : permissionForWorkspacePath(path);
 }

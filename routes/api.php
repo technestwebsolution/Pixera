@@ -5,6 +5,7 @@ use App\Modules\CRM\Http\Controllers\ClientController;
 use App\Modules\FaceRecognition\Http\Controllers\SightRadarWebhookController;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveWebhookController;
+use App\Modules\MediaAndGalleries\Http\Middleware\ResolveMediaTenant;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
@@ -47,7 +48,7 @@ if (config('media.google_drive.enabled') === true && config('media.google_drive.
     Route::post('v1/webhooks/google-drive', [
         GoogleDriveWebhookController::class,
         'receive',
-    ])->middleware('throttle:120,1');
+    ])->middleware(['throttle:120,1', ResolveMediaTenant::class.':drive_channel']);
 }
 
 if (config('face_recognition.enabled') === true && config('face_recognition.webhook_enabled') === true) {
@@ -63,4 +64,12 @@ if (config('identity.runtime_enabled') && config('identity.administration_enable
 
 if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('payments.enabled')) {
     Route::middleware('web')->prefix('v1/payments')->group(app_path('Modules/Finance/Routes/payments-api.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('cashbook.enabled')) {
+    Route::middleware('web')->prefix('v1/cashbook')->group(app_path('Modules/Finance/Routes/cashbook-api.php'));
+}
+
+if (config('identity.runtime_enabled') && config('identity.administration_enabled') && config('tasks.enabled')) {
+    Route::middleware('web')->prefix('v1/tasks')->group(app_path('Modules/Workforce/Routes/tasks-api.php'));
 }

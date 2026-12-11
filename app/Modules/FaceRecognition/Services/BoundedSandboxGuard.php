@@ -7,7 +7,7 @@ namespace App\Modules\FaceRecognition\Services;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Models\FaceCollection;
 use App\Modules\FaceRecognition\Models\FaceSandboxRunBudget;
-use Illuminate\Support\Facades\DB;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Illuminate\Support\Str;
 
 /**

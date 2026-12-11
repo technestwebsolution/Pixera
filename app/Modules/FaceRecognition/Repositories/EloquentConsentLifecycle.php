@@ -14,8 +14,8 @@ use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use DateTimeImmutable;
-use Illuminate\Support\Facades\DB;
 
 final class EloquentConsentLifecycle implements ConsentLifecycle
 {

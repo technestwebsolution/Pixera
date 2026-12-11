@@ -15,7 +15,7 @@ use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
-use Illuminate\Support\Facades\DB;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 
 final class GoogleDriveGalleryImportService
 {

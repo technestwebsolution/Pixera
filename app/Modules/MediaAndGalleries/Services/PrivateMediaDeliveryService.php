@@ -19,6 +19,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Models\StorageObjectVersion;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -109,7 +110,7 @@ final class PrivateMediaDeliveryService
         }
 
         $disk = (string) config('media.storage.private_disk', 'local');
-        $tempRelPath = trim((string) config('media.storage.temp_directory', 'media-temp'), '/').'/delivery-'.Str::uuid().'.bin';
+        $tempRelPath = MediaDatabase::tempDirectory().'/delivery-'.Str::uuid().'.bin';
         $root = Storage::disk($disk)->path('');
         if (! is_dir($root)) {
             @mkdir($root, 0750, true);

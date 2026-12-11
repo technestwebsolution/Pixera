@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Jobs;
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
+use App\Modules\MediaAndGalleries\Jobs\Middleware\UseMediaTenant;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Services\GoogleDrive\GoogleDriveSyncService;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use App\Modules\MediaAndGalleries\Support\QueueRouting;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 final class SyncDriveChangesJob implements ShouldQueue
@@ -24,6 +27,14 @@ final class SyncDriveChangesJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public int $tenantGeneration = 1;
+
+    /** @return list<object> */
+    public function middleware(): array
+    {
+        return [new UseMediaTenant($this->agencyId, $this->tenantGeneration)];
+    }
+
     public int $tries = 5;
 
     public int $timeout = 90;
@@ -32,7 +43,13 @@ final class SyncDriveChangesJob implements ShouldQueue
         public readonly string $agencyId,
         public readonly string $connectionId,
         public readonly ?string $workIntentId = null,
-    ) {}
+    ) {
+        if (MediaDatabase::tenantEnabled()) {
+            $context = app(TenantContext::class);
+            abort_unless($context->agency() === $this->agencyId, 409);
+            $this->tenantGeneration = $context->generation();
+        }
+    }
 
     /**
      * @return list<int>

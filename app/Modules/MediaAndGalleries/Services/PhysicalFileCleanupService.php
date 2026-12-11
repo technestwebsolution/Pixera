@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Modules\MediaAndGalleries\Services;
 
 use App\Modules\FaceRecognition\Contracts\BiometricTempCleanup;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\Contracts\PrivateFileUnlinker;
 use App\Modules\MediaAndGalleries\Models\MediaUploadIntent;
 use App\Modules\MediaAndGalleries\Models\StorageOAuthState;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use FilesystemIterator;
 use Illuminate\Support\Facades\Storage;
 use RecursiveDirectoryIterator;
@@ -136,7 +138,7 @@ final class PhysicalFileCleanupService implements PrivateFileUnlinker
     public function purgeExpiredTempFiles(?int $maxAgeSeconds = null): int
     {
         $disk = (string) config('media.storage.private_disk', 'local');
-        $tempRelRoot = trim((string) config('media.storage.temp_directory', 'media-temp'), '/');
+        $tempRelRoot = MediaDatabase::tempDirectory();
         $tempDir = Storage::disk($disk)->path($tempRelRoot);
 
         if (! is_dir($tempDir)) {
@@ -193,6 +195,14 @@ final class PhysicalFileCleanupService implements PrivateFileUnlinker
      */
     public function runScheduledCleanup(?string $agencyId = null): array
     {
+        if (MediaDatabase::tenantEnabled()) {
+            $context = app(TenantContext::class);
+            if (! $context->hasSelection()) {
+                return app(MediaTenantOperations::class)->sum(fn ($agency) => $this->runScheduledCleanup($agency), $agencyId, true) + ['selfies' => ['attempted' => 0, 'verified' => 0, 'failed' => 0], 'uploads' => ['attempted' => 0, 'verified' => 0, 'failed' => 0], 'expired_temp_files' => 0, 'expired_oauth_states' => 0, 'cache_reconciliation' => ['removed_temp_files' => 0, 'removed_orphan_files' => 0, 'corrected_stale_rows' => 0]];
+            }
+            abort_if($agencyId !== null && $agencyId !== $context->agency(), 409);
+            $agencyId = $context->agency();
+        }
         $selfies = $this->retryFailedSelfieCleanups($agencyId);
         $uploads = $this->retryAbandonedUploadCleanups($agencyId);
         $expiredTemp = $this->purgeExpiredTempFiles();

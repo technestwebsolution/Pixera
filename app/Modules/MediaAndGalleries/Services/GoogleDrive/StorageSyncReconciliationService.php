@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Services\GoogleDrive;
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\Jobs\GenerateAssetThumbnailsJob;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceIndexIntentJob;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceRemovalIntentJob;
@@ -14,6 +15,8 @@ use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
 use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
+use App\Modules\MediaAndGalleries\Services\MediaTenantOperations;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use App\Modules\MediaAndGalleries\Support\QueueRouting;
 
 final class StorageSyncReconciliationService
@@ -31,6 +34,9 @@ final class StorageSyncReconciliationService
      */
     public function reconcile(bool $dispatchJobs = true): array
     {
+        if (MediaDatabase::tenantEnabled() && ! app(TenantContext::class)->hasSelection()) {
+            return app(MediaTenantOperations::class)->sum(fn () => $this->reconcile($dispatchJobs)) + ['stale_released' => 0, 'stale_failed' => 0, 'channels_renewed' => 0, 'changes_enqueued' => 0, 'inventories_enqueued' => 0, 'dispatched' => 0];
+        }
         $faceEnabled = config('face_recognition.enabled') === true;
         $driveEnabled = config('media.google_drive.enabled') === true && config('media.google_drive.sync_enabled') === true;
 

@@ -11,6 +11,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Models\StorageObjectVersion;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use GdImage;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -80,7 +81,7 @@ final class FaceImagePreparationService
             throw new MediaAccessException('Private storage disk root cannot be initialized.');
         }
 
-        $tempDir = trim((string) config('media.storage.temp_directory', 'media-temp'), '/');
+        $tempDir = MediaDatabase::tempDirectory();
         $sourceRelPath = null;
         $cleanupSource = false;
 

@@ -10,6 +10,7 @@ export function createStorageApi({
     fetchImpl = (...args) => fetch(...args),
     cookie = () => document.cookie,
     agencyId = () => null,
+    tenantGeneration = () => null,
     enabled = true,
     faceIndexingEnabled = enabled,
 } = {}) {
@@ -33,6 +34,8 @@ export function createStorageApi({
         };
 
         const currentAgency = agencyId();
+        const generation = tenantGeneration();
+        if (generation != null) headers['X-Pixera-Tenant-Generation'] = String(generation);
         if (currentAgency) {
             headers['X-Pixera-Agency'] = currentAgency;
         }
@@ -52,6 +55,7 @@ export function createStorageApi({
                     throw new StorageApiError(419, 'Session initialization failed. Refresh the page and try again.');
                 }
 
+                if (agencyId() !== currentAgency) throw new StorageApiError(409, 'Studio changed. Reopen this page before saving.');
                 headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfEntry.slice('XSRF-TOKEN='.length));
                 if (!(body instanceof FormData)) {
                     headers['Content-Type'] = 'application/json';
@@ -116,6 +120,8 @@ export function createStorageApi({
             return new Promise(async (resolve, reject) => {
                 const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
                 const currentAgency = agencyId();
+        const generation = tenantGeneration();
+        if (generation != null) headers['X-Pixera-Tenant-Generation'] = String(generation);
                 if (currentAgency) headers['X-Pixera-Agency'] = currentAgency;
                 try {
                     const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });

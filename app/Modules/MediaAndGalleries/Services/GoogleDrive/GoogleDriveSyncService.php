@@ -22,9 +22,10 @@ use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Services\FaceIndexingIntentPreparer;
 use App\Modules\MediaAndGalleries\Services\ThumbnailCacheManager;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use App\Modules\MediaAndGalleries\Support\QueueRouting;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 final class GoogleDriveSyncService
@@ -62,7 +63,7 @@ final class GoogleDriveSyncService
         $connectionId = (string) $folder->storage_connection_id;
 
         /** @var array{discovered: int, registered: int, updated: int, unavailable: int, pages: int, hasMore: bool} $result */
-        $result = Cache::lock('pixera:gdrive:sync:'.$agencyId.':'.$connectionId, 120)
+        $result = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:sync:'.$agencyId.':'.$connectionId), 120)
             ->block(30, function () use ($agencyId, $connectionId, $linkedFolderId, $forceFullRecovery, $dispatchThumbnails, $claimContext): array {
                 $connection = $this->requireActiveConnection($agencyId, $connectionId);
                 $capturedGeneration = (int) $connection->lifecycle_generation;
@@ -270,7 +271,7 @@ final class GoogleDriveSyncService
         ?array $claimContext = null,
     ): array {
         /** @var array{registered: int, updated: int, unavailable: int, pages: int, hasMore: bool} $result */
-        $result = Cache::lock('pixera:gdrive:sync:'.$agencyId.':'.$connectionId, 120)
+        $result = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:sync:'.$agencyId.':'.$connectionId), 120)
             ->block(30, function () use ($agencyId, $connectionId, $dispatchThumbnails, $claimContext): array {
                 $connection = $this->requireActiveConnection($agencyId, $connectionId);
                 $capturedGeneration = (int) $connection->lifecycle_generation;

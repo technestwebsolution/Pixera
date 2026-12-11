@@ -8,6 +8,7 @@ use App\Modules\Finance\Services\PaymentPosting;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantProvisioning;
+use App\Modules\Workforce\Services\TaskWrites;
 use Illuminate\Contracts\Console\Kernel;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\TenancyPostgresEnvironment;
@@ -29,6 +30,7 @@ try {
         $actor = new MemberContext($data['principal'], $data['agency'], $data['membership']);
         app(TenantContext::class)->select($actor);
         $id = match ($data['operation']) {
+            'task_transition' => app(TaskWrites::class)->transition($actor, $data['task'], $data['payload'])->id,
             'payment' => app(PaymentPosting::class)->post($actor, $data['payload'])['payment']['id'],
             'payment_adjust' => app(PaymentPosting::class)->adjust($actor, $data['payment'], $data['payload'])['payment']['id'],
             'create' => app(ProjectCreation::class)->create($actor, $data['payload']),

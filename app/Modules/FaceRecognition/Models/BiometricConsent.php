@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Models;
 
+use App\Modules\MediaAndGalleries\Support\UsesMediaTenantConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 final class BiometricConsent extends Model
 {
     use HasUuids;
+    use UsesMediaTenantConnection;
 
     protected $table = 'biometric_consents';
 

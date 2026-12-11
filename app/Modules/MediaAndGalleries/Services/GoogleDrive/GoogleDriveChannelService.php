@@ -12,8 +12,8 @@ use App\Modules\MediaAndGalleries\Models\StorageNotificationChannel;
 use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Services\Providers\GoogleDriveAdapter;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use App\Modules\MediaAndGalleries\Support\QueueRouting;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
 

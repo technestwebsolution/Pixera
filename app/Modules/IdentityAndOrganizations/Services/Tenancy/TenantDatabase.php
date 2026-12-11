@@ -41,7 +41,7 @@ final class TenantDatabase
             $context = app(TenantContext::class);
             $central->table('agencies')->where('id', $context->agency())->lockForUpdate()->firstOrFail();
             $context->assertReady();
-            if (request()->is('api/*') && ! request()->isMethod('GET')) {
+            if (! $context->hasServiceScope() && request()->is('api/*') && ! request()->isMethod('GET')) {
                 abort_unless(request()->header('X-Pixera-Tenant-Generation') === (string) $context->generation(), 409, 'Refresh this studio before saving.');
             }
 

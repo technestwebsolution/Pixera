@@ -79,6 +79,9 @@ try {
     $migration->exec('GRANT SELECT ON public.migrations TO pixera_central_runtime');
     $migration->exec('GRANT SELECT,INSERT ON public.identity_audit_events TO pixera_central_runtime');
     $migration->exec('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO pixera_central_runtime');
+    $migration->exec('GRANT CONNECT ON DATABASE storix_testing TO pixera_backup');
+    $migration->exec('GRANT USAGE ON SCHEMA public TO pixera_backup');
+    $migration->exec('GRANT SELECT ON ALL TABLES IN SCHEMA public TO pixera_backup');
     foreach ($environment as $name => $value) {
         putenv($name.'='.$value);
         $_ENV[$name] = $_SERVER[$name] = $value;

@@ -19,11 +19,19 @@ use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantJobScope;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantLegacyImport;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantProvisioning;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantResourceRoutes;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantSecrets;
+use App\Modules\MediaAndGalleries\Jobs\GenerateAssetThumbnailsJob;
+use App\Modules\MediaAndGalleries\Jobs\Middleware\UseMediaTenant;
+use App\Modules\MediaAndGalleries\Models\Gallery;
+use App\Modules\MediaAndGalleries\Services\LocalGalleryUploads;
+use App\Modules\MediaAndGalleries\Services\MediaLegacyImport;
+use App\Modules\MediaAndGalleries\Services\ThumbnailCacheManager;
 use App\Modules\Workforce\Services\Attendance;
 use App\Modules\Workforce\Services\Holidays;
 use App\Modules\Workforce\Services\Leave;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\RecordNotFoundException;
@@ -31,6 +39,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\Process;
@@ -197,7 +208,12 @@ function tenantTestConcurrent(array $operations): array
         $file = $manifest['root'].'/worker-'.Str::uuid().'.json';
         file_put_contents($file, json_encode($operation));
         chmod($file, 0600);
-        $process = new Process([PHP_BINARY, 'tests/Support/tenancy-concurrent-worker.php', $file], base_path());
+        $process = new Process([PHP_BINARY, 'tests/Support/tenancy-concurrent-worker.php', $file], base_path(), [
+            'PIXERA_TENANT_SCHEMA_VERSION' => (string) config('tenancy.schema_version'),
+            'PIXERA_PAYMENTS_ENABLED' => config('payments.enabled') ? 'true' : 'false',
+            'PIXERA_CASHBOOK_ENABLED' => config('cashbook.enabled') ? 'true' : 'false',
+            'PIXERA_TASKS_ENABLED' => config('tasks.enabled') ? 'true' : 'false',
+        ]);
         $process->setTimeout(30);
         $process->start();
         $processes[] = $process;
@@ -520,4 +536,122 @@ it('mounts canonical Events and serves real tenant Dashboard counts with the com
     $this->getJson('/api/v1/projects/dashboard')->assertForbidden();
     $this->get('/events')->assertForbidden();
     $this->travelBack();
+});
+
+it('isolates gallery uploads and resource routing on real tenant databases and rejects stale media jobs', function () {
+    config(['tenancy.schema_version' => 5, 'media.tenant_runtime_enabled' => true, 'media.local_uploads.enabled' => true]);
+    Http::preventStrayRequests();
+    [$actor, $tenant] = tenantTestAgency();
+    [$other, $second] = tenantTestAgency();
+    $context = app(TenantContext::class);
+    $context->select($actor);
+    $gallery = Gallery::query()->create([
+        'agency_id' => $actor->agencyReference, 'title' => 'Synthetic tenant gallery', 'slug' => 'synthetic-'.Str::uuid(), 'status' => 'draft',
+    ]);
+    $route = app(TenantResourceRoutes::class)->resolve('gallery', $gallery->id);
+    expect($route->agency_id)->toBe($actor->agencyReference);
+    $file = UploadedFile::fake()->image('synthetic.jpg', 20, 20);
+    $uploads = app(LocalGalleryUploads::class);
+    $key = (string) Str::uuid();
+    $asset = $uploads->upload($actor, $gallery->id, $file, $key);
+    expect($uploads->upload($actor, $gallery->id, $file, $key)->id)->toBe($asset->id);
+    expect(fn () => DB::table('galleries')->where('id', $gallery->id)->exists())->toThrow(QueryException::class);
+    $centralOwner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    expect((int) $centralOwner->query('SELECT count(*) FROM galleries')->fetchColumn())->toBe(0);
+    $job = new GenerateAssetThumbnailsJob($actor->agencyReference, $gallery->id, $asset->id, 1);
+    $context->clear();
+    $context->select($other);
+    expect(Gallery::query()->count())->toBe(0);
+    expect(fn () => $uploads->upload($other, $gallery->id, $file, (string) Str::uuid()))->toThrow(ModelNotFoundException::class);
+    $context->clear();
+    $scope = $job->middleware()[0];
+    expect($scope->handle($job, fn () => $context->agency()))->toBe($actor->agencyReference);
+    expect(fn () => $context->agency())->toThrow(HttpException::class);
+    $stale = new UseMediaTenant($actor->agencyReference, 0);
+    expect(fn () => $stale->handle($job, fn () => throw new RuntimeException('Stale work must not run.')))->toThrow(HttpException::class);
+    $backup = app(TenantBackupRecovery::class)->backup($actor->agencyReference);
+    $restored = app(TenantBackupRecovery::class)->restore($actor->agencyReference, $backup);
+    expect($restored['activated'])->toBeFalse();
+});
+
+it('copies legacy gallery metadata exactly without changing existing tenant business records and safely resumes routing', function () {
+    config(['tenancy.schema_version' => 5, 'media.tenant_runtime_enabled' => false]);
+    [$actor, $tenant] = tenantTestAgency();
+    [$other] = tenantTestAgency();
+    $context = app(TenantContext::class);
+    $context->select($actor);
+    $client = app(ClientWrites::class)->create($actor, ['name' => 'Synthetic preserved client', 'request_key' => (string) Str::uuid()]);
+    $context->clear();
+    $owner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    $ids = [];
+    foreach ([$actor, $other] as $member) {
+        $id = (string) Str::uuid();
+        $insert = $owner->prepare('INSERT INTO galleries(id,agency_id,title,slug,status) VALUES(?,?,?,?,?)');
+        $insert->execute([$id, $member->agencyReference, 'Synthetic preserved legacy collection', 'synthetic-'.$id, 'published']);
+        $ids[] = $id;
+    }
+    $importer = app(MediaLegacyImport::class);
+    $first = $importer->import($actor->agencyReference);
+    expect($first['galleries']['rows'])->toBe(1);
+    expect($importer->import($actor->agencyReference))->toBe($first);
+    config(['media.tenant_runtime_enabled' => true]);
+    $context->select($actor);
+    expect(Gallery::query()->pluck('id')->all())->toBe([$ids[0]]);
+    expect(TenantDatabase::table('crm_clients')->where('id', $client)->exists())->toBeTrue();
+    $routes = app(TenantResourceRoutes::class);
+    expect($routes->resolve('gallery', $ids[0])->agency_id)->toBe($actor->agencyReference)
+        ->and($routes->resolve('gallery', $ids[1]))->toBeNull();
+    expect((int) $owner->query('SELECT count(*) FROM galleries')->fetchColumn())->toBeGreaterThanOrEqual(2);
+    $context->clear();
+});
+
+it('keeps tenant cache cleanup inside the selected agency directory', function () {
+    config(['tenancy.schema_version' => 5, 'media.tenant_runtime_enabled' => true]);
+    [$actor] = tenantTestAgency();
+    [$other] = tenantTestAgency();
+    $root = trim(config('media.storage.thumbnail_directory', 'media-cache'), '/');
+    $first = $root.'/'.$actor->agencyReference.'/synthetic-orphan.jpg';
+    $second = $root.'/'.$other->agencyReference.'/synthetic-orphan.jpg';
+    Storage::disk('local')->put($first, 'synthetic first');
+    Storage::disk('local')->put($second, 'synthetic second');
+    app(TenantContext::class)->select($actor);
+    $cache = app(ThumbnailCacheManager::class);
+    $cache->recordCacheMiss();
+    expect($cache->cacheMetrics()['misses'])->toBe(1);
+    $cache->reconcileOrphanCacheFiles(0);
+    app(TenantContext::class)->select($other);
+    expect($cache->cacheMetrics()['misses'])->toBe(0);
+    Storage::disk('local')->assertMissing($first);
+    Storage::disk('local')->assertExists($second);
+});
+
+it('routes authenticated gallery writes and public capabilities to the same tenant without exposing another studio', function () {
+    config(['tenancy.schema_version' => 5, 'media.tenant_runtime_enabled' => true, 'media.local_uploads.enabled' => true]);
+    Http::preventStrayRequests();
+    Route::middleware(['api', 'web'])->prefix('api/v1')->group(app_path('Modules/MediaAndGalleries/Routes/api.php'));
+    [$actor] = tenantTestAgency();
+    [$other] = tenantTestAgency();
+    $this->actingAs(User::findOrFail($actor->principalReference), 'web');
+    $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $actor->agencyReference])->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $actor->agencyReference, 'X-Pixera-Tenant-Generation' => '0']);
+    $this->postJson('/api/v1/galleries', ['title' => 'Synthetic stale gallery'])->assertConflict();
+    $this->withHeader('X-Pixera-Tenant-Generation', '1');
+    $id = $this->postJson('/api/v1/galleries', ['title' => 'Synthetic mounted gallery'])->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/galleries/'.$id.'/local-uploads', ['request_key' => (string) Str::uuid(), 'file' => UploadedFile::fake()->image('synthetic.jpg', 20, 20)])->assertCreated();
+    $this->postJson('/api/v1/galleries/'.$id.'/publish')->assertOk();
+    $url = $this->postJson('/api/v1/galleries/'.$id.'/grants', ['allowed_mode' => 'full', 'download_allowed' => false])->assertCreated()->json('data.share_url');
+    $reference = basename(parse_url($url, PHP_URL_PATH));
+    parse_str(parse_url($url, PHP_URL_FRAGMENT), $credential);
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs(User::findOrFail($other->principalReference), 'web');
+    $this->withHeader('X-Pixera-Agency', $other->agencyReference);
+    $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $other->agencyReference])->assertOk();
+    $this->withHeader('X-Pixera-Agency', $other->agencyReference)->getJson('/api/v1/galleries/'.$id)->assertNotFound();
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->withHeader('X-Pixera-Gallery-Token', 'synthetic-wrong')->postJson('/api/v1/guest-shares/'.$reference.'/session')->assertForbidden();
+    $this->withHeader('X-Pixera-Gallery-Token', $credential['c'])->postJson('/api/v1/guest-shares/'.$reference.'/session')->assertOk()->assertJsonPath('data.gallery_title', 'Synthetic mounted gallery')->assertJsonPath('data.download_allowed', false);
+    $this->getJson('/api/v1/guest-shares/'.$reference.'/full')->assertOk();
+    $this->postJson('/api/v1/guest-shares/'.$reference.'/consent')->assertStatus(503);
 });

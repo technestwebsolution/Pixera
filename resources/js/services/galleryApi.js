@@ -11,12 +11,13 @@ export function createGalleryApi({
     fetchImpl = globalThis.fetch,
     cookie = () => document.cookie,
     agencyId = () => null,
+    tenantGeneration = () => null,
 } = {}) {
     function currentAgency() {
         return typeof agencyId === 'function' ? agencyId() : agencyId;
     }
 
-    async function request(path, method = 'GET', body, { responseType = 'json', signal } = {}) {
+    async function request(path, method = 'GET', body, { responseType = 'json', signal, expectedAgency } = {}) {
         if (!enabled) {
             throw new GalleryApiError(503, 'Gallery runtime is disabled.');
         }
@@ -26,6 +27,9 @@ export function createGalleryApi({
             'X-Requested-With': 'XMLHttpRequest',
         };
         const agency = currentAgency();
+        if (expectedAgency && expectedAgency !== agency) throw new GalleryApiError(409, 'Studio changed. Reopen this gallery before uploading.');
+        const generation = typeof tenantGeneration === 'function' ? tenantGeneration() : tenantGeneration;
+        if (generation != null) headers['X-Pixera-Tenant-Generation'] = String(generation);
         if (agency) {
             headers['X-Pixera-Agency'] = agency;
         }
@@ -41,6 +45,7 @@ export function createGalleryApi({
                     throw new GalleryApiError(419, 'Session expired. Refresh the page and try again.');
                 }
                 headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrf.slice('XSRF-TOKEN='.length));
+                if (currentAgency() !== agency) throw new GalleryApiError(409, 'Studio changed. Reopen this gallery before saving.');
                 if (!(body instanceof FormData)) {
                     headers['Content-Type'] = 'application/json';
                 }
@@ -83,6 +88,9 @@ export function createGalleryApi({
             ).toString();
             return request('/api/v1/galleries' + (params ? '?' + params : ''));
         },
+        uploadLocal(galleryId, body, {agencyId} = {}) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/local-uploads`, 'POST', body, {expectedAgency: agencyId});
+        },
         createGallery(payload) {
             return request('/api/v1/galleries', 'POST', payload);
         },
@@ -91,6 +99,9 @@ export function createGalleryApi({
         },
         updateGallery(galleryId, payload) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}`, 'PATCH', payload);
+        },
+        changeLifecycle(galleryId, payload) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/lifecycle`, 'POST', payload);
         },
         publishGallery(galleryId) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/publish`, 'POST', {});

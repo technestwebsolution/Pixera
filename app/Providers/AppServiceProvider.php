@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Modules\Bookings\Contracts\CommercialEvents;
+use App\Modules\Bookings\Contracts\EventLinks;
+use App\Modules\Bookings\Services\AccessibleEventLinks;
 use App\Modules\Bookings\Services\CommercialEventDirectory;
 use App\Modules\Bookings\Services\WorkforceSchedule;
 use App\Modules\CRM\Contracts\ClientCatalog;
@@ -32,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->scoped(TenantContext::class);
         $this->app->bind(CommercialEvents::class, CommercialEventDirectory::class);
+        $this->app->bind(EventLinks::class, AccessibleEventLinks::class);
         $this->app->bind(PaymentAccounts::class, PaymentObligations::class);
         $this->app->bind(BookingCommitments::class, WorkforceSchedule::class);
         $this->app->bind(BookingSchedule::class, WorkforceSchedule::class);

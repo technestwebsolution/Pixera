@@ -2,6 +2,8 @@
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="tests/bootstrap-tenancy-pgsql.php" colors="true">
     <testsuites><testsuite name="Tenant PostgreSQL"><directory>tests/Feature/TenancyPostgres</directory></testsuite></testsuites>
     <php>
+        <env name="PIXERA_MEDIA_TENANCY_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_GALLERY_LOCAL_UPLOADS_ENABLED" value="false" force="true"/>
         <env name="PIXERA_TENANT_SCHEMA_VERSION" value="2" force="true"/>
         <env name="PIXERA_PAYMENTS_ENABLED" value="true" force="true"/>
         <env name="APP_ENV" value="testing" force="true"/>

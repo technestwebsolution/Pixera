@@ -42,6 +42,9 @@ final class TenancyPostgresEnvironment
             foreach (['identity.runtime_enabled', 'identity.administration_enabled', 'identity.settings_configuration_enabled', 'bookings.enabled', 'clients.enabled', 'leads.enabled', 'quotations.enabled', 'workforce.enabled', 'workforce.attendance_enabled'] as $flag) {
                 $app['config']->set($flag, true);
             }
+            foreach (['face_recognition.enabled', 'media.google_drive.enabled', 'media.google_drive.sync_enabled', 'media.tenant_runtime_enabled', 'media.local_uploads.enabled'] as $flag) {
+                $app['config']->set($flag, false);
+            }
             $app['config']->set('tenancy.central_connection', 'central');
             $app['config']->set('tenancy.placement.local', ['host' => $manifest['host'], 'port' => $manifest['port'], 'sslmode' => 'disable']);
             $app['config']->set('tenancy.secret_root', $manifest['root'].'/secrets');

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Services;
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Models\AssetVariant;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use FilesystemIterator;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -68,7 +70,7 @@ final class ThumbnailCacheManager
 
     public function recordCacheHit(AssetVariant $variant): void
     {
-        Cache::increment('pixera:media:cache_hits');
+        Cache::increment(DB::cacheKey('pixera:media:cache_hits'));
         AssetVariant::query()
             ->where('agency_id', $variant->agency_id)
             ->where('id', $variant->id)
@@ -80,7 +82,7 @@ final class ThumbnailCacheManager
 
     public function recordCacheMiss(): void
     {
-        Cache::increment('pixera:media:cache_misses');
+        Cache::increment(DB::cacheKey('pixera:media:cache_misses'));
     }
 
     /**
@@ -89,8 +91,8 @@ final class ThumbnailCacheManager
     public function cacheMetrics(): array
     {
         return [
-            'hits' => (int) Cache::get('pixera:media:cache_hits', 0),
-            'misses' => (int) Cache::get('pixera:media:cache_misses', 0),
+            'hits' => (int) Cache::get(DB::cacheKey('pixera:media:cache_hits'), 0),
+            'misses' => (int) Cache::get(DB::cacheKey('pixera:media:cache_misses'), 0),
             'ready_total_bytes' => $this->readyTotalBytes(),
         ];
     }
@@ -101,7 +103,7 @@ final class ThumbnailCacheManager
     public function evictIfNeeded(string $agencyId, ?string $protectedVariantId = null): array
     {
         /** @var array{evicted: int, reclaimed_bytes: int} $result */
-        $result = Cache::lock('pixera:media:cache_evict', 30)->block(10, function () use ($agencyId, $protectedVariantId): array {
+        $result = Cache::lock(DB::cacheKey('pixera:media:cache_evict'), 30)->block(10, function () use ($agencyId, $protectedVariantId): array {
             $maxAgencyBytes = max(0, (int) config('media.thumbnail_cache.max_agency_bytes', 2147483648));
             $maxTotalBytes = max(0, (int) config('media.thumbnail_cache.max_total_bytes', 21474836480));
             $minEvictionAgeSeconds = max(0, (int) config('media.thumbnail_cache.min_eviction_age_seconds', 30));
@@ -203,7 +205,11 @@ final class ThumbnailCacheManager
     public function reconcileOrphanCacheFiles(int $abandonedTempAgeSeconds = 900): array
     {
         $disk = $this->diskName();
-        $cacheRoot = Storage::disk($disk)->path($this->cacheRootRelative());
+        $relativeRoot = $this->cacheRootRelative();
+        if (MediaDatabase::tenantEnabled()) {
+            $relativeRoot .= '/'.app(TenantContext::class)->agency();
+        }
+        $cacheRoot = Storage::disk($disk)->path($relativeRoot);
         $diskRoot = Storage::disk($disk)->path('');
 
         $removedTemp = 0;

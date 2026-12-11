@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Models;
 
+use App\Modules\MediaAndGalleries\Support\UsesMediaTenantConnection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 final class AgencyFaceQuota extends Model
 {
     use HasUuids;
+    use UsesMediaTenantConnection;
 
     protected $table = 'agency_face_quotas';
 

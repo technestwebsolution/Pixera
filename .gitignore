@@ -5,6 +5,7 @@
 .env.backup
 .env.production
 .env.*
+/APP_NAME=Pixera
 !.env.example
 !.env.testing.pgsql.example
 composer.windows.json

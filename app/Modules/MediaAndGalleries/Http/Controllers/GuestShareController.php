@@ -19,6 +19,7 @@ use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\FaceRecognition\Repositories\EloquentConsentLifecycle;
 use App\Modules\FaceRecognition\Services\GalleryFaceSearchService;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
@@ -30,6 +31,7 @@ use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Repositories\EloquentGalleryAccess;
 use App\Modules\MediaAndGalleries\Services\GalleryBrowseService;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaDeliveryService;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -82,6 +84,7 @@ final class GuestShareController
             'agency_id' => (string) $grant->agency_id,
             'gallery_id' => (string) $grant->gallery_id,
             'token_hash' => (string) $grant->token_hash,
+            'tenant_generation' => MediaDatabase::tenantEnabled() ? app(TenantContext::class)->generation() : 1,
         ]);
 
         return response()->json([
@@ -142,7 +145,7 @@ final class GuestShareController
         EloquentGalleryAccess $galleryAccess,
         GalleryBrowseService $browse,
     ): JsonResponse {
-        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true) {
+        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true && config('media.local_uploads.enabled') !== true) {
             return response()->json(['message' => 'Media integration is currently disabled.'], 503);
         }
 
@@ -197,7 +200,7 @@ final class GuestShareController
         EloquentGalleryAccess $galleryAccess,
         PrivateMediaDeliveryService $delivery,
     ): JsonResponse|BinaryFileResponse {
-        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true) {
+        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true && config('media.local_uploads.enabled') !== true) {
             return response()->json(['message' => 'Media integration is currently disabled.'], 503);
         }
 
@@ -251,7 +254,7 @@ final class GuestShareController
         EloquentGalleryAccess $galleryAccess,
         PrivateMediaDeliveryService $delivery,
     ): JsonResponse|BinaryFileResponse {
-        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true) {
+        if (config('media.google_drive.enabled') !== true && config('face_recognition.enabled') !== true && config('media.local_uploads.enabled') !== true) {
             return response()->json(['message' => 'Media integration is currently disabled.'], 503);
         }
 
@@ -579,6 +582,13 @@ final class GuestShareController
             || ! is_string($entry['gallery_id'] ?? null)
             || ! is_string($entry['token_hash'] ?? null)) {
             throw new MediaAccessException('missing_session');
+        }
+
+        if (MediaDatabase::tenantEnabled()) {
+            $context = app(TenantContext::class);
+            if (($entry['tenant_generation'] ?? 1) !== $context->generation() || $entry['agency_id'] !== $context->agency()) {
+                throw new MediaAccessException('missing_session');
+            }
         }
 
         return $galleryAccess->authorizeShareSessionGrant(

@@ -233,3 +233,8 @@ Test the actual sidebar destination and mounted page for every implemented modul
 ### Shared drawer and Leads form composition
 
 Use `components/ui/UiDrawer.vue` for reusable right-side modal forms. Pass `open`, `title` and `busy`, handle its `close` event, and put actions in its `footer` slot. The native dialog owns modality and focus restoration. Feature parents own draft state, unsaved-change confirmation, API submission, errors and field validation. The Leads create and edit flows share `LeadForm.vue` and the canonical input/button controls. See [Leads developer examples](leads-module.md#shared-vue-components).
+
+
+### Owner-approved minimal filtering — 2026-12-10
+
+The owner requested removal of filter dropdowns across modules and fewer filters on every page. Keep primary search and essential date/calendar navigation. Preserve lifecycle navigation and compact archive access needed for restoration. Form selects used for entering actual task, employee, payment or other business data remain appropriate. Avoid advanced filtering panels and lookup requests triggered solely by their presence. Existing backend query contracts and authorized context links remain compatible. New modules, including Tasks, must follow this minimal interface.

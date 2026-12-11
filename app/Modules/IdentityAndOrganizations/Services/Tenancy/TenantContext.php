@@ -15,7 +15,11 @@ final class TenantContext
 
     private ?int $generation = null;
 
+    private ?string $scopedAgency = null;
+
     private ?string $database = null;
+
+    private bool $privacyCleanup = false;
 
     public ?float $connectionMilliseconds = null;
 
@@ -30,7 +34,7 @@ final class TenantContext
         abort_unless($user !== null && MemberSessions::eligible($user), 403);
         $fresh = app(ResolveTrustedMemberContext::class)->execute($actor->principalReference, $actor->agencyReference)->context;
         abort_unless($fresh?->membershipReference === $actor->membershipReference, 403);
-        if ($this->actor !== null && $this->actor != $actor) {
+        if ($this->scopedAgency !== null || ($this->actor !== null && $this->actor != $actor)) {
             $this->clear();
         }
         $this->actor = $actor;
@@ -38,9 +42,47 @@ final class TenantContext
 
     public function agency(): string
     {
-        abort_unless($this->actor !== null, 503, 'A verified tenant context is required.');
+        abort_unless($this->actor !== null || $this->scopedAgency !== null, 503, 'A verified tenant context is required.');
 
-        return $this->actor->agencyReference;
+        return $this->actor?->agencyReference ?? $this->scopedAgency;
+    }
+
+    /** Resolve placement only; the owning module must still validate its capability or signed callback. */
+    public function selectResource(string $kind, string $key): void
+    {
+        abort_unless(request()->is('api/v1/guest-shares/*', 'api/v1/gallery-access/*', 'api/v1/webhooks/google-drive', 'api/v1/integrations/google-drive/callback'), 403);
+        $route = app(TenantResourceRoutes::class)->resolve($kind, $key);
+        abort_unless($route !== null, 404, 'This resource is unavailable.');
+        $this->selectAgencyScope($route->agency_id, (int) $route->generation);
+    }
+
+    public function selectWorker(string $agency, int $generation, bool $privacyCleanup = false): void
+    {
+        abort_unless(app()->runningInConsole(), 403);
+        $this->selectAgencyScope($agency, $generation, $privacyCleanup);
+    }
+
+    public function hasSelection(): bool
+    {
+        return $this->actor !== null || $this->scopedAgency !== null;
+    }
+
+    public function hasServiceScope(): bool
+    {
+        return $this->scopedAgency !== null;
+    }
+
+    private function selectAgencyScope(string $agency, int $generation, bool $privacyCleanup = false): void
+    {
+        $central = DB::connection(config('tenancy.central_connection'));
+        $registry = $central->table('tenant_databases')->where('agency_id', $agency)->first();
+        abort_unless($registry !== null && $registry->status === 'ready' && (int) $registry->generation === $generation
+            && $central->table('agencies')->where('id', $agency)->when(! $privacyCleanup, fn ($query) => $query->where('status', 'active'))->exists(), 409, 'This resource belongs to an unavailable or earlier studio generation.');
+        $this->clear();
+        $this->scopedAgency = $agency;
+        $this->privacyCleanup = $privacyCleanup;
+        $this->connection();
+        abort_unless($this->generation === $generation, 409);
     }
 
     public function connection(): Connection
@@ -99,7 +141,9 @@ final class TenantContext
 
     public function assertReady(): void
     {
-        $registry = DB::connection(config('tenancy.central_connection'))->table('tenant_databases')->where('agency_id', $this->agency())->first();
+        $central = DB::connection(config('tenancy.central_connection'));
+        abort_unless($central->table('agencies')->where('id', $this->agency())->when(! $this->privacyCleanup, fn ($query) => $query->where('status', 'active'))->exists(), 403);
+        $registry = $central->table('tenant_databases')->where('agency_id', $this->agency())->first();
         abort_unless($registry !== null && $registry->status === 'ready' && $registry->database_name === $this->database
             && (int) $registry->generation === $this->generation && (int) $registry->schema_version === config('tenancy.schema_version'), 503);
     }
@@ -124,5 +168,7 @@ final class TenantContext
     {
         $this->clearConnection();
         $this->actor = null;
+        $this->scopedAgency = null;
+        $this->privacyCleanup = false;
     }
 }

@@ -1,5 +1,6 @@
 <script setup>
 import { onUnmounted, ref, watch } from 'vue';
+import UiFileUpload from '../../../components/ui/UiFileUpload.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import EmptyState from '../../../components/ui/EmptyState.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
@@ -229,9 +230,8 @@ async function createAndLinkFolder() {
     }
 }
 
-function addFiles(event) {
-    const files = Array.from(event.target?.files || event.dataTransfer?.files || []);
-    if (event.target) event.target.value = '';
+function addFiles(selectedFiles) {
+    const files = Array.from(selectedFiles || []);
     if (!props.storageApi || !props.canManage || !props.galleryId) return;
     uploadQueue.value.push(...files.map(file => ({ id: `${Date.now()}-${uploadSequence++}`, file, status: 'queued', progress: 0, controller: null })));
     void processUploadQueue();
@@ -374,10 +374,7 @@ onUnmounted(stopPolling);
 
             <div v-if="statusData.connected && canManage && galleryId" class="admin-form" aria-label="Google Drive photo uploads">
                 <div class="admin-actions">
-                    <label class="button button-secondary">
-                        Upload photos
-                        <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="file-input" :disabled="activeUploads >= maxConcurrentUploads" @change="addFiles" />
-                    </label>
+                    <UiFileUpload label="Upload photos" multiple accept="image/jpeg,image/png,image/webp" :disabled="activeUploads >= maxConcurrentUploads" @select="addFiles" />
                     <span>Up to two transfers run at once.</span>
                 </div>
                 <div v-if="uploadQueue.length" class="table-scroll">

@@ -8,9 +8,9 @@ use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Models\AgencyFaceQuota;
 use App\Modules\FaceRecognition\Models\FaceProviderUsageLog;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 final class EloquentProviderUsageRepository implements ProviderUsageRepository

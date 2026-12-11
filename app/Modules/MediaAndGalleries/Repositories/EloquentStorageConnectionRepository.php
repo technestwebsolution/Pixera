@@ -11,9 +11,9 @@ use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Models\StorageNotificationChannel;
 use App\Modules\MediaAndGalleries\Models\StorageSyncCursor;
 use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use DateTimeImmutable;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 
 final class EloquentStorageConnectionRepository implements StorageConnectionRepository
 {

@@ -13,9 +13,9 @@ use App\Modules\FaceRecognition\Models\FaceCollection;
 use App\Modules\FaceRecognition\Models\FaceProviderReference;
 use App\Modules\FaceRecognition\Models\FaceProviderUsageLog;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 
 final class EloquentFaceIndexingRepository implements FaceIndexingRepository
 {

@@ -5,7 +5,7 @@ const item = (label, icon, path = null, permission = null) => ({
 export const studioNavigation = [
     { label: 'STUDIO', items: [
         item('Dashboard', 'grid', '/dashboard', 'dashboard.view'),
-        item('Tasks', 'checklist'),
+        item('Tasks', 'checklist', '/tasks', 'tasks.view'),
     ] },
     { label: 'SALES', items: [
         item('Leads', 'spark', '/leads', 'leads.view'),
@@ -16,7 +16,7 @@ export const studioNavigation = [
     { label: 'WORKSPACE', items: [
         item('Events', 'folder', '/events', 'projects.view'),
         item('Crew', 'people', '/crew'),
-        item('Cash Book', 'book'),
+        item('Cash Book', 'book', '/cashbook', 'cashbook.view'),
         item('Galleries', 'image', '/galleries', 'agency.settings.view'),
     ] },
     { label: 'AI', items: [

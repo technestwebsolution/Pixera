@@ -9,10 +9,11 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Models\StorageNotificationChannel;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 final class GoogleDriveTokenManager
 {
@@ -47,7 +48,7 @@ final class GoogleDriveTokenManager
         $capturedGeneration = $connection->lifecycle_generation;
 
         /** @var string $refreshed */
-        $refreshed = Cache::lock('pixera:gdrive:refresh:'.$agencyId.':'.$connectionId, 15)
+        $refreshed = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:refresh:'.$agencyId.':'.$connectionId), 15)
             ->block(10, function () use ($agencyId, $connectionId, $capturedGeneration, $leeway, $forceRefresh): string {
                 $locked = AgencyStorageConnection::query()
                     ->where('agency_id', $agencyId)

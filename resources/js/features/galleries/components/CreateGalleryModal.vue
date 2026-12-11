@@ -1,9 +1,13 @@
 <script setup>
 import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import UiButton from '../../../components/ui/UiButton.vue';
+import FinancialEventPicker from '../../payments/components/FinancialEventPicker.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 
 const props = defineProps({
+    api: Object,
+    agency: Object,
+    eventLinksEnabled: Boolean,
     open: { type: Boolean, default: false },
     busy: { type: Boolean, default: false },
     serverErrors: { type: Object, default: () => ({}) },
@@ -16,6 +20,7 @@ const dialog = ref(null);
 const localErrors = reactive({});
 const form = reactive({
     title: '',
+    event_id: '',
     event_date: '',
     expires_at: '',
     full_gallery_enabled: true,
@@ -26,6 +31,7 @@ const form = reactive({
 
 function resetForm() {
     form.title = '';
+    form.event_id = '';
     form.event_date = '';
     form.expires_at = '';
     form.full_gallery_enabled = true;
@@ -62,6 +68,7 @@ function submitForm() {
 
     emit('create', {
         title,
+        ...(form.event_id ? {event_id: form.event_id} : {}),
         ...(form.event_date ? { event_date: form.event_date } : {}),
         ...(form.expires_at ? { expires_at: new Date(form.expires_at).toISOString() } : {}),
         full_gallery_enabled: Boolean(form.full_gallery_enabled),
@@ -104,6 +111,7 @@ function handleClose() {
         <p v-if="serverError" role="alert" class="error-callout">{{ serverError }}</p>
 
         <form class="admin-form pixera-modal-form" @submit.prevent="submitForm">
+            <FinancialEventPicker v-if="open && eventLinksEnabled" :api="api" :agency="agency" operational v-model="form.event_id" />
             <TextInput
                 id="create-gallery-title"
                 v-model="form.title"

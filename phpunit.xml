@@ -20,6 +20,10 @@
         </include>
     </source>
     <php>
+        <env name="PIXERA_MEDIA_TENANCY_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_GALLERY_LOCAL_UPLOADS_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_TASKS_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_CASHBOOK_ENABLED" value="false" force="true"/>
         <env name="PIXERA_PAYMENTS_ENABLED" value="false" force="true"/>
         <server name="SESSION_CONNECTION" value="sqlite"/>
         <env name="SESSION_CONNECTION" value="sqlite" force="true"/>

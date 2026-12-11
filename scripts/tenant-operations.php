@@ -20,7 +20,7 @@ try {
     }
     $metadata = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
     $connection = config('database.connections.'.config('database.default'));
-    if ($metadata['format'] !== 1 || config('database.default') !== 'central' || $connection['driver'] !== 'pgsql'
+    if ($metadata['format'] !== 1 || config('database.default') !== config('tenancy.central_connection') || ! in_array(config('tenancy.central_connection'), ['central', 'pgsql'], true) || $connection['driver'] !== 'pgsql'
         || $connection['host'] !== $metadata['host'] || (int) $connection['port'] !== $metadata['port']
         || $connection['database'] !== $metadata['database'] || $connection['username'] !== $metadata['central_runtime']) {
         throw new RuntimeException('Operator target differs from the reviewed deployment.');
@@ -30,7 +30,7 @@ try {
         throw new RuntimeException('Ordinary central runtime must be restricted.');
     }
     $command = $argv[1] ?? '';
-    $allowed = ['tenants:provision', 'tenants:migrate', 'tenants:backup', 'tenants:restore', 'tenants:import-legacy', 'tenants:audit-publish', 'tenants:work', 'queue:work'];
+    $allowed = ['tenants:provision', 'tenants:migrate', 'tenants:backup', 'tenants:restore', 'tenants:import-legacy', 'tenants:import-media', 'tenants:audit-publish', 'tenants:work', 'queue:work'];
     if (! in_array($command, $allowed, true)) {
         throw new RuntimeException('Choose a reviewed tenant operational command.');
     }

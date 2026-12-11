@@ -14,8 +14,8 @@ use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 
 final class EloquentFaceCollectionRepository implements FaceCollectionRepository
 {

@@ -18,7 +18,13 @@ final class TableOwnership
 
     public const PAYMENTS = ['finance_payment_obligations', 'finance_payment_milestones', 'finance_payments', 'finance_payment_allocations', 'finance_payment_receipts', 'finance_receipt_sequences', 'finance_payment_documents', 'finance_payment_outbox'];
 
-    public const TENANT = [...self::BASE_TENANT, ...self::PAYMENTS];
+    public const CASHBOOK = ['finance_expenses', 'finance_expense_documents'];
+
+    public const TASKS = ['workforce_tasks', 'workforce_task_history', 'workforce_task_documents'];
+
+    public const MEDIA = ['agency_storage_connections', 'asset_variants', 'galleries', 'gallery_assets', 'gallery_grants', 'gallery_subjects', 'media_upload_intents', 'storage_linked_folders', 'storage_notification_channels', 'storage_oauth_states', 'storage_objects', 'storage_object_versions', 'storage_sync_cursors', 'storage_sync_work_intents', 'agency_face_quotas', 'biometric_consents', 'biometric_deletions', 'face_asset_index_states', 'face_collections', 'face_provider_references', 'face_provider_usage_logs', 'face_sandbox_run_budgets', 'face_search_matches', 'face_search_sessions', 'temporary_selfies'];
+
+    public const TENANT = [...self::BASE_TENANT, ...self::PAYMENTS, ...self::CASHBOOK, ...self::TASKS, ...self::MEDIA];
 
     public const TENANT_INFRASTRUCTURE = ['tenant_identity', 'tenant_migrations', 'tenant_audit_outbox', 'tenant_business_audit_events'];
 
@@ -28,12 +34,12 @@ final class TableOwnership
         'identity_email_verifications', 'password_reset_tokens', 'personal_access_tokens', 'sessions',
         'user_notification_preferences', 'platform_controls', 'platform_administrators',
         'platform_admin_permissions', 'platform_audit_events', 'cache', 'cache_locks', 'jobs',
-        'job_batches', 'failed_jobs', 'migrations', 'tenant_databases', 'tenant_provisioning_operations',
+        'job_batches', 'failed_jobs', 'migrations', 'tenant_databases', 'tenant_provisioning_operations', 'tenant_resource_routes', 'face_webhook_events', 'face_provider_concurrency_leases',
     ];
 
     public static function forSchema(int $version): array
     {
-        return $version >= 2 ? self::TENANT : self::BASE_TENANT;
+        return [...self::BASE_TENANT, ...($version >= 2 ? self::PAYMENTS : []), ...($version >= 3 ? self::CASHBOOK : []), ...($version >= 4 ? self::TASKS : []), ...($version >= 5 ? self::MEDIA : [])];
     }
 
     public static function owner(string $table): string
@@ -50,7 +56,7 @@ final class TableOwnership
 
     public static function businessEvent(string $event): bool
     {
-        foreach (['booking.', 'quotation.', 'lead.', 'client.', 'workforce.', 'payment.'] as $prefix) {
+        foreach (['booking.', 'quotation.', 'lead.', 'client.', 'workforce.', 'payment.', 'cashbook.', 'task.', 'gallery.'] as $prefix) {
             if (str_starts_with($event, $prefix)) {
                 return true;
             }

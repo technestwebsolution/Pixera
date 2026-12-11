@@ -3,10 +3,16 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Modules\Bookings\Services\ProjectCreation;
+use App\Modules\CRM\Services\ClientWrites;
 use App\Modules\IdentityAndOrganizations\Actions\RegisterAgency;
+use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\MediaAndGalleries\Contracts\AssetRegistrationRepository;
+use App\Modules\MediaAndGalleries\Models\StorageObject;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -37,6 +43,7 @@ beforeEach(function (): void {
         'identity.runtime_enabled' => true,
         'identity.administration_enabled' => true,
         'media.google_drive.enabled' => false,
+        'media.local_uploads.enabled' => true,
         'face_recognition.enabled' => true,
         'face_recognition.provider' => 'fake',
     ]);
@@ -248,6 +255,13 @@ test('galleries API remains functional in local environment when face recognitio
             ->assertCreated();
 
         $gid = (string) $created->json('data.id');
+        $recognitionQueries = [];
+        DB::listen(function ($query) use (&$recognitionQueries): void {
+            if (preg_match('/from ["`]*(face_collections|face_asset_index_states)/i', $query->sql)) {
+                $recognitionQueries[] = $query->sql;
+            }
+        });
+        $this->getJson('/api/v1/galleries')->assertOk();
         $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
             ->getJson("/api/v1/galleries/{$gid}")
             ->assertOk()
@@ -256,7 +270,58 @@ test('galleries API remains functional in local environment when face recognitio
         $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
             ->getJson("/api/v1/galleries/{$gid}/assets")
             ->assertOk();
+        expect($recognitionQueries)->toBe([]);
     } finally {
         $this->app->detectEnvironment(fn (): string => 'testing');
     }
+});
+
+test('private local uploads persist without Drive and deduplicate matching retries', function () {
+    $gallery = $this->postJson('/api/v1/galleries', ['title' => 'Synthetic private upload gallery'])->assertCreated()->json('data.id');
+    $file = UploadedFile::fake()->image('synthetic-local.jpg', 320, 240);
+    $key = (string) Str::uuid();
+    $id = $this->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => $key, 'file' => $file])->assertCreated()->assertJsonMissingPath('data.private_storage_path')->json('data.id');
+    $this->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => $key, 'file' => $file])->assertCreated()->assertJsonPath('data.id', $id);
+    $this->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => $key, 'file' => UploadedFile::fake()->image('changed.jpg')])->assertConflict();
+    $this->getJson('/api/v1/galleries/'.$gallery.'/assets')->assertOk()->assertJsonPath('meta.total', 1);
+    expect(StorageObject::query()->count())->toBe(1);
+    $this->get('/api/v1/galleries/'.$gallery.'/assets/'.$id.'/thumbnail?version=1&variant=thumb_sm')->assertOk();
+    Http::assertNothingSent();
+});
+
+test('private local uploads reject foreign gallery context and invalid files', function () {
+    $gallery = $this->postJson('/api/v1/galleries', ['title' => 'Synthetic upload validation'])->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => (string) Str::uuid(), 'file' => UploadedFile::fake()->create('not-an-image.txt', 1, 'text/plain')])->assertUnprocessable();
+    $this->postJson('/api/v1/galleries/'.Str::uuid().'/local-uploads', ['request_key' => (string) Str::uuid(), 'file' => UploadedFile::fake()->image('synthetic.png')])->assertNotFound();
+    $this->withHeader('X-Pixera-Agency', (string) Str::uuid())->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => (string) Str::uuid(), 'file' => UploadedFile::fake()->image('synthetic.png')])->assertConflict();
+});
+
+test('gallery archive preserves photographs and history while restoration never revives guest links', function () {
+    $gallery = $this->postJson('/api/v1/galleries', ['title' => 'Synthetic archive gallery'])->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/galleries/'.$gallery.'/publish')->assertOk();
+    $share = $this->postJson('/api/v1/galleries/'.$gallery.'/grants', ['guest_label' => 'Synthetic guest', 'allowed_mode' => 'full'])->assertCreated();
+    $this->postJson('/api/v1/galleries/'.$gallery.'/lifecycle', ['action' => 'archive', 'expected_generation' => 1])->assertOk()->assertJsonPath('data.status', 'archived')->assertJsonPath('data.lifecycle_generation', 2);
+    $this->postJson('/api/v1/galleries/'.$gallery.'/publish')->assertConflict();
+    $this->postJson('/api/v1/galleries/'.$gallery.'/local-uploads', ['request_key' => (string) Str::uuid(), 'file' => UploadedFile::fake()->image('archived.jpg')])->assertConflict();
+    $this->postJson('/api/v1/galleries/'.$gallery.'/lifecycle', ['action' => 'restore', 'expected_generation' => 1])->assertConflict();
+    $this->postJson('/api/v1/galleries/'.$gallery.'/lifecycle', ['action' => 'restore', 'expected_generation' => 2])->assertOk()->assertJsonPath('data.status', 'draft');
+    expect(DB::table('gallery_grants')->where('gallery_id', $gallery)->whereNull('revoked_at')->count())->toBe(0);
+    expect(DB::table('identity_audit_events')->where('target_reference', $gallery)->whereIn('event', ['gallery.archived', 'gallery.restored'])->count())->toBe(2);
+});
+
+test('gallery Event links use authoritative scoped Events and reject unknown references', function () {
+    config(['bookings.enabled' => true, 'clients.enabled' => true]);
+    $role = AgencyRole::query()->where('agency_id', $this->agencyId)->where('is_initial_admin', true)->firstOrFail();
+    foreach (['projects.view', 'projects.create', 'clients.view', 'clients.create'] as $permission) {
+        DB::table('permissions')->insertOrIgnore(['key' => $permission, 'description' => $permission]);
+        DB::table('agency_role_permissions')->insertOrIgnore(['agency_id' => $this->agencyId, 'role_id' => $role->id, 'permission_key' => $permission]);
+    }
+    $actor = new MemberContext((int) $this->owner->id, $this->agencyId, (string) AgencyMembership::query()->where('user_id', $this->owner->id)->value('id'));
+    $client = app(ClientWrites::class)->create($actor, ['name' => 'Synthetic gallery client', 'request_key' => (string) Str::uuid()]);
+    $event = app(ProjectCreation::class)->create($actor, ['title' => 'Synthetic gallery Event', 'client_id' => $client, 'request_key' => (string) Str::uuid()]);
+    $id = $this->postJson('/api/v1/galleries', ['title' => 'Synthetic Event collection', 'event_id' => $event])->assertCreated()->assertJsonPath('data.event_id', $event)->json('data.id');
+    $this->patchJson('/api/v1/galleries/'.$id, ['event_id' => (string) Str::uuid()])->assertNotFound();
+    expect(DB::table('galleries')->where('id', $id)->value('event_id'))->toBe($event);
+    $this->patchJson('/api/v1/galleries/'.$id, ['event_id' => null])->assertOk();
+    expect(DB::table('galleries')->where('id', $id)->value('event_id'))->toBeNull();
 });

@@ -56,25 +56,29 @@ final class TenantMigrations
 
     private function upgrade(PDO $connection, object $tenant): void
     {
-        if (config('tenancy.schema_version') < 2) {
-            return;
-        }
-        $sql = require database_path('tenant-migrations/0002_payments.php');
-        $hash = hash('sha256', $sql);
-        $old = $connection->query('SELECT checksum FROM public.tenant_migrations WHERE version=2')->fetchColumn();
-        if ($old !== false) {
-            if (! hash_equals($old, $hash)) {
-                throw new RuntimeException('Payments migration checksum changed.');
+        foreach ([2 => ['0002_payments.php', TableOwnership::PAYMENTS], 3 => ['0003_cashbook.php', TableOwnership::CASHBOOK], 4 => ['0004_tasks.php', TableOwnership::TASKS], 5 => ['0005_gallery_media.php', TableOwnership::MEDIA]] as $version => [$file, $tables]) {
+            if (config('tenancy.schema_version') < $version) {
+                break;
             }
+            $sql = require database_path('tenant-migrations/'.$file);
+            $hash = hash('sha256', $sql);
+            $statement = $connection->prepare('SELECT checksum FROM public.tenant_migrations WHERE version=?');
+            $statement->execute([$version]);
+            $old = $statement->fetchColumn();
+            if ($old !== false) {
+                if (! hash_equals($old, $hash)) {
+                    throw new RuntimeException('Tenant migration checksum changed.');
+                }
 
-            return;
+                continue;
+            }
+            $connection->exec($sql);
+            foreach ($tables as $table) {
+                $connection->exec('ALTER TABLE public."'.$table.'" ADD CONSTRAINT tenant_agency_guard CHECK (agency_id = '.$connection->quote($tenant->agency_id).'::uuid)');
+            }
+            $connection->exec('UPDATE public.tenant_identity SET schema_version='.$version.' WHERE id=1');
+            $statement = $connection->prepare('INSERT INTO public.tenant_migrations(version,checksum) VALUES(?,?)');
+            $statement->execute([$version, $hash]);
         }
-        $connection->exec($sql);
-        foreach (TableOwnership::PAYMENTS as $table) {
-            $connection->exec('ALTER TABLE public."'.$table.'" ADD CONSTRAINT tenant_agency_guard CHECK (agency_id = '.$connection->quote($tenant->agency_id).'::uuid)');
-        }
-        $connection->exec('UPDATE public.tenant_identity SET schema_version=2 WHERE id=1');
-        $statement = $connection->prepare('INSERT INTO public.tenant_migrations(version,checksum) VALUES(2,?)');
-        $statement->execute([$hash]);
     }
 }

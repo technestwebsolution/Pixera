@@ -14,11 +14,12 @@ use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\StorageLinkedFolder;
 use App\Modules\MediaAndGalleries\Models\StorageNotificationChannel;
 use App\Modules\MediaAndGalleries\Models\StorageOAuthState;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\DB;
 
 final class GoogleDriveOAuthService
 {
@@ -233,7 +234,7 @@ final class GoogleDriveOAuthService
         $externalAccountEmail = $userInfo['email'];
 
         /** @var AgencyStorageConnection $connection */
-        $connection = Cache::lock('pixera:gdrive:oauth-connect:'.$stateRecord->agency_id, 30)
+        $connection = Cache::lock(MediaDatabase::cacheKey('pixera:gdrive:oauth-connect:'.$stateRecord->agency_id), 30)
             ->block(15, fn (): AgencyStorageConnection => DB::transaction(function () use (
                 $stateRecord,
                 $authenticatedUserId,

@@ -42,6 +42,22 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         }
     }
     return {
+        tasksRequest: (path = '', method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid task request.');
+            return request('/api/v1/tasks' + (path ? (path.startsWith('?') ? '' : '/') + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);
+        },
+        tasksBlob: (path, agency) => {
+            if (!agency || !/^[a-z0-9-]+\/documents\/[a-z0-9-]+$/.test(path)) throw new IdentityApiError(400, 'Invalid task photograph request.');
+            return request('/api/v1/tasks/'+path, 'GET', undefined, {'X-Pixera-Agency':agency}, 'blob');
+        },
+        cashbookBlob: (path, agency) => {
+            if (!agency || !/^expenses\/[a-z0-9-]+\/document$/.test(path)) throw new IdentityApiError(400, 'Invalid expense document request.');
+            return request('/api/v1/cashbook/'+path, 'GET', undefined, {'X-Pixera-Agency':agency}, 'blob');
+        },
+        cashbookRequest: (path = '', method = 'GET', body, agency, signal) => {
+            if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Cash Book request.');
+            return request('/api/v1/cashbook' + (path ? (path.startsWith('?') ? '' : '/') + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);
+        },
         paymentsRequest: (path = '', method = 'GET', body, agency, signal) => {
             if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid payment request.');
             return request('/api/v1/payments' + (path ? (path.startsWith('?') ? '' : '/') + path : ''), method, body, {'X-Pixera-Agency':agency}, 'json', signal);

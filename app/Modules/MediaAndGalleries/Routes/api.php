@@ -5,19 +5,28 @@ declare(strict_types=1);
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyContext;
 use App\Modules\IdentityAndOrganizations\Http\Middleware\RequireAgencyPermission;
 use App\Modules\MediaAndGalleries\Http\Controllers\FaceIndexingController;
+use App\Modules\MediaAndGalleries\Http\Controllers\GalleryLifecycleController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GalleryManagementController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveGalleryController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveOAuthController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GoogleDriveSyncController;
 use App\Modules\MediaAndGalleries\Http\Controllers\GuestShareController;
+use App\Modules\MediaAndGalleries\Http\Controllers\LocalGalleryUploadController;
 use App\Modules\MediaAndGalleries\Http\Controllers\PrivateMediaDeliveryController;
+use App\Modules\MediaAndGalleries\Http\Middleware\ProtectGalleryWrites;
+use App\Modules\MediaAndGalleries\Http\Middleware\ResolveMediaTenant;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
 if (config('identity.runtime_enabled') === true || config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
-    Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, 'throttle:120,1'])->group(function (): void {
+    Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, ProtectGalleryWrites::class, 'throttle:120,1'])->group(function (): void {
         $galleries = GalleryManagementController::class;
+        Route::post('galleries/{gallery}/lifecycle', [GalleryLifecycleController::class, 'change'])->middleware(RequireAgencyPermission::class.':agency.settings.update')->whereUuid('gallery');
         $guard = RequireAgencyPermission::class;
+
+        if (config('media.local_uploads.enabled')) {
+            Route::post('galleries/{gallery}/local-uploads', [LocalGalleryUploadController::class, 'store'])->middleware($guard.':agency.settings.update')->whereUuid('gallery');
+        }
 
         Route::get('galleries', [$galleries, 'index'])
             ->middleware($guard.':agency.settings.view');
@@ -53,6 +62,7 @@ if (config('identity.runtime_enabled') === true || config('media.google_drive.en
     });
 
     Route::prefix('guest-shares/{shareReference}')
+        ->middleware(ResolveMediaTenant::class.':gallery_share')
         ->where(['shareReference' => '[A-Za-z0-9_-]{12,64}'])
         ->group(function (): void {
             $shares = GuestShareController::class;
@@ -81,7 +91,7 @@ if (config('identity.runtime_enabled') === true || config('media.google_drive.en
 if (config('media.google_drive.enabled') === true) {
     Route::middleware(['auth:sanctum', AuthenticateSession::class])->group(function (): void {
         Route::get('integrations/google-drive/callback', [GoogleDriveOAuthController::class, 'callback'])
-            ->middleware('throttle:30,1');
+            ->middleware(['throttle:30,1', ResolveMediaTenant::class.':drive_oauth']);
     });
 
     Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyContext::class, 'throttle:120,1'])->group(function (): void {
@@ -126,7 +136,7 @@ if (config('media.google_drive.enabled') === true) {
             ->whereUuid('gallery');
     });
 
-    Route::middleware('throttle:120,1')->group(function (): void {
+    Route::middleware(['throttle:120,1', ResolveMediaTenant::class.':gallery'])->group(function (): void {
         Route::get('gallery-access/{gallery}/full', [PrivateMediaDeliveryController::class, 'showFullGallery'])
             ->whereUuid('gallery');
         Route::get('gallery-access/{gallery}/assets/{asset}/media', [PrivateMediaDeliveryController::class, 'streamAsset'])
@@ -138,7 +148,7 @@ if (config('media.google_drive.enabled') === true) {
 
 if (config('media.google_drive.enabled') === true || config('face_recognition.enabled') === true) {
     if (config('media.google_drive.enabled') !== true) {
-        Route::middleware('throttle:120,1')->group(function (): void {
+        Route::middleware(['throttle:120,1', ResolveMediaTenant::class.':gallery'])->group(function (): void {
             Route::get('gallery-access/{gallery}/full', [PrivateMediaDeliveryController::class, 'showFullGallery'])
                 ->whereUuid('gallery');
             Route::get('gallery-access/{gallery}/assets/{asset}/media', [PrivateMediaDeliveryController::class, 'streamAsset'])

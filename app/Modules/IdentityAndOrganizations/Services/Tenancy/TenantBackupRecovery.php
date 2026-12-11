@@ -87,10 +87,27 @@ final class TenantBackupRecovery
         if ((int) $connection->query('SELECT schema_version FROM tenant_identity WHERE id=1')->fetchColumn() >= 2) {
             $specification['finance_payment_documents'] = 'path';
         }
+        if ((int) $connection->query('SELECT schema_version FROM tenant_identity WHERE id=1')->fetchColumn() >= 3) {
+            $specification['finance_expense_documents'] = 'path';
+        }
+        if ((int) $connection->query('SELECT schema_version FROM tenant_identity WHERE id=1')->fetchColumn() >= 4) {
+            $specification['workforce_task_documents'] = 'path';
+        }
         foreach ($specification as $table => $column) {
             foreach ($connection->query('SELECT DISTINCT "'.$column.'" FROM public."'.$table.'" WHERE "'.$column.'" IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN) as $path) {
                 $disk = str_starts_with($path, 'agencies/') ? config('identity.logo_disk', 'local') : 'local';
                 $files[$disk.'/'.$path] = $this->file($disk, $path, $agency);
+            }
+        }
+        if ((int) $connection->query('SELECT schema_version FROM tenant_identity WHERE id=1')->fetchColumn() >= 5) {
+            foreach (['storage_objects', 'storage_object_versions'] as $table) {
+                foreach ($connection->query('SELECT DISTINCT private_storage_path FROM public."'.$table.'" WHERE private_storage_path IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN) as $path) {
+                    $disk = config('media.storage.private_disk', 'local');
+                    $files[$disk.'/'.$path] = $this->file($disk, $path, $agency);
+                }
+            }
+            foreach ($connection->query('SELECT DISTINCT disk,storage_path FROM public.asset_variants WHERE status=\'ready\'')->fetchAll(PDO::FETCH_ASSOC) as $variant) {
+                $files[$variant['disk'].'/'.$variant['storage_path']] = $this->file($variant['disk'], $variant['storage_path'], $agency);
             }
         }
         $logo = $this->central()->table('agencies')->where('id', $agency)->value('logo_path');
@@ -104,7 +121,7 @@ final class TenantBackupRecovery
 
     private function file(string $disk, string $path, string $agency): array
     {
-        $prefixes = ['agencies/'.$agency.'/', 'quotations/'.$agency.'/', 'bookings/'.$agency.'/', 'payments/'.$agency.'/'];
+        $prefixes = ['agencies/'.$agency.'/', 'quotations/'.$agency.'/', 'bookings/'.$agency.'/', 'payments/'.$agency.'/', 'cashbook/'.$agency.'/', 'tasks/'.$agency.'/', 'private-media/agencies/'.$agency.'/', trim((string) config('media.storage.thumbnail_directory', 'media-cache'), '/').'/'.$agency.'/'];
         if (! in_array($disk, ['local', 'public'], true) || str_contains($path, '..')
             || ! array_filter($prefixes, fn ($prefix) => str_starts_with($path, $prefix))) {
             throw new RuntimeException('Unsafe agency media reference.');
@@ -162,7 +179,7 @@ final class TenantBackupRecovery
         $path = $this->directory($id);
         $manifest = json_decode(file_get_contents($path.'/manifest.json'), true, 512, JSON_THROW_ON_ERROR);
         if ($manifest['format'] !== 1 || $manifest['id'] !== $id || $manifest['agency_id'] !== $tenant->agency_id
-            || $manifest['tenant_id'] !== $tenant->id || ! in_array((int) $manifest['schema_version'], [1, 2], true)
+            || $manifest['tenant_id'] !== $tenant->id || ! in_array((int) $manifest['schema_version'], [1, 2, 3, 4, 5], true)
             || ! hash_equals($manifest['database_sha256'], hash_file('sha256', $path.'/database.dump'))
             || ! hash_equals($manifest['media_sha256'], hash_file('sha256', $path.'/media.tar'))) {
             throw new RuntimeException('Backup scope or checksum verification failed.');

@@ -34,7 +34,7 @@ final class TenantDataVerification
             $columns = $tenant->prepare("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?");
             $columns->execute([$table]);
             foreach ($columns->fetchAll(PDO::FETCH_COLUMN) as $column) {
-                $kind = in_array($column, ['created_by', 'updated_by', 'actor_id', 'actor_user_id', 'author_id'], true) ? 'user'
+                $kind = in_array($column, ['created_by', 'updated_by', 'actor_id', 'actor_user_id', 'author_id', 'connected_by_user_id', 'initiated_by_user_id', 'user_id'], true) ? 'user'
                     : (in_array($column, ['membership_id', 'assigned_membership_id', 'responsible_id'], true) ? 'member' : null);
                 if ($kind === null) {
                     continue;

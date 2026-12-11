@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Http\Controllers;
 
+use App\Modules\Bookings\Contracts\EventLinks;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
@@ -18,10 +19,11 @@ use App\Modules\MediaAndGalleries\Models\GallerySubject;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Repositories\EloquentGalleryAccess;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaDeliveryService;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase;
+use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -114,9 +116,9 @@ final class GalleryManagementController
         foreach ($galleryModels as $gallery) {
             /** @var Gallery $gallery */
             $galleryId = (string) $gallery->id;
-            $activeCollection = $collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace);
+            $activeCollection = $recognitionEnabled ? $collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace) : null;
             $generation = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
-            $counts = $indexing->galleryStateCounts($agencyId, $galleryId, $generation);
+            $counts = $recognitionEnabled ? $indexing->galleryStateCounts($agencyId, $galleryId, $generation) : $this->emptyIndexingCounts();
             $cover = $coversByGallery[$galleryId] ?? null;
 
             $items[] = $this->formatGallerySummary(
@@ -150,6 +152,7 @@ final class GalleryManagementController
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:2', 'max:200'],
             'event_date' => ['nullable', 'date'],
+            'event_id' => ['nullable', 'uuid'],
             'full_gallery_enabled' => ['nullable', 'boolean'],
             'face_recognition_enabled' => ['nullable', 'boolean'],
             'biometric_indexing_authorized' => ['nullable', 'boolean'],
@@ -157,13 +160,16 @@ final class GalleryManagementController
             'expires_at' => ['nullable', 'date', 'after:now'],
         ]);
 
+        if (! empty($validated['event_id'])) {
+            app(EventLinks::class)->assertAccessible($actor, $validated['event_id']);
+        }
         $agencyId = $actor->agencyReference;
         $title = trim((string) $validated['title']);
         $slug = $this->uniqueSlugForAgency($agencyId, $title);
 
         $gallery = Gallery::query()->create([
             'agency_id' => $agencyId,
-            'event_id' => null,
+            'event_id' => $validated['event_id'] ?? null,
             'title' => $title,
             'event_date' => isset($validated['event_date']) ? CarbonImmutable::parse((string) $validated['event_date'])->startOfDay() : null,
             'slug' => $slug,
@@ -226,10 +232,10 @@ final class GalleryManagementController
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
         $namespace = $this->defaultCollectionNamespace($providerName);
-        $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
-        $generation = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
-        $counts = $indexing->galleryStateCounts($agencyId, (string) $galleryModel->id, $generation);
         $recognitionEnabled = config('face_recognition.enabled') === true;
+        $activeCollection = $recognitionEnabled ? $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace) : null;
+        $generation = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
+        $counts = $recognitionEnabled ? $indexing->galleryStateCounts($agencyId, (string) $galleryModel->id, $generation) : $this->emptyIndexingCounts();
 
         $grantModels = GalleryGrant::query()
             ->where('agency_id', $agencyId)
@@ -265,6 +271,7 @@ final class GalleryManagementController
                     indexingStatus: $this->deriveIndexingStatus($recognitionEnabled, $galleryModel, $counts),
                     activeGrants: $activeGrants,
                 ),
+                'local_uploads_enabled' => config('media.local_uploads.enabled') === true && (! config('tenancy.enabled') || MediaDatabase::tenantEnabled()),
                 'google_drive_enabled' => config('media.google_drive.enabled') === true,
                 'google_drive_connected' => $driveConnected,
                 'face_recognition_module_enabled' => $recognitionEnabled,
@@ -295,6 +302,7 @@ final class GalleryManagementController
         $validated = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'min:2', 'max:200'],
             'event_date' => ['sometimes', 'nullable', 'date'],
+            'event_id' => ['sometimes', 'nullable', 'uuid'],
             'full_gallery_enabled' => ['sometimes', 'boolean'],
             'face_recognition_enabled' => ['sometimes', 'boolean'],
             'biometric_indexing_authorized' => ['sometimes', 'boolean'],
@@ -302,6 +310,13 @@ final class GalleryManagementController
             'expires_at' => ['sometimes', 'nullable', 'date'],
         ]);
 
+        abort_if(in_array($galleryModel->status, ['archived', 'deleted'], true), 409, 'Restore this gallery before changing its settings.');
+        if (array_key_exists('event_id', $validated) && $validated['event_id'] !== $galleryModel->event_id) {
+            if ($validated['event_id'] !== null) {
+                app(EventLinks::class)->assertAccessible($actor, $validated['event_id']);
+            }
+            $galleryModel->event_id = $validated['event_id'];
+        }
         if (isset($validated['title'])) {
             $galleryModel->title = trim((string) $validated['title']);
         }
@@ -384,7 +399,7 @@ final class GalleryManagementController
 
         $providerName = (string) config('face_recognition.provider', 'sightradar');
         $namespace = $this->defaultCollectionNamespace($providerName);
-        $activeCollection = $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace);
+        $activeCollection = config('face_recognition.enabled') === true ? $collections->findActiveCollection($agencyId, (string) $galleryModel->id, $providerName, $namespace) : null;
 
         $statesByAssetVersion = [];
         if ($activeCollection !== null && $assetIds !== []) {
@@ -667,6 +682,7 @@ final class GalleryManagementController
             return response()->json(['message' => 'Gallery was not found.'], 404);
         }
 
+        abort_if(in_array($galleryModel->status, ['archived', 'deleted'], true), 409, 'Restore this gallery before publishing.');
         if ($targetStatus === 'published' && $galleryModel->expires_at !== null && $galleryModel->expires_at->isPast()) {
             return response()->json(['message' => 'Expired galleries cannot be published.'], 422);
         }
@@ -777,6 +793,8 @@ final class GalleryManagementController
             'id' => (string) $gallery->id,
             'title' => (string) $gallery->title,
             'event_date' => $gallery->event_date?->toDateString(),
+            'event_id' => $gallery->event_id,
+            'lifecycle_generation' => (int) $gallery->lifecycle_generation,
             'slug' => (string) $gallery->slug,
             'status' => (string) $gallery->status,
             'access_policy' => (string) $gallery->access_policy,
@@ -808,6 +826,12 @@ final class GalleryManagementController
             'expires_at' => $gallery->expires_at?->toIso8601String(),
             'created_at' => $gallery->created_at?->toIso8601String(),
         ];
+    }
+
+    /** @return array<string,int> */
+    private function emptyIndexingCounts(): array
+    {
+        return ['pending' => 0, 'processing' => 0, 'indexed' => 0, 'no_faces' => 0, 'rejected_quality' => 0, 'failed' => 0, 'reconciliation_required' => 0];
     }
 
     private function humanIndexingStatus(string $indexingStatus): string

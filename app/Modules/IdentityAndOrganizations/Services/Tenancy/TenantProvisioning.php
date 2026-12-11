@@ -171,7 +171,7 @@ final class TenantProvisioning
         $migration->exec('GRANT CONNECT ON DATABASE "'.$tenant->database_name.'" TO "'.$role.'"');
         $migration->exec('GRANT USAGE ON SCHEMA public TO "'.$role.'"');
         foreach ([...TableOwnership::forSchema((int) $tenant->schema_version), 'tenant_business_audit_events', 'tenant_audit_outbox'] as $table) {
-            $privileges = $table === 'finance_receipt_sequences' ? 'SELECT, INSERT, UPDATE' : (($table === 'tenant_business_audit_events' || in_array($table, TableOwnership::PAYMENTS, true)) ? 'SELECT, INSERT' : 'SELECT, INSERT, UPDATE, DELETE');
+            $privileges = $table === 'finance_receipt_sequences' ? 'SELECT, INSERT, UPDATE' : (($table === 'tenant_business_audit_events' || in_array($table, [...TableOwnership::PAYMENTS, ...TableOwnership::CASHBOOK, 'workforce_task_history', 'workforce_task_documents'], true)) ? 'SELECT, INSERT' : ($table === 'workforce_tasks' ? 'SELECT, INSERT, UPDATE' : 'SELECT, INSERT, UPDATE, DELETE'));
             $migration->exec('REVOKE ALL ON TABLE public."'.$table.'" FROM "'.$role.'"');
             $migration->exec('GRANT '.$privileges.' ON TABLE public."'.$table.'" TO "'.$role.'"');
         }
