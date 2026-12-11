@@ -203,6 +203,21 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/pixera-dev
           printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+          # SSH connectivity diagnostics
+          echo "Connection attempt time:"
+          date -u
+
+          echo "Runner public IP:"
+          curl -4 -fsS --max-time 10 https://api.ipify.org || true
+          echo
+
+          test "$DEV_HOST" = "189.72.188.110" || { echo "Incorrect DEV_SSH_HOST"; exit 1; }
+
+          echo "Testing SSH port:"
+          nc -vz -w 10 "$DEV_HOST" 22 || true
+
+          # Connect to Hostinger VPS
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ConnectionAttempts=3 "pixera-dev@$DEV_HOST" 'bash -se' <<'REMOTE'
           set -euo pipefail
           test "$(whoami)" = pixera-dev
@@ -216,9 +231,6 @@ jobs:
           git ls-remote --exit-code origin refs/heads/development >/dev/null
           echo "Read-only development SSH preflight passed."
           REMOTE
-      - name: Remove runner SSH key
-        if: always()
-        run: rm -f ~/.ssh/pixera-dev ~/.ssh/known_hosts
 
   deploy:
     needs: [deployment-preflight]
