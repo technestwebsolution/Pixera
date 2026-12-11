@@ -2,10 +2,8 @@ name: Pixera CI
 
 on:
   push:
-  #   branches: [richa, brijesh, feature, development, main, master]
-  # pull_request:
-  #   branches: [richa, brijesh, feature, development, main, master]
-
+    branches:
+      - main
 permissions:
   contents: read
 
