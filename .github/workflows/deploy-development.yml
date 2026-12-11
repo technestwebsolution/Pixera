@@ -274,7 +274,7 @@ jobs:
           incoming="$HOME/$2"
           export RUN_MIGRATIONS="$3"
           case "$RUN_MIGRATIONS" in true|false) ;; *) exit 1 ;; esac
-          app=/home/pixera-dev/htdocs/dev.pixera.in
+          app=/var/www/pixera/pixera-dev/current
           test "$(whoami)" = pixera-dev
           cd "$app"
           test "$(pwd -P)" = "$app"
