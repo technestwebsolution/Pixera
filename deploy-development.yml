@@ -1,0 +1,27 @@
+name: Pixera Development CI/CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_migrations:
+        description: Run pending development database migrations
+        type: boolean
+        required: true
+        default: false
+      resume_failed_deployment:
+        description: Resume an interrupted development deployment
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  registration:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prevent deployment from main
+        run: |
+          echo "Select development branch to deploy."
+          exit 1
