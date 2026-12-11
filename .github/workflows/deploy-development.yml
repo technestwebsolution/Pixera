@@ -186,7 +186,7 @@ jobs:
 
   deployment-preflight:
     needs: [backend-quality, postgres-quality, frontend-quality]
-    if: github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/development' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: development
@@ -222,7 +222,7 @@ jobs:
 
   deploy:
     needs: [deployment-preflight]
-    if: github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch' && vars.DEV_DEPLOY_ENABLED == 'true'
+    if: github.ref == 'refs/heads/development' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEV_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -263,7 +263,7 @@ jobs:
         env:
           DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
           DEPLOY_SHA: ${{ github.sha }}
-          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          RUN_MIGRATIONS: ${{ (github.event_name == 'push' || inputs.run_migrations == true) && 'true' || 'false' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/pixera-dev -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
