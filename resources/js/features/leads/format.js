@@ -1,14 +1,13 @@
 export const stages = ['new', 'contacted', 'meeting', 'quoted', 'won', 'lost'];
 export const label = value => value ? value.replaceAll('_', ' ').replace(/^./, character => character.toUpperCase()) : '—';
 export const leadPath = path => /^\/leads(?:\/(?:follow-ups|[0-9a-f-]{36}))?(?:\?[^#]*)?$/.test(path || '');
-export function amount(value, currency) {
-    return value == null ? '—' : currency + ' ' + value;
+export function amount(value) {
+    return value == null ? '—' : '₹' + value;
 }
-export function minorAmount(value, currency) {
+export function minorAmount(value) {
     if (value == null) return '—';
-    if (currency === 'JPY') return amount(String(value), currency);
     const digits = String(value).padStart(3, '0');
-    return amount(digits.slice(0, -2) + '.' + digits.slice(-2), currency);
+    return '₹' + digits.slice(0, -2) + '.' + digits.slice(-2);
 }
 export function followStatus(date, today) {
     if (!date) return 'Not scheduled';

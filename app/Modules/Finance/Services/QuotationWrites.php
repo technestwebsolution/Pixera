@@ -15,11 +15,14 @@ final class QuotationWrites
     private function fields(array $input, array $contacts = []): array
     {
         $d = $input['definition'];
+        $d['currency'] = 'INR';
+        $d['payments'] = [];
+        $d['payment_mode'] = 'percent';
         $t = $this->calculator->calculate($d);
 
         $contact = $contacts['client'] ?? $contacts['lead'] ?? [];
 
-        return ['client_name' => $contact['name'] ?? null, 'contact_search' => mb_strtolower(implode(' ', array_filter([$contact['name'] ?? null, $contact['phone'] ?? null, $contact['email'] ?? null]))), 'title' => $d['title'], 'currency' => $d['currency'], 'event_date' => $d['event_date'] ?? null, 'valid_until' => $d['valid_until'] ?? null, 'definition' => json_encode($d), 'totals' => json_encode($t), 'total_minor' => $t['total_minor'], 'client_id' => $input['client_id'] ?? null, 'lead_id' => $input['lead_id'] ?? null];
+        return ['client_name' => $contact['name'] ?? null, 'contact_search' => mb_strtolower(implode(' ', array_filter([$contact['name'] ?? null, $contact['phone'] ?? null, $contact['email'] ?? null]))), 'title' => $d['title'], 'currency' => 'INR', 'event_date' => $d['event_date'] ?? null, 'valid_until' => $d['valid_until'] ?? null, 'definition' => json_encode($d), 'totals' => json_encode($t), 'total_minor' => $t['total_minor'], 'client_id' => $input['client_id'] ?? null, 'lead_id' => $input['lead_id'] ?? null];
     }
 
     private function checkDocument(MemberContext $actor, array $definition): void

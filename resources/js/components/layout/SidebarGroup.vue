@@ -9,22 +9,20 @@ defineProps({
 defineEmits(['toggle', 'navigate']);
 </script>
 <template>
-    <section class="studio-nav-group">
+    <section v-if="!collapsed || group.items.length" class="studio-nav-group" :aria-label="collapsed ? group.label : undefined">
         <UiButton
+            v-if="!collapsed"
             variant="ghost"
             type="button"
             class="studio-group-toggle"
             :aria-expanded="expanded"
             :aria-controls="'studio-group-'+group.label"
-            :title="collapsed?group.label:undefined"
             @click="$emit('toggle')"
         >
-            <span v-if="!collapsed">{{group.label}}</span>
-            <span v-else class="studio-group-abbreviation" aria-hidden="true">{{group.label==='AI'?'AI':group.label.slice(0,1)}}</span>
-            <AppIcon v-if="!collapsed" name="chevron" :class="{'is-collapsed':!expanded}"/>
-            <span v-if="collapsed" class="sr-only">{{group.label}}</span>
+            <span>{{ group.label }}</span>
+            <AppIcon name="chevron" :class="{'is-collapsed': !expanded}" />
         </UiButton>
-        <div v-show="expanded" :id="'studio-group-'+group.label">
+        <div v-show="collapsed || expanded" :id="'studio-group-'+group.label">
             <span
                 v-for="link in group.items"
                 :key="link.label"

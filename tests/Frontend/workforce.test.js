@@ -14,9 +14,9 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-test('all seven routed pages render their active tab and call only the selected scoped endpoint', async () => {
+test('all routed pages render their active tab and call only the selected scoped endpoint', async () => {
     const { default: Layout } = await server.ssrLoadModule('/resources/js/features/workforce/WorkforceLayout.vue');
-    const endpoints = ['crew/schedule?', 'crew/day?', 'crew/requests', 'attendance/today',
+    const endpoints = ['crew/schedule?', 'crew/day?', 'attendance/today',
         'attendance/month?', 'leave?', 'holidays?'];
     for (const [index, [page, definition]] of Object.entries(workforcePages).entries()) {
         const calls = [];

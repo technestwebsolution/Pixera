@@ -7,43 +7,61 @@ import { routePermissions, workspacePath, workspacePermission } from '../feature
 export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate = () => {} }) {
     const page = ref(initialPath);
     const user = ref(null);
-    const agencies = ref([]);
     const dashboard = ref(null);
     const checking = ref(enabled);
     const busy = ref(false);
     const notice = ref('');
     const error = ref('');
-    const agencyError = ref('');
     const logoutFailed = ref(false);
     let epoch = 0;
     function go(path) { page.value = path; onNavigate(path); }
-    function clear() { user.value = null; agencies.value = []; dashboard.value = null; }
+    function clear() { user.value = null; dashboard.value = null; }
     function deny(failure) {
         error.value = failure.message;
         if ([401, 419].includes(failure.status)) { clear(); go('/login'); return true; }
         return false;
     }
-    async function fetchAgencies(ticket) {
+    async function activateSingleAgency(ticket, path = '/dashboard', allowRecovery = true) {
         busy.value = true;
+        checking.value = true;
         dashboard.value = null;
-        agencies.value = [];
-        agencyError.value = '';
         try {
             const response = await api.agencies();
-            if (ticket === epoch) agencies.value = response.data;
+            if (ticket !== epoch) return;
+            const candidates = Array.isArray(response.data) ? response.data : [];
+            if (candidates.length !== 1) {
+                clear();
+                error.value = candidates.length === 0
+                    ? 'No active studio membership is available. Contact your studio administrator.'
+                    : 'Your account is linked to multiple studios. Contact an administrator.';
+                go('/login');
+                return;
+            }
+            await api.selectAgency(candidates[0].id);
+            const identity = await api.me();
+            if (ticket === epoch) await fetchDashboard(ticket, path === '/agencies' ? '/dashboard' : path, identity.data.workspace, allowRecovery);
         } catch (failure) {
             if (ticket !== epoch) return;
-            if (!deny(failure)) agencyError.value = failure.message;
-        } finally { if (ticket === epoch) busy.value = false; }
+            if (!deny(failure)) {
+                clear();
+                error.value = failure.message;
+                go('/login');
+            }
+        } finally {
+            if (ticket === epoch) {
+                busy.value = false;
+                checking.value = false;
+            }
+        }
     }
-    async function fetchDashboard(ticket, path = '/dashboard', workspace = null) {
+    async function fetchDashboard(ticket, path = '/dashboard', workspace = null, allowRecovery = true) {
         checking.value = true;
         dashboard.value = null;
         try {
             if (workspace) {
                 path = workspacePath(path, workspace.capabilities || [], workspace.workforce_enabled !== false, workspace.quotations_enabled !== false);
                 if (path !== '/dashboard' || workspace.onboarding) {
-                    if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); if (path === '/agencies') await fetchAgencies(ticket); }
+                    if (ticket === epoch) { dashboard.value = { user: user.value, ...workspace }; go(path); }
                     return;
                 }
             }
@@ -51,7 +69,14 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             if (ticket === epoch) { dashboard.value = response.data; go('/dashboard'); }
         } catch (failure) {
             if (ticket !== epoch) return;
-            if (!deny(failure)) { go('/agencies'); await fetchAgencies(ticket); }
+            if (deny(failure)) return;
+            if (allowRecovery && failure.status === 403) {
+                await activateSingleAgency(ticket, path, false);
+                return;
+            }
+            clear();
+            error.value = failure.message;
+            go('/login');
         } finally { if (ticket === epoch) checking.value = false; }
     }
     async function restore(path = page.value) {
@@ -66,8 +91,8 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
             const response = await api.me();
             if (ticket !== epoch) return;
             user.value = response.data.user;
-            if (response.data.context && path !== '/agencies') await fetchDashboard(ticket, path, response.data.workspace);
-            else { go('/agencies'); await fetchAgencies(ticket); }
+            if (response.data.context) await fetchDashboard(ticket, path === '/agencies' ? '/dashboard' : path, response.data.workspace);
+            else await activateSingleAgency(ticket, path);
         } catch (failure) {
             if (ticket !== epoch) return;
             clear();
@@ -81,29 +106,8 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         user.value = identity;
         error.value = '';
         notice.value = '';
-        go('/agencies');
-        await fetchAgencies(ticket);
-    }
-    async function selectAgency(id) {
-        if (busy.value) return;
-        const ticket = ++epoch;
-        busy.value = true;
-        dashboard.value = null;
-        error.value = '';
-        try {
-            await api.selectAgency(id);
-            if (ticket === epoch) {
-                const identity = await api.me();
-                if (ticket === epoch) await fetchDashboard(ticket, '/dashboard', identity.data.workspace);
-            }
-        } catch (failure) { if (ticket === epoch) deny(failure); }
-        finally { if (ticket === epoch) busy.value = false; }
-    }
-    async function switchAgency() {
-        const ticket = ++epoch;
-        error.value = '';
-        go('/agencies');
-        await fetchAgencies(ticket);
+        go('/dashboard');
+        await activateSingleAgency(ticket);
     }
     async function logout() {
         const ticket = ++epoch;
@@ -138,6 +142,6 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
     }
     function registered() { navigate('/login'); notice.value = 'Your studio account was created. Verify your email before signing in. Use Verify email to request another link if needed.'; }
     function dispose() { epoch++; }
-    return { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
-        restore, authenticated, selectAgency, switchAgency, logout, navigate, registered, dispose };
+    return { page, user, dashboard, checking, busy, notice, error, logoutFailed,
+        restore, authenticated, logout, navigate, registered, dispose };
 }

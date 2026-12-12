@@ -22,7 +22,7 @@ async function submit() {
     }
     busy.value = true;
     try {
-        await props.api.register({ ...form, phone: form.phone || null });
+        await props.api.register(form);
         emit('registered');
     } catch (error) {
         message.value = error.message;
@@ -50,7 +50,7 @@ async function submit() {
                     <TextInput id="register-full_name" v-model="form.full_name" label="Full name" autocomplete="name" required :error="errors.full_name" :disabled="busy" />
                     <TextInput id="register-agency_name" v-model="form.agency_name" label="Studio / Agency name" autocomplete="organization" required :error="errors.agency_name" :disabled="busy" />
                     <TextInput id="register-email" v-model="form.email" label="Email address" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required :error="errors.email" :disabled="busy" />
-                    <TextInput id="register-phone" v-model="form.phone" label="Phone number (optional)" type="tel" autocomplete="tel" :error="errors.phone" :disabled="busy" />
+                    <TextInput id="register-phone" v-model="form.phone" label="Phone number" type="tel" autocomplete="tel" required :error="errors.phone" :disabled="busy" />
                     <PasswordInput id="register-password" v-model="form.password" autocomplete="new-password" required :error="errors.password" :disabled="busy" />
                     <p class="muted password-help">Use at least 12 characters, up to 72 bytes. Email ownership is not verified by account creation.</p>
                     <PasswordInput id="register-password_confirmation" v-model="form.password_confirmation" label="Confirm password" autocomplete="new-password" required :error="errors.password_confirmation" :disabled="busy" />

@@ -32,7 +32,7 @@ beforeEach(function (): void {
 function studioRegistration(array $overrides = []): array
 {
     return array_replace(['full_name' => 'Synthetic Owner', 'agency_name' => 'Synthetic Studio', 'email' => 'owner@example.test',
-        'phone' => null, 'password' => 'synthetic-long-password', 'password_confirmation' => 'synthetic-long-password'], $overrides);
+        'phone' => '+919876543210', 'password' => 'synthetic-long-password', 'password_confirmation' => 'synthetic-long-password'], $overrides);
 }
 
 function registerVerifiedStudio(string $email = 'owner@example.test'): array

@@ -14,7 +14,7 @@ const props=defineProps({
     });
 const page=ref(1),image=ref(''),error=ref('');
 let generation=0;
-const properties=computed(()=>['client.name','client.phone','client.email','title','event_date','valid_until','number','package_price','subtotal','discount','tax','total','amount_words','deliverables','terms','custom_text',...props.definition.services.flatMap((r,i)=>['quantity','rate','amount','description'].map(k=>'services.'+i+'.'+k)),...props.definition.payments.map((r,i)=>'payments.'+i+'.amount')]);
+const properties=computed(()=>['client.name','client.phone','client.email','title','event_date','valid_until','number','package_price','subtotal','discount','tax','total','amount_words','deliverables','terms','custom_text',...props.definition.services.flatMap((r,i)=>['quantity','rate','amount','description'].map(k=>'services.'+i+'.'+k))]);
 watch(()=>[props.document?.id,page.value],async()=>{
         const ticket=++generation;
         if(!props.document)return;

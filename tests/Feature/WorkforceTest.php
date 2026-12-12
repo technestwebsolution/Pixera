@@ -37,7 +37,7 @@ function selectWorkforceAgency($test): void
 }
 
 test('seven guarded browser pages accept direct access only after agency selection', function (): void {
-    $paths = ['/crew', '/crew/one-day', '/crew/freelancer-requests', '/crew/attendance',
+    $paths = ['/crew', '/crew/one-day', '/crew/attendance',
         '/crew/attendance/month', '/crew/attendance/leave', '/crew/attendance/holidays'];
     foreach ($paths as $path) {
         $this->getJson($path)->assertUnauthorized();
@@ -54,7 +54,6 @@ test('gated schedule returns the exact calendar window and rejects a stale agenc
     $this->getJson('/api/v1/workforce/crew/schedule?date=2026-12-29')->assertOk()
         ->assertJsonCount(14, 'data.dates')->assertJsonPath('data.dates.13', '2027-01-11')->assertJsonPath('data.bookings_available', false);
     $this->getJson('/api/v1/workforce/crew/day?date=2026-12-29')->assertOk()->assertJsonCount(1, 'data.dates');
-    $this->getJson('/api/v1/workforce/crew/requests')->assertOk()->assertJsonPath('data.waiting_count', null);
     $this->withHeader('X-Pixera-Agency', 'invalid')->getJson('/api/v1/workforce/attendance/today')->assertConflict();
     DB::table('agency_role_permissions')->where('agency_id', $this->agency)->where('permission_key', 'crew.view')->delete();
     $this->withHeader('X-Pixera-Agency', $this->agency)->getJson('/crew')->assertForbidden();
@@ -199,7 +198,7 @@ test('disabled Workforce exposes only authenticated agency shells without readin
     config(['workforce.enabled' => false]);
     DB::enableQueryLog();
     DB::flushQueryLog();
-    foreach (['/crew', '/crew/one-day', '/crew/freelancer-requests', '/crew/attendance',
+    foreach (['/crew', '/crew/one-day', '/crew/attendance',
         '/crew/attendance/month', '/crew/attendance/leave', '/crew/attendance/holidays'] as $path) {
         $this->get($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
     }

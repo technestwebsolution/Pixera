@@ -1,7 +1,6 @@
 export const workforcePages = {
     '/crew': { label: 'Big dates', permission: 'crew.view' },
     '/crew/one-day': { label: 'One day', permission: 'crew.view' },
-    '/crew/freelancer-requests': { label: 'Freelancer requests', permission: 'crew.requests.view' },
     '/crew/attendance': { label: 'Today', permission: 'attendance.view' },
     '/crew/attendance/month': { label: 'Month', permission: 'attendance.view' },
     '/crew/attendance/leave': { label: 'Leave', permission: 'leave.view' },

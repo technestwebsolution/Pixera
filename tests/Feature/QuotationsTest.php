@@ -24,7 +24,7 @@ beforeEach(function (): void {
     Route::middleware(['api', 'web'])->prefix('api/v1/leads')->group(app_path('Modules/CRM/Routes/api.php'));
     Route::middleware(['api', 'web'])->prefix('api/v1/quotations')->group(app_path('Modules/Finance/Routes/api.php'));
     Route::middleware('web')->group(app_path('Modules/Finance/Routes/web.php'));
-    (new RegisterAgency)->execute(['full_name' => 'Synthetic Quote Admin', 'agency_name' => 'Synthetic Quote Studio', 'email' => 'quote-admin@example.test', 'password' => 'synthetic-quote-password']);
+    (new RegisterAgency)->execute(['full_name' => 'Synthetic Quote Admin', 'agency_name' => 'Synthetic Quote Studio', 'email' => 'quote-admin@example.test', 'phone' => '+919876543210', 'password' => 'synthetic-quote-password']);
     $this->quoteUser = User::where('email', 'quote-admin@example.test')->firstOrFail();
     $this->quoteUser->forceFill(['email_verified_at' => now()])->save();
     $this->quoteMember = AgencyMembership::where('user_id', $this->quoteUser->id)->firstOrFail();
@@ -63,7 +63,7 @@ test('draft pricing rejects invalid financial input', function (array $input) {
     $this->postJson('/api/v1/quotations', ['definition' => quoteDefinition($input), 'request_key' => (string) Str::uuid()])->assertUnprocessable();
     $this->assertDatabaseCount('finance_quotations', 0);
 })->with([
-    [['package_price' => '-1']], [['discount' => '101']], [['tax_rate' => '101']], [['discount_mode' => 'percent', 'discount' => '100.01']], [['pricing_mode' => 'lines', 'services' => [['title' => 'Bad', 'quantity' => '1.0001', 'rate' => '2']]]], [['currency' => 'JPY', 'package_price' => '1.01']], [['total_minor' => 1]], [['services' => [['title' => 'Bad', 'quantity' => '1', 'rate' => '1', 'agency_id' => 'foreign']]]],
+    [['package_price' => '-1']], [['discount' => '101']], [['tax_rate' => '101']], [['discount_mode' => 'percent', 'discount' => '100.01']], [['pricing_mode' => 'lines', 'services' => [['title' => 'Bad', 'quantity' => '1.0001', 'rate' => '2']]]], [['currency' => 'USD', 'package_price' => '1.01']], [['total_minor' => 1]], [['services' => [['title' => 'Bad', 'quantity' => '1', 'rate' => '1', 'agency_id' => 'foreign']]]],
 ]);
 test('draft creation numbering idempotency and updates use authoritative totals', function () {
     $input = ['definition' => quoteDefinition(), 'request_key' => (string) Str::uuid()];
@@ -75,11 +75,10 @@ test('draft creation numbering idempotency and updates use authoritative totals'
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(['package_price' => '125']), 'expected_revision' => 1])->assertOk()->assertJsonPath('data.total_minor', 12500);
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(), 'expected_revision' => 1])->assertConflict();
 });
-test('incomplete schedules save only as drafts', function () {
+test('payment schedules are not required for issuance', function () {
     quotePdfReady($this);
     $q = newQuote($this, ['definition' => quoteDefinition(['payments' => []])]);
-    $this->postJson('/api/v1/quotations/'.$q['id'].'/transition', ['action' => 'send', 'expected_revision' => 1])->assertUnprocessable()->assertJsonValidationErrors('payments');
-    $this->assertDatabaseCount('finance_quote_revisions', 0);
+    $this->postJson('/api/v1/quotations/'.$q['id'].'/transition', ['action' => 'send', 'expected_revision' => 1])->assertOk();
 });
 test('issued revisions are immutable with client snapshots and exact manual decisions', function () {
     quotePdfReady($this);
@@ -107,9 +106,9 @@ test('PDF generation returns a real selectable Unicode document behind authoriza
 });
 test('quotation listing is scoped searchable paginated and keeps currencies separate', function () {
     newQuote($this, ['definition' => quoteDefinition(['title' => 'Find Synthetic', 'currency' => 'INR'])]);
-    newQuote($this, ['definition' => quoteDefinition(['currency' => 'USD', 'package_price' => '200'])]);
+    newQuote($this, ['definition' => quoteDefinition(['package_price' => '200'])]);
     $this->getJson('/api/v1/quotations?search=Find')->assertJsonPath('data.total', 1);
-    $this->getJson('/api/v1/quotations/summary')->assertJsonCount(2, 'data.open');
+    $this->getJson('/api/v1/quotations/summary')->assertJsonCount(1, 'data.open');
     $this->getJson('/api/v1/quotations?sort=unsafe')->assertUnprocessable();
 });
 test('templates sanitize client fields preserve versions and support default lifecycle', function () {

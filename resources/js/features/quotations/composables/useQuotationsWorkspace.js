@@ -81,7 +81,7 @@ export function useQuotationsWorkspace(props,emit){
             if(ticket!==generation)return;
             options.value=settings.data;
             data.value=saved?.data||null;
-            definition.value=saved?structuredClone(saved.data.definition):blankQuotation(settings.data.branding.currency||'INR',new Intl.DateTimeFormat('en-CA',{
+            definition.value=saved?structuredClone(saved.data.definition):blankQuotation('INR',new Intl.DateTimeFormat('en-CA',{
                         timeZone:settings.data.branding.timezone||'UTC',
                         year:'numeric',
                         month:'2-digit',
@@ -121,8 +121,8 @@ export function useQuotationsWorkspace(props,emit){
                     definition.value.event_name=leadRecord.value.event_name||'';
                     definition.value.event_date=leadRecord.value.event_date||null;
                     if(leadRecord.value.value_minor!=null){
-                        definition.value.currency=leadRecord.value.currency;
-                        const scale=leadRecord.value.currency==='JPY'?1n:100n;
+                        definition.value.currency='INR';
+                        const scale=100n;
                         const value=BigInt(leadRecord.value.value_minor);
                         definition.value.package_price=(value/scale).toString()+(scale===100n?'.'+(value%100n).toString().padStart(2,'0'):'');
                     }
@@ -137,7 +137,7 @@ export function useQuotationsWorkspace(props,emit){
                 if(url.value.searchParams.has('mode'))definition.value.pdf_mode=url.value.searchParams.get('mode');
                 if(!saved){
                     const reviewed=source.value.inspection.reviewed_values||{};
-                    for(const key of ['title','currency','event_name','event_date','issue_date','valid_until']){
+                    for(const key of ['title','event_name','event_date','issue_date','valid_until']){
                         if(reviewed[key])definition.value[key]=reviewed[key];
                     }
                     for(const key of ['package_price','discount','tax_rate']){

@@ -45,7 +45,7 @@ const percent=value=>{
 ;
 export function calculateQuotation(d){
     try{
-        const digits=d.currency==='JPY'?0:2;
+        const digits=2;
         const lines=d.services.map(row=>round(decimal(d.pricing_mode==='package'&&(row.quantity==null||row.quantity==='')?'1':row.quantity,3,3)*decimal(d.pricing_mode==='package'&&(row.rate==null||row.rate==='')?'0':row.rate,digits),1000n));
         let subtotal=d.pricing_mode==='package'?decimal(d.package_price,digits):lines.reduce((a,b)=>a+b,0n);
         const discount=d.discount_mode==='percent'?round(subtotal*percent(d.discount),10000n):decimal(d.discount,digits);
@@ -54,27 +54,6 @@ export function calculateQuotation(d){
         const tax=round(discounted*rate,inclusive?10000n+rate:10000n);
         const total=inclusive?discounted:discounted+tax;
         if(subtotal>99999999999n||total>99999999999n)throw Error('Quotation amount exceeds the supported bound.');
-        let sum=0n;
-        const instalments=d.payments.map(row=>{
-                const n=d.payment_mode==='percent'?percent(row.value):decimal(row.value,digits);
-                sum+=n;
-                return d.payment_mode==='percent'?round(total*n,10000n):n;
-            }
-        );
-        const valid=d.payments.length>0&&sum===(d.payment_mode==='percent'?10000n:total);
-        if(valid&&d.payment_mode==='percent'){
-            const last=instalments.length-1;
-            instalments[last]+=total-instalments.reduce((a,b)=>a+b,0n);
-            if(instalments[last]<0n){
-                let debt=-instalments[last];
-                instalments[last]=0n;
-                for(let i=last-1;i>=0&&debt>0n;i--){
-                    const take=debt<instalments[i]?debt:instalments[i];
-                    instalments[i]-=take;
-                    debt-=take;
-                }
-            }
-        }
         return {
             amount_words:quotationWords(total,d.currency),
             subtotal_minor:Number(subtotal),
@@ -83,8 +62,8 @@ export function calculateQuotation(d){
             tax_minor:Number(tax),
             total_minor:Number(total),
             line_amounts:lines.map(Number),
-            instalments:instalments.map(Number),
-            schedule_valid:valid
+            instalments:[],
+            schedule_valid:true
         };
     }
     catch(e){
@@ -93,7 +72,7 @@ export function calculateQuotation(d){
 }
 export function quotationMoney(minor,currency='INR'){
     const value=BigInt(String(minor||0));
-    const digits=currency==='JPY'?0:2;
+    const digits=2;
     const scale=digits?100n:1n;
     let whole=(value/scale).toString();
     if(currency==='INR'&&whole.length>3){
@@ -101,7 +80,7 @@ export function quotationMoney(minor,currency='INR'){
         whole=whole.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+tail;
     }
     else whole=whole.replace(/\B(?=(\d{3})+(?!\d))/g,',');
-    return (currency==='INR'?'₹':currency+' ')+whole+(digits?'.'+(value%100n).toString().padStart(2,'0'):'');
+    return '₹'+whole+(digits?'.'+(value%100n).toString().padStart(2,'0'):'');
 }
 export {quotationPath} from './routes.js';
 function integerWords(n){
@@ -115,7 +94,7 @@ function integerWords(n){
     return '';
 }
 function quotationWords(value,currency){
-    const scale=currency==='JPY'?1n:100n;
+    const scale=100n;
     const text=integerWords(value/scale)+' '+(currency==='INR'?'rupees':currency)+(value%scale?' and '+integerWords(value%scale)+' '+(currency==='INR'?'paise':'minor units'):'')+' only';
     return text[0].toUpperCase()+text.slice(1);
 }
@@ -145,6 +124,5 @@ export function mappingValues(d,contact={},number='Draft'){
             values['services.'+i+'.amount']=money(t.line_amounts[i]);
         }
     );
-    t.instalments.forEach((value,i)=>values['payments.'+i+'.amount']=money(value));
     return values;
 }

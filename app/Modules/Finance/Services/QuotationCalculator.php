@@ -25,7 +25,7 @@ final class QuotationCalculator
 
     public function calculate(array $d, bool $issue = false): array
     {
-        $digits = ($d['currency'] ?? 'INR') === 'JPY' ? 0 : 2;
+        $digits = 2;
         $lines = [];
         $subtotal = 0;
         foreach ($d['services'] ?? [] as $i => $row) {
@@ -49,9 +49,8 @@ final class QuotationCalculator
         $tax = $this->round($discounted * $rate, $inclusive ? 10000 + $rate : 10000);
         $total = $inclusive ? $discounted : $discounted + $tax;
         abort_if($total > self::MAX, 422, 'Quotation amount exceeds the supported bound.');
-        $schedule = $this->schedule($d['payments'] ?? [], $d['payment_mode'] ?? 'percent', $total, $digits, $issue);
 
-        return ['subtotal_minor' => $subtotal, 'discount_minor' => $discount, 'net_minor' => $inclusive ? $discounted - $tax : $discounted, 'tax_minor' => $tax, 'total_minor' => $total, 'line_amounts' => $lines, 'instalments' => $schedule['amounts'], 'schedule_valid' => $schedule['valid'], 'amount_words' => $this->words($total, $digits, $d['currency'] ?? 'INR')];
+        return ['subtotal_minor' => $subtotal, 'discount_minor' => $discount, 'net_minor' => $inclusive ? $discounted - $tax : $discounted, 'tax_minor' => $tax, 'total_minor' => $total, 'line_amounts' => $lines, 'instalments' => [], 'schedule_valid' => true, 'amount_words' => $this->words($total, $digits, 'INR')];
     }
 
     private function percent(string $value, string $field): int
@@ -62,37 +61,6 @@ final class QuotationCalculator
         }
 
         return $n;
-    }
-
-    private function schedule(array $rows, string $mode, int $total, int $digits, bool $issue): array
-    {
-        $values = [];
-        $sum = 0;
-        foreach ($rows as $i => $row) {
-            $n = $mode === 'percent' ? $this->percent($row['value'] ?? '0', 'payments.'.$i.'.value') : $this->decimal($row['value'] ?? '0', $digits, 'payments.'.$i.'.value');
-            $sum += $n;
-            $values[] = $mode === 'percent' ? $this->round($total * $n, 10000) : $n;
-        }
-        $valid = count($rows) > 0 && $sum === ($mode === 'percent' ? 10000 : $total);
-        if ($valid && $mode === 'percent') {
-            $values[count($values) - 1] += $total - array_sum($values);
-            $last = count($values) - 1;
-            if ($values[$last] < 0) {
-                $debt = -$values[$last];
-                $values[$last] = 0;
-                for ($i = $last - 1; $i >= 0 && $debt > 0; $i--) {
-                    $take = min($debt, $values[$i]);
-                    $values[$i] -= $take;
-                    $debt -= $take;
-                }
-            }
-
-        }
-        if ($issue && ! $valid) {
-            throw ValidationException::withMessages(['payments' => 'Before issuance, instalments must total 100% or the grand total.']);
-        }
-
-        return ['amounts' => $values, 'valid' => $valid];
     }
 
     private function integerWords(int $n): string

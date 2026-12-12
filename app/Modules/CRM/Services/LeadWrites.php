@@ -50,13 +50,12 @@ final class LeadWrites
 
     private function fields(MemberContext $actor, array $input, ?object $old = null): array
     {
-        $data = array_intersect_key($input, array_flip(['name', 'phone', 'email', 'event_name', 'event_date', 'currency', 'source_id', 'assigned_membership_id', 'notes']));
+        $data = array_intersect_key($input, array_flip(['name', 'phone', 'email', 'event_name', 'event_date', 'source_id', 'assigned_membership_id', 'notes']));
         if (array_key_exists('estimated_value', $input)) {
-            $currency = $input['currency'] ?? $old?->currency;
-            $data['value_minor'] = LeadMoney::minor($input['estimated_value'], $currency);
-            $data['currency'] = $data['value_minor'] === null ? null : $currency;
-        } elseif (isset($input['currency']) && $old?->value_minor !== null && $input['currency'] !== $old->currency) {
-            throw ValidationException::withMessages(['estimated_value' => 'Supply the value explicitly when changing currency.']);
+            $data['value_minor'] = LeadMoney::minor($input['estimated_value'], 'INR');
+            $data['currency'] = $data['value_minor'] === null ? null : 'INR';
+        } elseif ($old?->value_minor !== null) {
+            $data['currency'] = 'INR';
         }
         if (array_key_exists('source_id', $input)) {
             $data['source_name'] = $input['source_id'] === null ? null
@@ -90,7 +89,7 @@ final class LeadWrites
             $this->activity($actor, $id, 'created');
             if (! empty($input['follow_up_date'])) {
                 $this->authorize($actor, 'leads.follow-ups.manage');
-                $this->newFollowUp($actor, $id, $input['follow_up_date']);
+                $this->newFollowUp($actor, $id, $input['follow_up_date'], $input['follow_up_time'] ?? null);
             }
 
             return $id;
@@ -152,10 +151,10 @@ final class LeadWrites
             'outcome_at' => in_array($input['stage'], ['won', 'lost'], true) ? now('UTC') : null];
     }
 
-    private function newFollowUp(MemberContext $actor, string $id, string $date): void
+    private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null): void
     {
         DB::table('crm_lead_follow_ups')->insert(['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference,
-            'lead_id' => $id, 'due_date' => $date, 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
+            'lead_id' => $id, 'due_date' => $date, 'due_time' => $time, 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
         $this->activity($actor, $id, 'follow_up_scheduled');
     }
 
@@ -164,12 +163,12 @@ final class LeadWrites
         $query = DB::table('crm_lead_follow_ups')->where('agency_id', $actor->agencyReference)->where('lead_id', $lead->id)->where('status', 'active');
         if ($operation === 'schedule') {
             abort_if((clone $query)->exists(), 409, 'Reschedule or finish the current follow-up.');
-            $this->newFollowUp($actor, $lead->id, $input['due_date']);
+            $this->newFollowUp($actor, $lead->id, $input['due_date'], $input['due_time'] ?? null);
 
             return;
         }
         abort_unless((clone $query)->where('id', $followId)->exists(), 404);
-        $changes = $operation === 'reschedule' ? ['due_date' => $input['due_date']]
+        $changes = $operation === 'reschedule' ? ['due_date' => $input['due_date'], 'due_time' => $input['due_time'] ?? null]
             : ['status' => $operation === 'complete' ? 'completed' : 'cancelled', 'completion_note' => $input['completion_note'] ?? null, 'finished_at' => now('UTC')];
         $query->where('id', $followId)->update($changes + ['updated_at' => now('UTC')]);
     }

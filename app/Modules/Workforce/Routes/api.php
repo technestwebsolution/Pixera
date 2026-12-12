@@ -12,7 +12,6 @@ Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyCont
         foreach ([
             ['get', 'crew/schedule', 'schedule', 'schedule', 'crew.view'],
             ['get', 'crew/day', 'schedule', 'day', 'crew.view'],
-            ['get', 'crew/requests', 'requests', 'requests', 'crew.requests.view'],
             ['get', 'attendance/today', 'today', 'today', 'attendance.view'],
             ['get', 'attendance/month', 'month', 'month', 'attendance.view'],
             ['post', 'attendance/in', 'clock', 'in', 'attendance.record'],

@@ -19,7 +19,7 @@ beforeEach(function (): void {
     Route::middleware(['api', 'web'])->prefix('api/v1')->group(app_path('Modules/IdentityAndOrganizations/Routes/api.php'));
     Route::middleware(['api', 'web'])->prefix('api/v1/leads')->group(app_path('Modules/CRM/Routes/api.php'));
     Route::middleware('web')->group(app_path('Modules/CRM/Routes/web.php'));
-    (new RegisterAgency)->execute(['full_name' => 'Synthetic Lead Admin', 'agency_name' => 'Synthetic Lead Agency', 'email' => 'lead-test@example.test', 'password' => 'synthetic-password-value']);
+    (new RegisterAgency)->execute(['full_name' => 'Synthetic Lead Admin', 'agency_name' => 'Synthetic Lead Agency', 'email' => 'lead-test@example.test', 'phone' => '+919876543210', 'password' => 'synthetic-password-value']);
     $this->actor = User::where('email', 'lead-test@example.test')->firstOrFail();
     $this->actor->forceFill(['email_verified_at' => now()])->save();
     $this->member = AgencyMembership::where('user_id', $this->actor->id)->firstOrFail();
@@ -30,7 +30,7 @@ beforeEach(function (): void {
 
 function leadInput(array $changes = []): array
 {
-    return $changes + ['name' => 'Synthetic Enquiry', 'phone' => '+44 (7700) 900123', 'email' => 'SYNTHETIC@example.test', 'event_name' => 'Synthetic event', 'estimated_value' => '123.45', 'currency' => 'GBP', 'request_key' => (string) Str::uuid()];
+    return $changes + ['name' => 'Synthetic Enquiry', 'phone' => '+44 (7700) 900123', 'email' => 'SYNTHETIC@example.test', 'event_name' => 'Synthetic event', 'estimated_value' => '123.45', 'currency' => 'INR', 'request_key' => (string) Str::uuid()];
 }
 function createTestLead($test, array $changes = []): array
 {
@@ -53,16 +53,16 @@ test('invalid lead input cannot persist protected fields or malformed money', fu
     $this->assertDatabaseCount('crm_leads', 0);
 })->with([
     [['name' => '']], [['phone' => 'mail@example.test']], [['email' => 'bad']], [['estimated_value' => '-1']],
-    [['estimated_value' => '1.234']], [['currency' => null]], [['currency' => 'JPY', 'estimated_value' => '1.20']],
+    [['estimated_value' => '1.234']],
     [['stage' => 'won']], [['agency_id' => 'foreign']], [['assigned_membership_id' => (string) Str::uuid()]],
     [['source_id' => (string) Str::uuid()]],
 ]);
 
 test('early enquiries retain unknown amounts and allow missing contact methods', function (): void {
-    $lead = createTestLead($this, ['phone' => null, 'email' => null, 'estimated_value' => null, 'currency' => null]);
+    $lead = createTestLead($this, ['email' => null, 'estimated_value' => null]);
     expect($lead['estimated_value'])->toBeNull();
-    $jpy = createTestLead($this, ['currency' => 'JPY', 'estimated_value' => '123']);
-    expect($jpy['estimated_value'])->toBe('123');
+    $inr = createTestLead($this, ['estimated_value' => '123']);
+    expect($inr['estimated_value'])->toBe('123.00');
 });
 
 test('scoped sources preserve history and foreign category substitutions fail', function (): void {
@@ -126,18 +126,18 @@ test('archive excludes pipeline and follow-ups and restore retains history', fun
     $this->getJson('/api/v1/leads')->assertOk()->assertJsonPath('data.total', 1);
 });
 
-test('summary keeps currencies separate and uses agency-local follow-up boundaries', function (): void {
+test('summary uses India-only amounts and agency-local follow-up boundaries', function (): void {
     DB::table('agencies')->where('id', $this->agency)->update(['timezone' => 'Asia/Kolkata']);
     $this->travelTo(now('UTC')->setDate(2026, 12, 7)->setTime(20, 0));
     createTestLead($this, ['follow_up_date' => '2026-12-08']);
-    createTestLead($this, ['currency' => 'USD', 'estimated_value' => '2.00']);
+    createTestLead($this, ['estimated_value' => '2.00']);
     $this->getJson('/api/v1/leads/summary')->assertOk()->assertJsonPath('data.open_count', 2)->assertJsonPath('data.due_today', 1)
-        ->assertJsonPath('data.today', '2026-12-08')->assertJsonCount(2, 'data.pipeline');
+        ->assertJsonPath('data.today', '2026-12-08')->assertJsonCount(1, 'data.pipeline');
 });
 
 test('list filters sorting and board pagination stay bounded', function (): void {
     createTestLead($this, ['name' => 'Zeta', 'event_date' => '2027-01-01']);
-    createTestLead($this, ['name' => 'Alpha', 'phone' => null, 'email' => null]);
+    createTestLead($this, ['name' => 'Alpha', 'email' => null]);
     $this->getJson('/api/v1/leads?search=alpha')->assertOk()->assertJsonPath('data.total', 1);
     $this->getJson('/api/v1/leads?stage=lost')->assertOk()->assertJsonPath('data.total', 0);
     $this->getJson('/api/v1/leads?event_from=2027-01-01')->assertOk()->assertJsonPath('data.total', 1);

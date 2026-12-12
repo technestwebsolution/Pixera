@@ -2,13 +2,11 @@
 import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue';
 import LoginPage from './features/auth/pages/LoginPage.vue';
 import RegisterPage from './features/auth/pages/RegisterPage.vue';
-import AgencySelector from './components/auth/AgencySelector.vue';
 import TenantAvailability from './components/layout/TenantAvailability.vue';
 import { computed, ref, reactive, watch } from 'vue';
 import IdentityLifecyclePage from './features/auth/pages/IdentityLifecyclePage.vue';
 import { isLifecyclePath, takeLifecycleProof } from './features/auth/identityLifecycle.js';
 import GuestGalleryPage from './features/guestGallery/pages/GuestGalleryPage.vue';
-import UiCard from './components/ui/UiCard.vue';
 import LoadingIndicator from './components/ui/LoadingIndicator.vue';
 import UiButton from './components/ui/UiButton.vue';
 import { createIdentityApi } from './services/identityApi.js';
@@ -84,8 +82,8 @@ if (driveReturnPath && (driveReturn.has('drive_status') || driveReturn.has('driv
 }
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
     onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
-const { page, user, agencies, dashboard, checking, busy, notice, error, agencyError, logoutFailed,
-    authenticated, selectAgency, switchAgency, logout, navigate, registered } = session;
+const { page, user, dashboard, checking, busy, notice, error, logoutFailed,
+    authenticated, logout, navigate, registered } = session;
 const eventsPath = computed(() => /^\/(?:events|projects)(?:\/|\?|$)/.test(page.value));
 const quotationsPath = computed(() => /^\/quotations(?:\/|\?|$)/.test(page.value));
 const clientsPath = computed(() => /^\/clients(?:\/|\?|$)/.test(page.value));
@@ -114,7 +112,6 @@ const pageTitle = computed(() => {
 });
 watch(page, (current,previous) => { if(isLifecyclePath(previous) && !isLifecyclePath(current)) clearLifecycleProof(); });
 function popState() { if (dirty.value && !window.confirm('Discard unsaved changes?')) { window.history.pushState(null,'',page.value); return; } dirty.value = false; session.restore(window.location.pathname + window.location.search); }
-function safeSwitchAgency() { if (dirty.value && !window.confirm('Discard unsaved changes?')) return; dirty.value = false; switchAgency(); }
 window.addEventListener('popstate', popState);
 onMounted(() => {
     if (!isGuestRoute) {
@@ -138,7 +135,6 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
     <template v-else>
         <p v-if="notice && user && dashboard" class="success-callout" role="status">{{ notice }}</p><div v-if="logoutFailed" class="global-notice" role="alert">{{ error }} <UiButton :loading="busy" @click="logout">Retry sign out</UiButton></div>
         <IdentityLifecyclePage v-if="isLifecyclePath(page)" :key="page" :api="api" :page="page" :proof="lifecycleProof" :enabled="lifecycleEnabled" :proof-approved="proofApproved" :delivery-mode="deliveryMode" @completed="finishLifecycle" @navigate="leaveLifecycle" @consumed="clearLifecycleProof" /><RegisterPage v-else-if="page === '/register'" :api="api" :runtime-enabled="runtimeEnabled" @registered="registered" @navigate="navigate" />
-        <main v-else-if="page === '/agencies' && user" class="preview-stage"><UiCard><p v-if="error" role="alert" class="error-callout">{{ error }}</p><AgencySelector :agencies="agencies" :loading="busy" :error="agencyError" @continue="selectAgency" /><UiButton variant="secondary" class="w-full logout-agencies" :loading="busy" @click="logout">Sign out</UiButton></UiCard></main>
         <DashboardLayout
             v-else-if="user && dashboard"
             :agency-id="dashboard.agency.id"
@@ -154,7 +150,6 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :working="busy"
             @navigate="safeNavigate"
             @logout="logout"
-            @switch-agency="safeSwitchAgency"
         >
             <TenantAvailability v-if="dashboard.tenant && dashboard.tenant.status !== 'ready'" :tenant="dashboard.tenant" :busy="checking" @refresh="session.restore(page)"/>
             <DashboardPage :api="api" :agency="dashboard.agency" :bookings-enabled="dashboard.bookings_enabled === true" :clients-enabled="dashboard.clients_enabled === true" :payments-enabled="dashboard.payments_enabled === true"

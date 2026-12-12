@@ -8,9 +8,9 @@ test('disabled Payments mounts an honest unavailable page without business reque
  const {default:Page}=await server.ssrLoadModule('/resources/js/features/payments/PaymentsWorkspace.vue');let calls=0;
  const html=await renderToString(createSSRApp(Page,{page:'/payments?new=1',enabled:false,agency:{id:'fixture'},capabilities:['payments.view','payments.record'],api:{paymentsRequest:async()=>{calls++;return{data:{}};}}}));assert.match(html,/Payments unavailable/);assert.equal(calls,0);assert.doesNotMatch(html,/Coming Soon/);
 });
-test('settlement and currency presentation preserve real zeros and separate currency amounts',()=>{
+test('settlement and rupee presentation preserve real zeros',()=>{
  assert.equal(settlementStatus({received_minor:0,pending_minor:100}),'Unpaid');assert.equal(settlementStatus({received_minor:50,pending_minor:50}),'Partially Paid');assert.equal(settlementStatus({received_minor:100,pending_minor:0}),'Fully Paid');
- const formatted=financialAmount([{currency:'INR',pending_minor:100},{currency:'USD',pending_minor:200}],'pending_minor');assert.match(formatted,/₹/);assert.match(formatted,/USD/);assert.ok(formatted.includes(' · '));
+ const formatted=financialAmount([{currency:'INR',pending_minor:100},{currency:'USD',pending_minor:200}],'pending_minor');assert.match(formatted,/₹/);assert.doesNotMatch(formatted,/USD/);assert.ok(formatted.includes(' · '));
 });
 test('payment transport binds the active agency generation and CSRF while rejecting unsafe document paths',async()=>{
  const calls=[];const api=createIdentityApi({enabled:true,cookie:()=> 'XSRF-TOKEN=synthetic',fetchImpl:async(path,options)=>{calls.push([path,options]);return new Response(null,{status:204});}});

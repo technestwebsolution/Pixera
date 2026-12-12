@@ -6,7 +6,7 @@ export function useLeadsWorkspace(props, emit) {
 const api = createLeadsApi(props.api, props.agency.id);
 const data = ref(null), summary = ref(null), loading = ref(false), error = ref(''), fields = ref({});
 const saving = ref(false), options = ref(null), drawer = ref(false), editing = ref(null), formDirty = ref(false), duplicates = ref(null);
-const action = ref(null), actionLead = ref(null), actionFollow = ref(null), actionStage = ref(''), actionReason = ref(''), actionDate = ref('');
+const action = ref(null), actionLead = ref(null), actionFollow = ref(null), actionStage = ref(''), actionReason = ref(''), actionDate = ref(''), actionTime = ref('');
 const conversion = ref({});
 const notice = ref(''), search = ref('');
 let disposed = false;
@@ -88,7 +88,7 @@ async function saveForm(input, reviewed = false) {
 }
 function openAction(operation, lead, followId = null, stage = '') {
     conversion.value = {}; action.value = operation; actionLead.value = lead; actionFollow.value = followId;
-    actionStage.value = stage || lead.stage; actionReason.value = ''; actionDate.value = lead.follow_date || '';
+    actionStage.value = stage || lead.stage; actionReason.value = ''; actionDate.value = lead.follow_date || ''; actionTime.value = lead.follow_time || '';
     fields.value = {}; error.value = '';
 }
 async function commitAction() {
@@ -97,15 +97,17 @@ async function commitAction() {
     const lead = actionLead.value, operation = action.value;
     const input = { expected_revision: lead.revision };
     let endpoint = lead.id;
-    if (operation === 'stage') {
+    if (operation === 'convert') {
+        endpoint += '/convert'; Object.assign(input, conversion.value);
+    } else if (operation === 'stage') {
         if(actionStage.value === 'won' && props.capabilities.includes('clients.view')) { endpoint += '/convert'; Object.assign(input, conversion.value); }
         else { endpoint += '/stage'; input.stage = actionStage.value; input.reason = actionReason.value || null; }
     }
     else if (operation === 'note') { endpoint += '/notes'; input.message = actionReason.value; }
-    else if (operation === 'schedule') { endpoint += '/follow-ups'; input.due_date = actionDate.value; }
+    else if (operation === 'schedule') { endpoint += '/follow-ups'; input.due_date = actionDate.value; input.due_time = actionTime.value || null; }
     else if (['reschedule','complete','cancel'].includes(operation)) {
         endpoint += '/follow-ups/' + actionFollow.value + (operation === 'reschedule' ? '' : '/' + operation);
-        if (operation === 'reschedule') input.due_date = actionDate.value;
+        if (operation === 'reschedule') { input.due_date = actionDate.value; input.due_time = actionTime.value || null; }
         else input.completion_note = actionReason.value || null;
     } else endpoint += '/' + operation;
     saving.value = true;
@@ -139,5 +141,5 @@ const beforeUnload = event => { if (formDirty.value) { event.preventDefault(); e
 onMounted(() => window.addEventListener('beforeunload', beforeUnload));
 onBeforeUnmount(() => { disposed = true; window.removeEventListener('beforeunload', beforeUnload); generation++; clearTimeout(timer); controller?.abort(); emit('dirty', false); });
 
-return { conversion, data, summary, loading, error, fields, saving, options, drawer, editing, formDirty, duplicates, action, actionLead, actionStage, actionReason, actionDate, notice, search, path, query, detail, follows, view, can, navigateQuery, load, lookups, openForm, closeForm, dirty, saveForm, openAction, commitAction, openLead, move, more, createKey };
+return { conversion, data, summary, loading, error, fields, saving, options, drawer, editing, formDirty, duplicates, action, actionLead, actionStage, actionReason, actionDate, actionTime, notice, search, path, query, detail, follows, view, can, navigateQuery, load, lookups, openForm, closeForm, dirty, saveForm, openAction, commitAction, openLead, move, more, createKey };
 }

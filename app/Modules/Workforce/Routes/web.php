@@ -8,7 +8,6 @@ use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 foreach ([
     '/crew' => 'crew.view',
     '/crew/one-day' => 'crew.view',
-    '/crew/freelancer-requests' => 'crew.requests.view',
     '/crew/attendance' => 'attendance.view',
     '/crew/attendance/month' => 'attendance.view',
     '/crew/attendance/leave' => 'leave.view',

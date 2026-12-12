@@ -10,7 +10,9 @@ export function validateRegistration(input) {
     const credentials = validateSignIn(input.email, input.password);
     if (credentials.email) errors.email = credentials.email;
     if (input.email.length > 254) errors.email = 'Use no more than 254 characters.';
-    if (input.phone.length > 32) errors.phone = 'Use no more than 32 characters.';
+    if (!input.phone.trim()) errors.phone = 'Enter your phone number.';
+    else if (input.phone.length > 32) errors.phone = 'Use no more than 32 characters.';
+    else if (!/^\+?(?=[0-9 ().-]*[0-9])[0-9 ().-]+$/.test(input.phone)) errors.phone = 'Enter a valid phone number.';
     Object.assign(errors, validateEstablishedPassword(input.password, input.password_confirmation));
     return errors;
 }

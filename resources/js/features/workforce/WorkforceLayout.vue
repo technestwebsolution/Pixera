@@ -10,7 +10,6 @@ const schedule = defineAsyncComponent(() => import('./pages/SchedulePage.vue'));
 const pages = {
     '/crew': schedule,
     '/crew/one-day': schedule,
-    '/crew/freelancer-requests': defineAsyncComponent(() => import('./pages/FreelancerRequestsPage.vue')),
     '/crew/attendance': defineAsyncComponent(() => import('./pages/AttendanceTodayPage.vue')),
     '/crew/attendance/month': defineAsyncComponent(() => import('./pages/AttendanceMonthPage.vue')),
     '/crew/attendance/leave': defineAsyncComponent(() => import('./pages/LeavePage.vue')),

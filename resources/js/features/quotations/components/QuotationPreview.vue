@@ -134,20 +134,6 @@ const money=n=>quotationMoney(n,d.value.currency);
                         {{row.timeline}}
                     </p>
                 </section>
-                <h2>
-                    Proposed payment schedule
-                </h2>
-                <p v-for="(row,i) in d.payments" :key="i">
-                    {{row.label}}
-                    ·
-                    {{row.due_date}}
-                    {{row.milestone}}
-                    ·
-                    {{money(totals.instalments?.[i])}}
-                </p>
-                <p v-if="!totals.schedule_valid">
-                    Draft payment schedule is incomplete.
-                </p>
             </template>
             <template v-else>
                 <h1>

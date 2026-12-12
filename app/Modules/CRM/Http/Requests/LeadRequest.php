@@ -34,7 +34,7 @@ final class LeadRequest extends AdministrationRequest
         $date = ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:2199-12-31'];
         $fields = [
             'name' => ['required', 'string', 'max:160'],
-            'phone' => ['nullable', 'string', 'regex:/\A\+?[0-9]{6,15}\z/'],
+            'phone' => ['required', 'string', 'regex:/\A\+?[0-9]{6,15}\z/'],
             'email' => ['nullable', 'email:rfc', 'max:254'],
             'event_name' => ['nullable', 'string', 'max:200'], 'event_date' => $date,
             'estimated_value' => ['nullable', 'string', 'regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/'],
@@ -44,13 +44,13 @@ final class LeadRequest extends AdministrationRequest
         ];
 
         return match ($this->route('operation')) {
-            'create' => $fields + ['request_key' => ['required', 'uuid'], 'follow_up_date' => $date],
+            'create' => $fields + ['request_key' => ['required', 'uuid'], 'follow_up_date' => $date, 'follow_up_time' => ['nullable', 'date_format:H:i']],
             'update' => array_map(fn ($rules) => array_merge(['sometimes'], $rules), $fields) + ['expected_revision' => $revision],
             'stage' => ['stage' => ['required', Rule::in(LeadPermissions::STAGES)], 'reason' => ['nullable', 'string', 'max:2000'], 'expected_revision' => $revision],
             'assignment' => ['assigned_membership_id' => ['present', 'nullable', 'uuid'], 'expected_revision' => $revision],
             'archive', 'restore' => ['expected_revision' => $revision],
             'note' => ['message' => ['required', 'string', 'max:10000'], 'expected_revision' => $revision],
-            'schedule', 'reschedule' => ['due_date' => ['required', ...$date], 'expected_revision' => $revision],
+            'schedule', 'reschedule' => ['due_date' => ['required', ...$date], 'due_time' => ['nullable', 'date_format:H:i'], 'expected_revision' => $revision],
             'complete', 'cancel' => ['completion_note' => ['nullable', 'string', 'max:2000'], 'expected_revision' => $revision],
             'duplicates' => ['phone' => ['sometimes', 'nullable', 'string', 'regex:/\A\+?[0-9]{6,15}\z/'], 'email' => ['sometimes', 'nullable', 'email:rfc', 'max:254']],
             'options' => ['lookup_page' => ['sometimes', 'integer', 'between:1,10000']],

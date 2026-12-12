@@ -85,78 +85,17 @@
     }
   },
   {
-    "name": "JPY whole units",
+    "name": "india rupee precision",
     "input": {
-      "currency": "JPY",
-      "package_price": "100",
-      "discount": "1",
-      "tax_rate": "10"
+      "package_price": "100.01",
+      "discount": "1"
     },
     "expected": {
-      "subtotal_minor": 100,
-      "discount_minor": 1,
-      "tax_minor": 10,
-      "total_minor": 109
-    }
-  },
-  {
-    "name": "last instalment absorbs rounding",
-    "input": {
-      "package_price": "0.05",
-      "payments": [
-        {
-          "label": "First",
-          "value": "33.33"
-        },
-        {
-          "label": "Second",
-          "value": "33.33"
-        },
-        {
-          "label": "Final",
-          "value": "33.34"
-        }
-      ]
-    },
-    "expected": {
-      "subtotal_minor": 5,
-      "discount_minor": 0,
+      "subtotal_minor": 10001,
+      "discount_minor": 100,
       "tax_minor": 0,
-      "total_minor": 5,
-      "instalments": [
-        2,
-        2,
-        1
-      ],
-      "schedule_valid": true
-    }
-  },
-  {
-    "name": "zero last instalment never becomes negative",
-    "input": {
-      "package_price": "0.01",
-      "payments": [
-        {
-          "label": "First",
-          "value": "50"
-        },
-        {
-          "label": "Second",
-          "value": "50"
-        },
-        {
-          "label": "Final",
-          "value": "0"
-        }
-      ]
-    },
-    "expected": {
-      "total_minor": 1,
-      "instalments": [
-        1,
-        0,
-        0
-      ],
+      "total_minor": 9901,
+      "instalments": [],
       "schedule_valid": true
     }
   }

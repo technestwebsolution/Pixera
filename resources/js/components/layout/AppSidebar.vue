@@ -20,11 +20,12 @@ const props = defineProps({
     working: Boolean,
     interactive: Boolean,
 });
-const emit = defineEmits(['close', 'navigate', 'switch-agency', 'logout']);
+const emit = defineEmits(['close', 'navigate', 'logout']);
 const sidebar = ref(null);
 const closeButton = ref(null);
 const preferences = useSidebarPreferences();
 const compact = computed(() => preferences.collapsed.value && !props.mobileOpen);
+const toggleLabel = computed(() => compact.value ? 'Expand sidebar' : 'Collapse sidebar');
 const navigation = computed(() => visibleStudioNavigation(props.capabilities));
 
 watch(() => props.mobileOpen, async open => {
@@ -68,6 +69,17 @@ defineExpose({ collapsed: preferences.collapsed });
             <SidebarBrand :agency-id="agencyId" :name="agencyName" :role="role" :logo-url="logoUrl" :collapsed="compact"/>
             <UiButton
                 variant="icon"
+                class="studio-sidebar-collapse"
+                :aria-expanded="!compact"
+                aria-controls="studio-sidebar-navigation"
+                :aria-label="toggleLabel"
+                :title="toggleLabel"
+                @click="preferences.toggleCollapsed"
+            >
+                <AppIcon :name="compact ? 'panelOpen' : 'panelClose'" />
+            </UiButton>
+            <UiButton
+                variant="icon"
                 ref="closeButton"
                 type="button"
                 class="studio-mobile-close"
@@ -77,19 +89,6 @@ defineExpose({ collapsed: preferences.collapsed });
                 <AppIcon name="close"/>
             </UiButton>
         </header>
-        <UiButton
-            variant="ghost"
-            type="button"
-            class="studio-sidebar-collapse"
-            :aria-expanded="!compact"
-            aria-controls="studio-sidebar-navigation"
-            :aria-label="compact?'Expand sidebar':'Collapse sidebar'"
-            :title="compact?'Expand sidebar':'Collapse sidebar'"
-            @click="preferences.toggleCollapsed"
-        >
-            <AppIcon :name="compact?'panelOpen':'panelClose'"/>
-            <span v-if="!compact">Collapse sidebar</span>
-        </UiButton>
         <nav id="studio-sidebar-navigation" class="studio-sidebar-navigation" aria-label="Studio navigation">
             <SidebarGroup
                 v-for="group in navigation"
@@ -109,7 +108,6 @@ defineExpose({ collapsed: preferences.collapsed });
             :collapsed="compact"
             :working="working"
             :interactive="interactive"
-            @switch-agency="emit('switch-agency')"
             @logout="emit('logout')"
         />
     </aside>

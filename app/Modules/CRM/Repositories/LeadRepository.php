@@ -34,7 +34,7 @@ final class LeadRepository implements LeadReads
             'l.id', 'l.name', 'l.phone', 'l.email', 'l.event_name', 'l.event_date', 'l.value_minor', 'l.currency',
             'l.source_id', 'l.source_name', 'l.assigned_membership_id', 'l.assigned_name', 'l.stage',
             'l.archived_at', 'l.revision', 'l.created_at', 'l.updated_at',
-            'f.due_date as follow_date', 'f.id as follow_id',
+            'f.due_date as follow_date', 'f.due_time as follow_time', 'f.id as follow_id',
         ]);
         if (config('clients.enabled')) {
             $query->addSelect('l.client_id');
@@ -144,7 +144,7 @@ final class LeadRepository implements LeadReads
             'activities' => DB::table('crm_lead_activities')->where('agency_id', $actor->agencyReference)->where('lead_id', $id)
                 ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, ['id', 'actor_name', 'event', 'message', 'created_at'])->toArray(),
             'follow_ups' => DB::table('crm_lead_follow_ups')->where('agency_id', $actor->agencyReference)->where('lead_id', $id)
-                ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, ['id', 'due_date', 'status', 'completion_note', 'created_at', 'finished_at'], 'follow_page')->toArray()];
+                ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, ['id', 'due_date', 'due_time', 'status', 'completion_note', 'created_at', 'finished_at'], 'follow_page')->toArray()];
     }
 
     public function followUps(MemberContext $actor, array $filters): array
@@ -160,7 +160,7 @@ final class LeadRepository implements LeadReads
         }
 
         return $query->orderBy('f.due_date')->orderBy('f.id')->paginate(20, [
-            'l.id', 'l.name', 'l.stage', 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date', 'f.status', 'f.completion_note',
+            'l.id', 'l.name', 'l.stage', 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date', 'f.due_time as follow_time', 'f.status', 'f.completion_note',
         ])->toArray();
     }
 }

@@ -16,7 +16,7 @@ final class LeadResource extends JsonResource
         $fields = array_intersect_key($row, array_flip([
             'client_id', 'id', 'name', 'phone', 'email', 'event_name', 'event_date', 'currency', 'source_id', 'source_name',
             'assigned_membership_id', 'assigned_name', 'stage', 'notes', 'outcome_reason', 'archived_at',
-            'revision', 'created_at', 'updated_at', 'follow_date', 'follow_id',
+            'revision', 'created_at', 'updated_at', 'follow_date', 'follow_time', 'follow_id',
         ]));
         $fields['estimated_value'] = LeadMoney::decimal($row['value_minor'] ?? null, $row['currency'] ?? null);
 

@@ -91,7 +91,7 @@ test('Crew always targets scheduling and never highlights employee administratio
  const crew=links.find(link=>link.label==='Crew');
  assert.equal(crew.path,'/crew');
  assert.equal(links.find(link=>link.label==='Settings').path,'/settings');
- for(const path of ['/crew','/crew/one-day','/crew/freelancer-requests','/crew/attendance','/crew/attendance/month','/crew/attendance/leave','/crew/attendance/holidays']) assert.equal(isStudioRouteActive(crew,path),true);
+ for(const path of ['/crew','/crew/one-day','/crew/attendance','/crew/attendance/month','/crew/attendance/leave','/crew/attendance/holidays']) assert.equal(isStudioRouteActive(crew,path),true);
  for(const path of ['/employees','/employees/create','/employees/invitations']) assert.equal(isStudioRouteActive(crew,path),false);
 });
 

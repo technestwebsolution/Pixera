@@ -134,8 +134,7 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
                 <UiCard v-for="row in summary.open" :key="row.currency">
                     <p>
                         {{row.count}}
-                        open quotations ·
-                        {{row.currency}}
+                        open quotations
                     </p>
                     <strong>
                         {{quotationMoney(row.total_minor,row.currency)}}
@@ -155,16 +154,14 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             </div>
             <UiCard>
                 <div class="client-filters">
-                    <TextInput id="quotations-search" label="Search number, title or authorized client contacts" v-model="search" maxlength="160"/>
-
-
-                    <UiButton variant="secondary" @click="navigate({archived:url.searchParams.get('archived')==='1'?'0':'1',page:1})">{{url.searchParams.get('archived')==='1'?'Show current quotations':'View archived drafts'}}</UiButton>
+                    <TextInput id="quotations-search" type="search" label="Search quotations" placeholder="Number, title or client contact" v-model="search" maxlength="160"/>
                     <TextInput id="quotation-date-from" label="Created from" type="date" :model-value="url.searchParams.get('date_from')||''" @update:model-value="navigate({date_from:$event,page:1})"/>
                     <TextInput id="quotation-date-to" label="Created until" type="date" :model-value="url.searchParams.get('date_to')||''" @update:model-value="navigate({date_to:$event,page:1})"/>
+                    <UiButton variant="secondary" @click="navigate({archived:url.searchParams.get('archived')==='1'?'0':'1',page:1})">{{url.searchParams.get('archived')==='1'?'Show current quotations':'View archived drafts'}}</UiButton>
                 </div>
 
                 <nav class="workforce-tabs" aria-label="Quotation status">
-                    <UiButton v-for="status in statuses" :key="status" :variant="(url.searchParams.get('status')||'all')===status?'primary':'secondary'" @click="navigate({status,page:1})">
+                    <UiButton v-for="status in statuses" :key="status" :aria-pressed="(url.searchParams.get('status') || 'all') === status" :variant="(url.searchParams.get('status')||'all')===status?'primary':'secondary'" @click="navigate({status,page:1})">
                         {{status}}
                         <span v-if="summary">
                             {{status==='expired'?summary.expired_count:status==='all'?summary.counts.reduce((n,r)=>n+Number(r.count),0):Number(summary.counts.find(r=>r.status===status)?.count||0)-(status==='sent'?summary.expired_count:0)}}

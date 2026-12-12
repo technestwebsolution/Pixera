@@ -6,7 +6,6 @@ import UiDrawer from '../../../components/ui/UiDrawer.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
-import UiSelect from '../../../components/ui/UiSelect.vue';
 import {leadRequestKey} from '../../leads/format.js';
 const props=defineProps({
         definition:Object,
@@ -17,7 +16,6 @@ const props=defineProps({
         leadId:String,
         contact:Object,
         clientSuggestion:Object,
-        currencies:Array,
         quoteErrors:{type:Object,default:()=>({})}
     });
 const emit=defineEmits(['client','dirty']);
@@ -61,7 +59,7 @@ async function save(input){
 <template>
 <div class="settings-form">
     <TextInput id="quote-title" :error="quoteErrors['definition.title']?.[0]" label="Quotation title" v-model="definition.title" maxlength="180" required/>
-    <ClientPicker v-if="capabilities.includes('clients.view')" :api="api" :agency="agency" :selected-client="contact" :can-create="false" context-message="Select a canonical client or retain the linked Lead. Client creation is explicit." :model-value="choice" @update:model-value="choice=$event;emit('client',$event.client_id)"/>
+    <ClientPicker v-if="capabilities.includes('clients.view')" :api="api" :agency="agency" :selected-client="contact" :can-create="false" context-message="Select a client or keep the linked lead. Saving a quotation won’t create a client." :model-value="choice" @update:model-value="choice=$event;emit('client',$event.client_id)"/>
     <p v-if="contact">
         Selected contact:
         {{contact.name}}
@@ -83,11 +81,6 @@ async function save(input){
         <TextInput id="quote-issue-date" :error="quoteErrors['definition.issue_date']?.[0]" label="Issue date" v-model="definition.issue_date" type="date" required/>
     </div>
     <TextInput id="quote-validity" :error="quoteErrors['definition.valid_until']?.[0]" label="Valid until" v-model="definition.valid_until" type="date"/>
-    <UiSelect id="quote-currency" label="Currency" v-model="definition.currency">
-        <option v-for="currency in currencies" :key="currency">
-            {{currency}}
-        </option>
-    </UiSelect>
     <TextInput id="quote-location" :error="quoteErrors['definition.location']?.[0]" label="Event location" v-model="definition.location" maxlength="250"/>
     <UiDrawer :open="drawer" title="New client" :busy="busy" @close="close">
         <UiRequestState :error="error"/>

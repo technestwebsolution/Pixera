@@ -30,6 +30,23 @@ test('rendered sidebar respects active invitations and disables only unimplement
  const team=await render('components/layout/SidebarGroup.vue',{group:studioNavigation[4],expanded:true,currentPath:'/employees/invitations',working:false});
  assert.equal((team.match(/aria-current="page"/g)||[]).length,1);assert.match(team,/Roles &amp; Permissions/);
 });
+test('the studio header contains a single icon toggle with an accessible name', async () => {
+    const html = await render('components/layout/AppSidebar.vue', { agencyName: 'Test studio' });
+    const header = html.match(/<header class="studio-sidebar-top">[\s\S]*?<\/header>/)?.[0];
+    assert.match(header, /<button[^>]*studio-sidebar-collapse[^>]*aria-expanded="true"[^>]*aria-controls="studio-sidebar-navigation"[^>]*aria-label="Collapse sidebar"/);
+    assert.equal((html.match(/class="[^"]*studio-sidebar-collapse"/g) || []).length, 1);
+    assert.doesNotMatch(html, />Collapse sidebar</);
+});
+test('compact navigation exposes destinations even when their full-size group is folded', async () => {
+    const props = { group: studioNavigation[1], expanded: false, currentPath: '/leads' };
+    const compact = await render('components/layout/SidebarGroup.vue', { ...props, collapsed: true });
+    assert.match(compact, /aria-label="SALES"/);
+    assert.match(compact, /aria-current="page" aria-label="Leads"/);
+    assert.doesNotMatch(compact, /studio-group-toggle|display:\s*none/);
+    const expanded = await render('components/layout/SidebarGroup.vue', props);
+    assert.match(expanded, /aria-expanded="false"/);
+    assert.match(expanded, /display:\s*none/);
+});
 test('actual missing-logo branding escapes names and uses neutral initials',async()=>{
  const html=await render('components/layout/SidebarBrand.vue',{agencyId:'fixture',name:'Example <Studio>',role:'Photographer',collapsed:false,logoUrl:null});
  assert.match(html,/ES/);assert.match(html,/Example &lt;Studio&gt;/);assert.match(html,/Photographer/);assert.doesNotMatch(html,/<img/);assert.doesNotMatch(html,/Owner/);

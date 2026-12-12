@@ -7,8 +7,8 @@ import UiButton from '../../../components/ui/UiButton.vue';
 
 const props = defineProps({ initial: Object, options: Object, fields: Object, busy: Boolean, editableAssignment: Boolean, canFollow: Boolean });
 const emit = defineEmits(['submit', 'dirty', 'lookup']);
-const keys = ['name', 'phone', 'email', 'event_name', 'event_date', 'estimated_value', 'currency', 'source_id', 'assigned_membership_id', 'notes', 'follow_up_date'];
-const form = reactive(Object.fromEntries(keys.map(key => [key, props.initial?.[key] ?? (key === 'currency' ? props.options?.profile?.currency : '') ?? ''])));
+const keys = ['name', 'phone', 'email', 'event_name', 'event_date', 'estimated_value', 'source_id', 'assigned_membership_id', 'notes', 'follow_up_date', 'follow_up_time'];
+const form = reactive(Object.fromEntries(keys.map(key => [key, props.initial?.[key] ?? ''])));
 const original = JSON.stringify(form);
 const dirty = computed(() => JSON.stringify(form) !== original);
 watch(dirty, value => emit('dirty', value));
@@ -27,28 +27,26 @@ function submit() {
             <h3>Contact information</h3>
             <TextInput id="lead-name" label="Full name" v-model="form.name" required maxlength="160" :error="fields?.name?.[0]" />
             <div class="admin-grid">
-                <TextInput id="lead-phone" label="Phone number" type="tel" v-model="form.phone" maxlength="32" :error="fields?.phone?.[0]" />
+                <TextInput id="lead-phone" label="Phone number (required)" type="tel" v-model="form.phone" maxlength="32" required :error="fields?.phone?.[0]" />
                 <TextInput id="lead-email" label="Email address" type="email" v-model="form.email" maxlength="254" :error="fields?.email?.[0]" />
             </div>
-            <p v-if="!form.phone && !form.email" class="workforce-muted">No contact method is recorded. You can add one later.</p>
             <h3>Event information</h3>
             <TextInput id="lead-event" label="Event name" v-model="form.event_name" maxlength="200" :error="fields?.event_name?.[0]" />
-            <TextInput id="lead-event-date" label="Event date" type="date" v-model="form.event_date" :error="fields?.event_date?.[0]" />
             <div class="admin-grid">
-                <TextInput id="lead-value" label="Estimated value" inputmode="decimal" v-model="form.estimated_value" :error="fields?.estimated_value?.[0]" />
-                <UiSelect id="lead-currency" label="Currency" v-model="form.currency" :error="fields?.currency?.[0]">
-                    <option value="">Select currency</option><option v-for="currency in options?.currencies" :key="currency" :value="currency">{{ currency }}</option>
-                </UiSelect>
+                <TextInput id="lead-event-date" label="Event date" type="date" v-model="form.event_date" :error="fields?.event_date?.[0]" />
+                <TextInput id="lead-value" label="Estimated value (₹)" inputmode="decimal" v-model="form.estimated_value" :error="fields?.estimated_value?.[0]" />
             </div>
-            <p v-if="!options?.profile?.currency" class="workforce-muted">Choose a currency explicitly when recording an estimated value.</p>
             <UiSelect id="lead-source" label="Lead source" v-model="form.source_id" :error="fields?.source_id?.[0]">
                 <option value="">Not selected</option>
                 <option v-if="initial?.source_id && !options?.sources?.data.some(row => row.id === initial.source_id)" :value="initial.source_id">{{ initial.source_name }} (historical)</option>
                 <option v-for="source in options?.sources?.data" :key="source.id" :value="source.id">{{ source.name }}</option>
             </UiSelect>
-            <p v-if="!options?.sources?.total">No active lead sources. Manage them in Settings → Lists.</p>
-            <h3>Follow-up and assignment</h3>
-            <TextInput v-if="!initial?.id && canFollow" id="lead-follow" label="Next follow-up" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
+            <p v-if="!options?.sources?.total" class="field-hint">No active lead sources. Manage them in Settings → Lists.</p>
+            <h3 v-if="(!initial?.id && canFollow) || editableAssignment">Follow-up and assignment</h3>
+            <div v-if="!initial?.id && canFollow" class="admin-grid">
+                <TextInput id="lead-follow" label="Next follow-up date" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
+                <TextInput id="lead-follow-time" label="Follow-up time" type="time" v-model="form.follow_up_time" :error="fields?.follow_up_time?.[0]" />
+            </div>
             <UiSelect v-if="editableAssignment" id="lead-member" label="Assigned member" v-model="form.assigned_membership_id" :error="fields?.assigned_membership_id?.[0]">
                 <option value="">Unassigned</option>
                 <option v-if="initial?.assigned_membership_id && !options?.members?.data.some(row => row.id === initial.assigned_membership_id)" :value="initial.assigned_membership_id">{{ initial.assigned_name }} (historical)</option>

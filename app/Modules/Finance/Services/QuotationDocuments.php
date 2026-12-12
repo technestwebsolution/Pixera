@@ -68,7 +68,7 @@ final class QuotationDocuments
 
     private function suggestions(array $inspection): array
     {
-        $labels = ['client_name' => '(?:Client|Customer)', 'phone' => '(?:Phone|Telephone|Mobile)', 'email' => 'Email', 'title' => 'Quotation', 'event_name' => '(?:Event|Event title)', 'event_date' => 'Event date', 'issue_date' => '(?:Issue date|Quotation date)', 'valid_until' => '(?:Valid until|Validity date)', 'services' => '(?:Services|Days)', 'crew' => '(?:Crew|Crew requirements)', 'quantity' => '(?:Quantity|Qty)', 'rate' => 'Rate', 'package_price' => '(?:Package price|Package)', 'discount' => 'Discount', 'tax_rate' => '(?:Tax rate|GST rate)', 'subtotal' => 'Subtotal', 'total' => '(?:Grand total|Total)', 'deliverables' => 'Deliverables', 'payments' => '(?:Payment schedule|Instalments)', 'terms' => '(?:Terms|Terms and conditions)', 'about' => 'About us'];
+        $labels = ['client_name' => '(?:Client|Customer)', 'phone' => '(?:Phone|Telephone|Mobile)', 'email' => 'Email', 'title' => 'Quotation', 'event_name' => '(?:Event|Event title)', 'event_date' => 'Event date', 'issue_date' => '(?:Issue date|Quotation date)', 'valid_until' => '(?:Valid until|Validity date)', 'services' => '(?:Services|Days)', 'crew' => '(?:Crew|Crew requirements)', 'quantity' => '(?:Quantity|Qty)', 'rate' => 'Rate', 'package_price' => '(?:Package price|Package)', 'discount' => 'Discount', 'tax_rate' => '(?:Tax rate|GST rate)', 'subtotal' => 'Subtotal', 'total' => '(?:Grand total|Total)', 'terms' => '(?:Terms|Terms and conditions)', 'about' => 'About us'];
         $out = [];
         foreach ($inspection['pages'] as $page) {
             if (preg_match('/\b(INR|USD|GBP|EUR|AED|CAD|AUD|JPY|SGD|CHF|NZD|ZAR)\b/', $page['text'], $currency)) {
@@ -160,7 +160,7 @@ final class QuotationDocuments
     {
         $d = $snapshot['definition'];
         $t = $snapshot['totals'];
-        $money = fn ($v) => QuotationMoney::format((int) $v, $d['currency']);
+        $money = fn ($v) => QuotationMoney::format((int) $v, 'INR');
         $values = ['title' => $d['title'], 'event_date' => $d['event_date'] ?? '', 'valid_until' => $d['valid_until'] ?? '', 'number' => $snapshot['number'], 'package_price' => $money($t['subtotal_minor']), 'subtotal' => $money($t['subtotal_minor']), 'discount' => $money($t['discount_minor']), 'tax' => $money($t['tax_minor']), 'total' => $money($t['total_minor']), 'amount_words' => $t['amount_words'], 'terms' => implode("\n", $d['terms']), 'deliverables' => implode("\n", array_map(fn ($r) => $r['heading'].': '.($r['description'] ?? ''), $d['deliverables']))];
         foreach (['name', 'phone', 'email'] as $k) {
             $values['client.'.$k] = $snapshot['client'][$k] ?? $snapshot['lead'][$k] ?? '';
@@ -169,9 +169,6 @@ final class QuotationDocuments
             foreach (['quantity', 'rate', 'description'] as $k) {
                 $values['services.'.$i.'.'.$k] = $row[$k] ?? '';
             }$values['services.'.$i.'.amount'] = $money($t['line_amounts'][$i]);
-        }
-        foreach ($t['instalments'] as $i => $amount) {
-            $values['payments.'.$i.'.amount'] = $money($amount);
         }
         $fields = [];
         foreach ($d['mappings'] as $f) {

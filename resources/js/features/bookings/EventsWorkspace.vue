@@ -25,8 +25,7 @@ const props = defineProps({ api: Object, agency: Object, capabilities: { type: A
 const emit = defineEmits(['dirty','navigate']);
 const initial=eventRoute(props.page);
 const view = ref(initial.calendar?'calendar':initial.url.searchParams.get('view')||'list');
-const status=ref('all'),sort=ref('newest'),from=ref(''),to=ref(''),clientFilter=ref(initial.url.searchParams.get('client_id')||''),options=ref(null),newClient=ref(false),conversion=ref(null),conversionError=ref('');
-const eventType = ref('');
+const options=ref(null),newClient=ref(false),conversion=ref(null),conversionError=ref('');
 const search = ref(''), rows = ref(null), loading = ref(false), error = ref(''), fields = ref({});
 const savedEvent=ref(null),clientFilterOpen=ref(false);
 const drawer = ref(false), saving = ref(false), dirty = ref(false), draft = ref({}), client = ref({});
@@ -37,7 +36,7 @@ async function load(page = 1) {
     const ticket = ++generation;
     controller?.abort(); controller = new AbortController(); loading.value = true; error.value = '';
     try {
-        const response = await props.api.projectsRequest('?' + new URLSearchParams({ search: search.value,...(eventType.value?{event_type:eventType.value}:{}),status:status.value,sort:sort.value,page,...(from.value?{from:from.value}:{}),...(to.value?{to:to.value}:{}),...(clientFilter.value?{client_id:clientFilter.value}:{}),...(eventRoute(props.page).url.searchParams.has('lead_id')?{lead_id:eventRoute(props.page).url.searchParams.get('lead_id')}:{}) }), 'GET', undefined, props.agency.id, controller.signal);
+        const response = await props.api.projectsRequest('?' + new URLSearchParams({ search: search.value, page, ...(eventRoute(props.page).url.searchParams.has('lead_id')?{lead_id:eventRoute(props.page).url.searchParams.get('lead_id')}:{}) }), 'GET', undefined, props.agency.id, controller.signal);
         if (ticket === generation) rows.value = response.data;
     } catch (failure) { if (ticket === generation) error.value = failure.message; }
     finally { if (ticket === generation) loading.value = false; }
@@ -45,7 +44,7 @@ async function load(page = 1) {
 async function open() {
     if (!canCreate()) return;
     savedEvent.value=null;conversionError.value='';
-    draft.value = { title: '', event_type:'', location: '', description: '', internal_notes:'',lead_id:'',shoots:[],deliverables:[],include_pricing:false,pricing:blankQuotation(props.agency.currency||'INR'),request_key: leadRequestKey() };
+    draft.value = { title: '', event_type:'', location: '', description: '', internal_notes:'',lead_id:'',shoots:[],deliverables:[],include_pricing:false,pricing:blankQuotation('INR'),request_key: leadRequestKey() };
     try{const response=await props.api.projectsRequest('options','GET',undefined,props.agency.id);if(disposed)return;options.value=response.data;}catch(e){error.value=e.message;}
     const query=eventRoute(props.page).url.searchParams;
     client.value = query.get('client')?{client_id:query.get('client')}:{};draft.value.lead_id=query.get('lead')||''; fields.value = {}; drawer.value = true;conversion.value=null;
@@ -68,7 +67,7 @@ async function save(confirm=false) {
     } catch (failure) { error.value = failure.message; fields.value = failure.errors || {}; }
     finally { saving.value = false; }
 }
-watch([view,status,sort,from,to,clientFilter,eventType],()=>{controller?.abort();generation++;rows.value=null;if(!eventRoute(props.page).id)load();});
+watch(view,()=>{controller?.abort();generation++;rows.value=null;if(!eventRoute(props.page).id)load();});
 watch(search, () => { clearTimeout(timer); timer = setTimeout(() => load(), 300); });
 watch(() => props.agency?.id, () => { rows.value = null; drawer.value = false; load(); }, { immediate: true });
 watch(() => props.page, (page, previous) => {
@@ -93,7 +92,7 @@ onBeforeUnmount(() => { disposed=true;generation++; controller?.abort(); clearTi
         <p class="muted">Search and manage your studio’s events and bookings.</p>
         <UiCard v-if="!enabled"><EmptyState title="Events activation pending" description="Event scheduling is not yet activated for this runtime. Existing studio records are preserved." /></UiCard>
         <template v-else>
-            <nav class="workforce-tabs" aria-label="Event views"><UiButton v-for="mode in ['list','board','calendar']" :key="mode" :variant="view===mode?'primary':'secondary'" @click="view=mode">{{mode}}</UiButton></nav>
+            <nav class="workforce-tabs" aria-label="Event views"><UiButton v-for="mode in ['list','board','calendar']" :key="mode" :aria-pressed="view === mode" :variant="view===mode?'primary':'secondary'" @click="view=mode">{{mode}}</UiButton></nav>
             <EventCalendar :can-create="canCreate()" :can-manage-crew="capabilities.includes('projects.crew.manage')" v-if="view==='calendar'" :api="api" :agency="agency" @navigate="emit('navigate',$event)"/>
             <div v-if="rows?.summary" class="client-summary"><UiCard v-for="[key,label] in [['total','Total Events'],['upcoming_shoots','Upcoming shoots'],['in_progress','In-progress Events'],['completed','Completed Events']]" :key="key"><p>{{label}}</p><strong>{{rows.summary[key]}}</strong></UiCard></div><div class="events-toolbar">
                 <TextInput id="events-search" v-model="search" label="Search events" type="search" placeholder="Search by event title or number" maxlength="160" />

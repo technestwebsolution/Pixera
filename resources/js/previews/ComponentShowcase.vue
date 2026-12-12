@@ -28,7 +28,7 @@ const selectedFile = ref('');
     <main class="component-showcase">
         <nav class="preview-banner" aria-label="Development preview navigation">
             <strong>Development preview · Synthetic interface values · No requests or records</strong>
-            <div><a href="/?preview=agency">Agency selector</a><a href="/?preview=dashboard">Dashboard shell</a><a href="/">Sign-in page</a></div>
+            <div><a href="/?preview=dashboard">Dashboard shell</a><a href="/">Sign-in page</a></div>
         </nav>
         <div class="component-showcase-content">
             <UiPageHeader eyebrow="PIXERA UI LIBRARY" title="Shared component showcase" description="Development-only examples rendered from the same reusable Vue components used in Pixera." />

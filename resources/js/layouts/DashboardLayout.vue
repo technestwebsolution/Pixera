@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import AppSidebar from '../components/layout/AppSidebar.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import UiButton from '../components/ui/UiButton.vue';
 import UiPageHeader from '../components/ui/UiPageHeader.vue';
 
 const props = defineProps({
@@ -17,7 +18,7 @@ const props = defineProps({
     interactive: Boolean,
     working: Boolean,
 });
-const emit = defineEmits(['logout', 'switch-agency', 'navigate']);
+const emit = defineEmits(['logout', 'navigate']);
 const mobileOpen = ref(false);
 const sidebar = ref(null);
 const menuButton = ref(null);
@@ -71,7 +72,6 @@ onBeforeUnmount(() => {
             :interactive="interactive"
             @close="close"
             @navigate="navigate"
-            @switch-agency="close();emit('switch-agency')"
             @logout="emit('logout')"
         />
         <div class="studio-main" :inert="mobileOpen||undefined">

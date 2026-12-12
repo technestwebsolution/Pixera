@@ -51,19 +51,21 @@ test('lead transport binds the captured agency and rejects unsafe paths',async()
     assert.equal(calls[1][1].headers['X-XSRF-TOKEN'],'fixture');
     assert.throws(()=>api.leadsRequest('../auth/session','GET',null,'agency'));
 });
-test('money formatting preserves decimal strings and null values',()=>{
-    assert.equal(minorAmount('12345','GBP'),'GBP 123.45');
-    assert.equal(minorAmount('123','JPY'),'JPY 123');
-    assert.equal(minorAmount(null,'USD'),'—');
+test('money formatting uses Indian rupees and preserves null values',()=>{
+    assert.equal(minorAmount('12345','INR'),'₹123.45');
+    assert.equal(minorAmount('123','INR'),'₹1.23');
+    assert.equal(minorAmount(null,'INR'),'—');
     assert.equal(followStatus('2026-12-06','2026-12-07'),'Overdue');
     assert.equal(leadPath('/leads/../../employees'),false);
 });
-test('the shared lead form renders validation and an explicit empty source and currency',async()=>{
+test('the lead form marks phone as required and explains empty lead sources',async()=>{
     const {default:Form}=await server.ssrLoadModule('/resources/js/features/leads/components/LeadForm.vue');
     const html=await renderToString(createSSRApp(Form,{fields:{name:['Enter a name.']},options:{profile:{currency:null},currencies:['GBP'],sources:{total:0,data:[]},members:{data:[],last_page:1}},canFollow:true,editableAssignment:true}));
     assert.match(html,/Enter a name/);
-    assert.match(html,/No contact method/);
-    assert.match(html,/Select currency/);
+    assert.match(html,/Phone number \(required\)/);
+    assert.match(html,/id="lead-phone"[^>]*required/);
+    assert.doesNotMatch(html,/No contact method/);
+    assert.doesNotMatch(html,/Select currency/);
     assert.match(html,/No active lead sources/);
     assert.match(html,/id="lead-name"/);
     assert.match(html,/id="lead-follow"/);

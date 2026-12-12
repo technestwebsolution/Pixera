@@ -7,7 +7,7 @@ import { initials } from './studioNavigation.js';
 const props = defineProps({
     name: String, role: String, collapsed: Boolean, working: Boolean, interactive: Boolean,
 });
-defineEmits(['switch-agency', 'logout']);
+defineEmits(['logout']);
 const menu = ref(null);
 
 function close() {
@@ -33,7 +33,6 @@ watch(() => props.working, close);
                 <span class="sr-only">Workspace actions for {{name}}</span>
             </summary>
             <div class="studio-user-actions">
-                <UiButton variant="ghost" :disabled="working||!interactive" @click="close();$emit('switch-agency')"><AppIcon name="switch"/>Switch agency</UiButton>
                 <UiButton variant="ghost" :disabled="working||!interactive" @click="close();$emit('logout')"><AppIcon name="logout"/>Logout</UiButton>
             </div>
         </details>

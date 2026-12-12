@@ -41,6 +41,12 @@ test('shared page and section headings preserve heading levels and optional cont
     assert.doesNotMatch(section, /<h2/);
 });
 
+test('the mobile navigation trigger is a keyboard-accessible button linked to the sidebar', async () => {
+    const html = await render('layouts/DashboardLayout.vue', { agencyName: 'Test studio' });
+    assert.match(html, /<button[^>]+aria-label="Open navigation"[^>]+aria-expanded="false"[^>]+aria-controls="studio-sidebar"/);
+    assert.match(html, /<aside id="studio-sidebar"/);
+});
+
 test('shared buttons expose supported variants and loading or disabled semantics', async () => {
     const { default: Button } = await server.ssrLoadModule('/resources/js/components/ui/UiButton.vue');
     const html = await renderToString(createSSRApp({
@@ -67,6 +73,29 @@ test('shared fields bind accessible labels and server validation feedback', asyn
     assert.match(html, /value="Synthetic studio"/);
     assert.match(html, /aria-invalid="true" aria-describedby="studio-name-error"/);
     assert.match(html, /id="studio-name-error" class="field-error" role="alert">Enter a valid name/);
+});
+
+test('pagination shows counts without redundant navigation and keeps earlier pages reachable', async () => {
+    const pagination = meta => render('components/ui/ListPagination.vue', { meta });
+    const empty = await pagination({ total: 0, current_page: 1, last_page: 1 });
+    const single = await pagination({ total: 1, current_page: 1, last_page: 1 });
+    const multiple = await pagination({ total: 25, current_page: 1, last_page: 2 });
+    const removed = await pagination({ total: 0, current_page: 2, last_page: 1 });
+
+    assert.doesNotMatch(empty, /admin-pagination/);
+    assert.match(single, /1 record/);
+    assert.doesNotMatch(single, /<button/);
+    assert.match(multiple, /Page 1 of 2/);
+    assert.match(multiple, /Next/);
+    assert.match(removed, /Previous/);
+});
+
+test('document preview starts in fit mode with named controls and the first page selected', async () => {
+    const html = await render('components/ui/UiDocumentPreview.vue', { pages: 3 });
+    assert.match(html, /aria-label="Previous page"/);
+    assert.match(html, /aria-label="Next page"/);
+    assert.match(html, /1 \/ 3/);
+    assert.match(html, /<option value="fit" selected>Fit width/);
 });
 
 test('development showcase uses actual shared components and remains behind the development preview gate', async () => {
