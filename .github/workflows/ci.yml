@@ -1,0 +1,117 @@
+name: Pixera CI
+
+on:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: PHP 8.5 quality gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      APP_NAME: Pixera
+      APP_ENV: testing
+      APP_DEBUG: "false"
+      APP_MAINTENANCE_DRIVER: file
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      DB_URL: ""
+      DB_HOST: ""
+      DB_PORT: ""
+      DB_USERNAME: ""
+      DB_PASSWORD: ""
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BROADCAST_CONNECTION: "null"
+      BCRYPT_ROUNDS: "4"
+      PGSQL_TEST_APPROVED: "no"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Reject private environments and cached configuration
+        run: |
+          for file in .env .env.testing .env.testing.pgsql bootstrap/cache/config.php; do
+            if [[ -e "$file" || -L "$file" ]]; then
+              echo '::error::CI must not load private environments or cached application configuration.'
+              exit 1
+            fi
+          done
+          test -z "${APP_CONFIG_CACHE:-}"
+          test -s composer.lock
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: "8.5"
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, xml, zip
+          coverage: none
+          tools: composer:2.11.2
+
+      - name: Check tracked source for private files and credentials
+        shell: pwsh
+        run: ./scripts/check-source-security.ps1 -TrackedOnly
+
+      - name: Generate an ephemeral testing key
+        run: php -r 'echo "APP_KEY=base64:".base64_encode(random_bytes(32)).PHP_EOL;' >> "$GITHUB_ENV"
+
+      - name: Validate Composer metadata
+        run: composer validate --strict
+
+      - name: Check locked Composer security advisories
+        run: composer --no-cache audit --locked --no-interaction
+
+      - name: Locate Composer download cache
+        id: composer-cache-dir
+        run: echo "path=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Composer downloads
+        id: composer-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.composer-cache-dir.outputs.path }}
+          key: ${{ runner.os }}-php85-composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install locked dependencies
+        timeout-minutes: 10
+        run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+
+      - name: Discover Laravel packages under testing settings
+        run: php artisan package:discover --ansi --no-interaction
+
+      - name: Run Pest with isolated SQLite
+        run: php vendor/bin/pest --configuration=phpunit.xml --compact
+
+      - name: Run PHPStan level 5
+        run: php vendor/bin/phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=512M
+
+      - name: Check Laravel Pint formatting
+        run: php vendor/bin/pint --test
+
+      - name: Check source-export security with synthetic fixtures
+        run: pwsh -NoProfile -File scripts/test-source-export.ps1
+
+      - name: Save Composer downloads after a successful push build
+        if: ${{ success() && github.event_name == 'push' && steps.composer-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.composer-cache-dir.outputs.path }}
+          key: ${{ steps.composer-cache.outputs.cache-primary-key }}

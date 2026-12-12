@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap-pgsql.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="PostgreSQL">
+            <directory>tests/Feature/Postgres</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <server name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false"/>
+        <env name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_PLATFORM_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_IDENTITY_POLICY" value=""/>
+        <env name="PIXERA_PLATFORM_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_IDENTITY_POLICY" value="" force="true"/>
+        <server name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false"/>
+        <server name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false"/>
+        <server name="PIXERA_SMTP_SENDING_ENABLED" value="false"/>
+        <server name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated"/>
+        <env name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false" force="true"/>
+        <env name="PIXERA_SMTP_SENDING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated" force="true"/>
+        <server name="PIXERA_ADMINISTRATION_ENABLED" value="false"/>
+        <server name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false"/>
+        <server name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false"/>
+        <server name="FACE_RECOGNITION_ENABLED" value="false"/>
+        <server name="FACE_RECOGNITION_PROVIDER" value="fake"/>
+        <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
+        <env name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false" force="true"/>
+        <env name="FACE_RECOGNITION_ENABLED" value="false" force="true"/>
+        <env name="FACE_RECOGNITION_PROVIDER" value="fake" force="true"/>
+        <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
+        <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+    </php>
+</phpunit>

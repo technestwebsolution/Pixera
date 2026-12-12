@@ -1,0 +1,16 @@
+<script setup>
+import {ref} from 'vue';
+import UiCard from '../../../components/ui/UiCard.vue';
+import UiButton from '../../../components/ui/UiButton.vue';
+import UiDrawer from '../../../components/ui/UiDrawer.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
+import ShootFields from './ShootFields.vue';
+import {blankShoot,shootPayload,localInput} from '../bookingPresentation.js';
+const props=defineProps({data:Object,agency:Object,saving:Boolean,canManage:Boolean,mutate:Function,error:String,api:Object});
+const options=ref(null);
+const draft=ref(null),editing=ref(null),localError=ref('');
+async function open(row,duplicate=false){try{const r=await props.api.projectsRequest('options','GET',undefined,props.agency.id);options.value=r.data;}catch(e){localError.value=e.message;}editing.value=duplicate?null:row;draft.value=row?{...blankShoot(props.agency.timezone),...row,starts_at:undefined,ends_at:undefined,local_start:localInput(row.starts_at,props.agency.timezone),local_end:localInput(row.ends_at,props.agency.timezone),requirements:JSON.parse(JSON.stringify(row.requirements||[]))}:blankShoot(props.agency.timezone);}
+async function save(){try{const payload=shootPayload(draft.value);if(editing.value){payload.expected_revision=editing.value.revision;payload.confirm_reschedule=true;}if(await props.mutate('shoots'+(editing.value?'/'+editing.value.id:''),payload,editing.value?'PATCH':'POST'))draft.value=null;}catch(e){localError.value=e.message;}}
+async function status(row,target){if(!window.confirm('Confirm '+target+' for '+row.title+'?'))return;await props.mutate('shoots/'+row.id+'/status',{status:target,expected_revision:row.revision,...(target==='cancelled'?{reason:'Cancelled through explicit Event shoot review'}:{})});}
+</script>
+<template><div class="settings-form"><UiButton v-if="canManage" @click="open()">Add shoot</UiButton><p v-if="!data?.data?.length">No shoots added.</p><UiCard v-for="shoot in data?.data||[]" :key="shoot.id"><h2>{{shoot.title}}</h2><p>{{shoot.starts_at}} — {{shoot.ends_at}} · {{shoot.timezone}}</p><p>{{shoot.venue||'Venue not specified'}} · {{shoot.status}}</p><div v-if="canManage" class="admin-actions"><UiButton variant="secondary" @click="open(shoot)">Edit / reschedule</UiButton><UiButton variant="secondary" @click="open(shoot,true)">Duplicate</UiButton><UiButton v-if="shoot.status==='scheduled'" variant="secondary" @click="status(shoot,'in_progress')">Start</UiButton><UiButton v-if="shoot.status==='in_progress'" variant="secondary" @click="status(shoot,'completed')">Complete</UiButton><UiButton v-if="!['completed','cancelled'].includes(shoot.status)" variant="secondary" @click="status(shoot,'cancelled')">Cancel shoot</UiButton></div></UiCard><UiDrawer :open="!!draft" :title="editing?'Edit / reschedule shoot':'Add shoot'" :busy="saving" @close="draft=null"><UiRequestState :error="localError||error"/><form v-if="draft" id="shoot-form" class="settings-form" @submit.prevent="save"><ShootFields :roles="options?.crew_roles||[]" v-model="draft"/></form><p v-if="editing" class="muted">Saving explicitly confirms rescheduling. Current crew assignments will be checked for conflicts.</p><template #footer><UiButton form="shoot-form" type="submit" :loading="saving">Save shoot</UiButton></template></UiDrawer></div></template>

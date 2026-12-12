@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+            <exclude>tests/Feature/Postgres</exclude>
+            <exclude>tests/Feature/TenancyPostgres</exclude>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="PIXERA_MEDIA_TENANCY_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_GALLERY_LOCAL_UPLOADS_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_TASKS_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_CASHBOOK_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PAYMENTS_ENABLED" value="false" force="true"/>
+        <server name="SESSION_CONNECTION" value="sqlite"/>
+        <env name="SESSION_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_QUEUE_CONNECTION" value="sqlite"/>
+        <env name="DB_QUEUE_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CACHE_CONNECTION" value="sqlite"/>
+        <env name="DB_CACHE_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CACHE_LOCK_CONNECTION" value="sqlite"/>
+        <env name="DB_CACHE_LOCK_CONNECTION" value="sqlite" force="true"/>
+        <server name="PIXERA_TENANCY_ENABLED" value="false"/>
+        <env name="PIXERA_TENANCY_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_BOOKINGS_ENABLED" value="false"/>
+        <env name="PIXERA_BOOKINGS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_QUOTATIONS_ENABLED" value="false"/>
+        <env name="PIXERA_QUOTATIONS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_CLIENTS_ENABLED" value="false"/>
+        <env name="PIXERA_CLIENTS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_WORKFORCE_ENABLED" value="false"/>
+        <server name="PIXERA_ATTENDANCE_ENABLED" value="false"/>
+        <server name="PIXERA_LEADS_ENABLED" value="false"/>
+        <env name="PIXERA_WORKFORCE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ATTENDANCE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_LEADS_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false"/>
+        <env name="PIXERA_SETTINGS_CONFIGURATION_ENABLED" value="false" force="true"/>
+        <server name="PIXERA_PLATFORM_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false"/>
+        <server name="PIXERA_PLATFORM_IDENTITY_POLICY" value=""/>
+        <env name="PIXERA_PLATFORM_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_PROVISIONING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_PLATFORM_IDENTITY_POLICY" value="" force="true"/>
+        <server name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false"/>
+        <server name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false"/>
+        <server name="PIXERA_SMTP_SENDING_ENABLED" value="false"/>
+        <server name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated"/>
+        <env name="PIXERA_IDENTITY_LIFECYCLE_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_EMAIL_LINK_PROOF_APPROVED" value="false" force="true"/>
+        <env name="PIXERA_SMTP_SENDING_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_IDENTITY_DELIVERY_MODE" value="simulated" force="true"/>
+ <server name="PIXERA_ADMINISTRATION_ENABLED" value="false"/>
+ <server name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false"/>
+ <server name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false"/>
+ <server name="FACE_RECOGNITION_ENABLED" value="false"/>
+ <server name="FACE_RECOGNITION_PROVIDER" value="fake"/>
+ <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
+ <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
+ <env name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false" force="true"/>
+ <env name="FACE_RECOGNITION_ENABLED" value="false" force="true"/>
+ <env name="FACE_RECOGNITION_PROVIDER" value="fake" force="true"/>
+        <server name="APP_ENV" value="testing"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
+        <server name="DB_DATABASE" value=":memory:"/>
+        <server name="DB_URL" value=""/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="SESSION_DRIVER" value="array"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false"/>
+        <server name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="PIXERA_IDENTITY_RUNTIME_ENABLED" value="false" force="true"/>
+        <env name="PIXERA_ALLOW_UNVERIFIED_LOCAL" value="false" force="true"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+    </php>
+</phpunit>

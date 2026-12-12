@@ -1,0 +1,163 @@
+[
+  {
+    "name": "package without GST",
+    "input": {
+      "package_price": "180000",
+      "discount": "5000"
+    },
+    "expected": {
+      "subtotal_minor": 18000000,
+      "discount_minor": 500000,
+      "tax_minor": 0,
+      "total_minor": 17500000
+    }
+  },
+  {
+    "name": "individual quantities",
+    "input": {
+      "pricing_mode": "lines",
+      "services": [
+        {
+          "title": "Day 1",
+          "quantity": "1",
+          "rate": "60000"
+        },
+        {
+          "title": "Day 2",
+          "quantity": "2",
+          "rate": "60000"
+        }
+      ]
+    },
+    "expected": {
+      "subtotal_minor": 18000000,
+      "discount_minor": 0,
+      "tax_minor": 0,
+      "total_minor": 18000000
+    }
+  },
+  {
+    "name": "percentage and exclusive tax",
+    "input": {
+      "package_price": "100",
+      "discount_mode": "percent",
+      "discount": "10",
+      "tax_rate": "18"
+    },
+    "expected": {
+      "subtotal_minor": 10000,
+      "discount_minor": 1000,
+      "tax_minor": 1620,
+      "total_minor": 10620
+    }
+  },
+  {
+    "name": "inclusive tax",
+    "input": {
+      "package_price": "118",
+      "tax_mode": "inclusive",
+      "tax_rate": "18"
+    },
+    "expected": {
+      "subtotal_minor": 11800,
+      "discount_minor": 0,
+      "tax_minor": 1800,
+      "total_minor": 11800
+    }
+  },
+  {
+    "name": "fractional quantity half up",
+    "input": {
+      "pricing_mode": "lines",
+      "services": [
+        {
+          "title": "Fraction",
+          "quantity": "0.5",
+          "rate": "0.01"
+        }
+      ]
+    },
+    "expected": {
+      "subtotal_minor": 1,
+      "discount_minor": 0,
+      "tax_minor": 0,
+      "total_minor": 1
+    }
+  },
+  {
+    "name": "JPY whole units",
+    "input": {
+      "currency": "JPY",
+      "package_price": "100",
+      "discount": "1",
+      "tax_rate": "10"
+    },
+    "expected": {
+      "subtotal_minor": 100,
+      "discount_minor": 1,
+      "tax_minor": 10,
+      "total_minor": 109
+    }
+  },
+  {
+    "name": "last instalment absorbs rounding",
+    "input": {
+      "package_price": "0.05",
+      "payments": [
+        {
+          "label": "First",
+          "value": "33.33"
+        },
+        {
+          "label": "Second",
+          "value": "33.33"
+        },
+        {
+          "label": "Final",
+          "value": "33.34"
+        }
+      ]
+    },
+    "expected": {
+      "subtotal_minor": 5,
+      "discount_minor": 0,
+      "tax_minor": 0,
+      "total_minor": 5,
+      "instalments": [
+        2,
+        2,
+        1
+      ],
+      "schedule_valid": true
+    }
+  },
+  {
+    "name": "zero last instalment never becomes negative",
+    "input": {
+      "package_price": "0.01",
+      "payments": [
+        {
+          "label": "First",
+          "value": "50"
+        },
+        {
+          "label": "Second",
+          "value": "50"
+        },
+        {
+          "label": "Final",
+          "value": "0"
+        }
+      ]
+    },
+    "expected": {
+      "total_minor": 1,
+      "instalments": [
+        1,
+        0,
+        0
+      ],
+      "schedule_valid": true
+    }
+  }
+]
