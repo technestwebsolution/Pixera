@@ -9,8 +9,8 @@ return [
     ],
     'operations_file' => env('PIXERA_TENANT_OPERATIONS_FILE'),
     'central_connection' => env('DB_CONNECTION', 'sqlite'),
-    'secret_root' => storage_path('app/private/tenancy-secrets'),
-    'backup_root' => storage_path('app/private/tenant-backups'),
+    'secret_root' => env('PIXERA_TENANT_SECRET_ROOT', storage_path('app/private/tenancy-secrets')),
+    'backup_root' => env('PIXERA_TENANT_BACKUP_ROOT', storage_path('app/private/tenant-backups')),
     'provisioning' => [
         'enabled' => (bool) env('PIXERA_PROVISIONING_WORKER', false),
         'provisioner_reference' => env('PIXERA_PROVISIONER_SECRET_REFERENCE'),

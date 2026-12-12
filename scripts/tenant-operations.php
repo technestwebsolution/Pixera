@@ -3,6 +3,7 @@
 /** Local operator entry point; private metadata contains references, never plaintext passwords. */
 require dirname(__DIR__).'/vendor/autoload.php';
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantPrivateFiles;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,7 +16,7 @@ try {
     $app = require dirname(__DIR__).'/bootstrap/app.php';
     $app->make(Kernel::class)->bootstrap();
     $file = config('tenancy.operations_file');
-    if (! is_string($file) || ! is_file($file) || is_link($file) || (fileperms($file) & 0077) !== 0) {
+    if (! is_string($file) || ! is_file($file) || ! TenantPrivateFiles::isPrivate($file, checkParent: PHP_OS_FAMILY === 'Windows')) {
         throw new RuntimeException('Private operator metadata is unavailable.');
     }
     $metadata = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);

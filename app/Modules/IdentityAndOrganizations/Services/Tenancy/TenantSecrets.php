@@ -14,19 +14,14 @@ final class TenantSecrets
             throw new RuntimeException('Invalid tenant secret reference.');
         }
 
-        $root = config('tenancy.secret_root');
-        if (is_link($root) || (is_dir($root) && (fileperms($root) & 0077) !== 0)) {
-            throw new RuntimeException('Tenant secret root has unsafe permissions.');
-        }
-
-        return $root.'/'.$reference.'.enc';
+        return config('tenancy.secret_root').'/'.$reference.'.enc';
     }
 
     /** @return array{username:string,password:string,database:string} */
     public function read(string $reference): array
     {
         $path = $this->path($reference);
-        if (! is_file($path) || is_link($path) || (fileperms($path) & 0077) !== 0) {
+        if (! is_file($path) || ! TenantPrivateFiles::isPrivate($path, checkParent: true)) {
             throw new RuntimeException('Tenant secret is unavailable or has unsafe permissions.');
         }
         try {
@@ -50,12 +45,20 @@ final class TenantSecrets
         if (! is_dir($root) && ! mkdir($root, 0700, true)) {
             throw new RuntimeException('Tenant secret storage is unavailable.');
         }
+        if (! TenantPrivateFiles::isPrivate($root)) {
+            throw new RuntimeException('Tenant secret root has unsafe permissions.');
+        }
         $handle = fopen($path, 'x');
         if ($handle === false) {
             throw new RuntimeException('Tenant secret reference already exists.');
         }
         try {
-            chmod($path, 0600);
+            if (PHP_OS_FAMILY !== 'Windows') {
+                chmod($path, 0600);
+            }
+            if (! TenantPrivateFiles::isPrivate($path)) {
+                throw new RuntimeException('Tenant secret file has unsafe permissions.');
+            }
             $encrypted = Crypt::encryptString(json_encode($value, JSON_THROW_ON_ERROR));
             if (fwrite($handle, $encrypted) !== strlen($encrypted)) {
                 throw new RuntimeException('Tenant secret could not be persisted.');
