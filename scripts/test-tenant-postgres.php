@@ -5,6 +5,7 @@ require dirname(__DIR__).'/vendor/autoload.php';
 
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\PixeraAuthenticationRules;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TableOwnership;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantPrivateFiles;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantSecrets;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Str;
@@ -12,15 +13,29 @@ use Symfony\Component\Process\Process;
 
 $repo = dirname(__DIR__);
 $root = sys_get_temp_dir().'/pixera-tenancy-test-'.bin2hex(random_bytes(12));
+$windows = PHP_OS_FAMILY === 'Windows';
+$bin = $windows ? 'C:/Program Files/PostgreSQL/18/bin/' : '/opt/homebrew/bin/';
+$faceOnly = in_array('--face', $argv, true);
+if (is_file($repo.'/bootstrap/cache/config.php') || getenv('APP_CONFIG_CACHE')) {
+    throw new RuntimeException('Cached configuration is prohibited for disposable tests.');
+}
 umask(0077);
-mkdir($root, 0700);
+if (! mkdir($root, 0700)) {
+    throw new RuntimeException('Could not create a fresh private cluster directory.');
+}
+if ($windows) {
+    (new Process(['icacls', realpath($root), '/inheritance:r', '/grant:r', getenv('USERNAME').':(OI)(CI)F', '*S-1-5-18:(OI)(CI)F']))->mustRun();
+    if (! TenantPrivateFiles::isPrivate($root)) {
+        throw new RuntimeException('Private directory required.');
+    }
+}
 $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
 if ($socket === false) {
     throw new RuntimeException('A disposable loopback port is required.');
 }
 $port = (int) substr(strrchr(stream_socket_get_name($socket, false), ':'), 1);
 fclose($socket);
-if ($port === 5432) {
+if (in_array($port, [5432, 5433], true)) {
     throw new RuntimeException('Active PostgreSQL port is prohibited.');
 }
 $passwords = [];
@@ -39,8 +54,8 @@ $run = function (array $command, array $environment = []) use ($repo, $root): vo
     }
 };
 try {
-    $run(['/opt/homebrew/bin/initdb', '-D', $root.'/cluster', '--username=pixera_test_bootstrap', '--auth-host=scram-sha-256', '--auth-local=scram-sha-256', '--pwfile='.$root.'/bootstrap-password', '--no-locale', '--encoding=UTF8']);
-    $run(['/opt/homebrew/bin/pg_ctl', '-D', $root.'/cluster', '-l', $root.'/postgres.log', '-o', '-p '.$port." -h 127.0.0.1 -c unix_socket_directories=''", '-w', 'start']);
+    $run([$bin.'initdb', '-D', $root.'/cluster', '--username=pixera_test_bootstrap', '--auth-host=scram-sha-256', '--auth-local=scram-sha-256', '--pwfile='.$root.'/bootstrap-password', '--no-locale', '--encoding=UTF8']);
+    $run([$bin.'pg_ctl', '-D', $root.'/cluster', '-l', $root.'/postgres.log', '-o', '-p '.$port.' -h 127.0.0.1'.($windows ? '' : " -c unix_socket_directories=''"), '-w', 'start']);
     $started = true;
     $admin = new PDO('pgsql:host=127.0.0.1;port='.$port.';dbname=postgres;sslmode=disable', 'pixera_test_bootstrap', $passwords['pixera_test_bootstrap'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     foreach (['postgres', 'template1'] as $database) {
@@ -98,14 +113,28 @@ try {
         'password' => $passwords['pixera_central_runtime'], 'app_key' => $key, 'token' => $token,
         'provisioner_reference' => $references['provisioner'], 'migrator_reference' => $references['migrator'], 'backup_reference' => $references['backup']];
     file_put_contents($root.'/manifest.json', json_encode($manifest, JSON_THROW_ON_ERROR));
-    echo 'Disposable PostgreSQL test cluster prepared; active port 5432 is excluded.'.PHP_EOL;
-    $process = new Process([PHP_BINARY, 'vendor/bin/pest', '--configuration=phpunit.tenancy.xml', '--compact'], $repo,
-        ['PIXERA_TENANCY_TEST_APPROVED' => 'yes', 'PIXERA_TENANCY_TEST_MANIFEST' => $root.'/manifest.json']);
-    $process->setTimeout(240);
-    $process->run();
-    file_put_contents($root.'/test-results.log', $process->getOutput().$process->getErrorOutput());
-    echo $process->getOutput().$process->getErrorOutput();
-    $code = $process->getExitCode();
+    echo "Disposable storix_testing on 127.0.0.1:$port as pixera_central_runtime".PHP_EOL;
+    $testEnvironment = ['PIXERA_TENANCY_TEST_APPROVED' => 'yes', 'PIXERA_TENANCY_TEST_MANIFEST' => $root.'/manifest.json', 'PGSQL_TEST_APPROVED' => 'no'];
+    $testEnvironment['PIXERA_PG_DUMP'] = $bin.'pg_dump';
+    $testEnvironment['PIXERA_PG_RESTORE'] = $bin.'pg_restore';
+    $command = [PHP_BINARY, 'vendor/bin/pest', '--configuration=phpunit.tenancy.xml', '--compact'];
+    $suites = $faceOnly ? [['--filter=isolates gallery uploads|routes authenticated gallery'], ['tests/Feature/Postgres/FaceRecognition/MediaAndFacePersistenceTest.php']] : [[]];
+    $code = 0;
+    foreach ($suites as $index => $arguments) {
+        if ($index === 1) {
+            // Exercise the historical schema only after tenant isolation tests have finished.
+            $migration->exec('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO pixera_central_runtime');
+            $migration->exec('GRANT TRUNCATE ON TABLE public.cache TO pixera_central_runtime');
+            $testEnvironment['PIXERA_PGSQL_WRITE_TESTS_APPROVED'] = 'yes';
+        }
+        $process = new Process([...$command, ...$arguments], $repo, $testEnvironment);
+        $process->setTimeout(360);
+        $process->run();
+        $output = $process->getOutput().$process->getErrorOutput();
+        file_put_contents($root.'/test-results.log', $output, FILE_APPEND);
+        echo $output;
+        $code = max($code, $process->getExitCode() ?? 1);
+    }
     echo 'Private test evidence: '.$root.PHP_EOL;
 } catch (Throwable $failure) {
     fwrite(STDERR, 'Isolated tenancy test runner failed ('.$failure::class.'); private diagnostics: '.$root.PHP_EOL);
@@ -113,7 +142,7 @@ try {
 } finally {
     if ($started) {
         try {
-            $run(['/opt/homebrew/bin/pg_ctl', '-D', $root.'/cluster', '-w', 'stop', '-m', 'fast']);
+            $run([$bin.'pg_ctl', '-D', $root.'/cluster', '-w', 'stop', '-m', 'fast']);
         } catch (Throwable) {
             fwrite(STDERR, 'Disposable cluster shutdown requires attention: '.$root.PHP_EOL);
             $code = 1;

@@ -16,7 +16,6 @@ import LocalPhotoUpload from '../components/LocalPhotoUpload.vue';
 import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import {
     formatGalleryDate,
-    formatIndexingStatusLabel,
     formatShareModeLabel,
 } from '../utils.js';
 
@@ -120,24 +119,6 @@ async function toggleSearch() {
 const coverUrl = computed(() => assetBlobUrls[gallery.value?.cover?.thumbnail_url] || '');
 
 const activeGrantsCount = computed(() => grants.value.filter(g => g.status === 'active').length);
-
-const aiMetrics = computed(() => {
-    const fi = gallery.value?.face_indexing || {};
-    const eligible = Number(fi.eligible_photos ?? 0);
-    const processed = Number(fi.processed_photos ?? 0);
-    const indexed = Number(fi.indexed_photos ?? 0);
-    const remaining = Number(fi.remaining_photos ?? 0);
-    const pct = eligible > 0 ? Math.min(100, Math.round((processed / eligible) * 100)) : 0;
-
-    return {
-        status: fi.human_status || formatIndexingStatusLabel(fi.status),
-        eligible,
-        processed,
-        indexed,
-        remaining,
-        pct,
-    };
-});
 
 function toDatetimeLocal(isoString) {
     if (!isoString) return '';
@@ -496,38 +477,8 @@ onBeforeUnmount(() => {
                 <UiCard v-if="activeTab === 'ai'" class="gallery-reference-card">
                     <div class="gallery-toolbar">
                         <div>
-                            <h3>AI Selfie Search Readiness</h3>
-                            <p class="gallery-subtitle">Guests use a quick selfie to retrieve only photographs containing their face.</p>
-                        </div>
-                        <span class="status-pill">{{ aiMetrics.status }}</span>
-                    </div>
-
-                    <div class="ai-metric-grid">
-                        <div class="ai-metric-card">
-                            <span class="ai-metric-label">Eligible photos</span>
-                            <strong class="ai-metric-value">{{ aiMetrics.eligible }}</strong>
-                        </div>
-                        <div class="ai-metric-card">
-                            <span class="ai-metric-label">Processed</span>
-                            <strong class="ai-metric-value">{{ aiMetrics.processed }}</strong>
-                        </div>
-                        <div class="ai-metric-card">
-                            <span class="ai-metric-label">Photos with faces</span>
-                            <strong class="ai-metric-value">{{ aiMetrics.indexed }}</strong>
-                        </div>
-                        <div class="ai-metric-card">
-                            <span class="ai-metric-label">Remaining in queue</span>
-                            <strong class="ai-metric-value">{{ aiMetrics.remaining }}</strong>
-                        </div>
-                    </div>
-
-                    <div v-if="aiMetrics.eligible > 0" class="ai-progress-wrap">
-                        <div class="ai-progress-labels">
-                            <span>Indexing completion</span>
-                            <span>{{ aiMetrics.pct }}%</span>
-                        </div>
-                        <div class="ai-progress-track">
-                            <div class="ai-progress-fill" :style="{ width: aiMetrics.pct + '%' }" />
+                            <h3>Find My Photos readiness</h3>
+                            <p class="gallery-subtitle">Status and counts below come from this gallery’s indexing records.</p>
                         </div>
                     </div>
 

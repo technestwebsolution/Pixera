@@ -8,6 +8,7 @@ use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\DTOs\DeletionAck;
 use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\DTOs\DeletionWorkflowAck;
+use App\Modules\FaceRecognition\DTOs\FaceDetectionResult;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\FaceSearchProviderResult;
 use App\Modules\FaceRecognition\DTOs\IndexPhotoResult;
@@ -33,11 +34,17 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
     /** @var array<string, array{fingerprint: string, result: IndexPhotoResult}> */
     private array $idempotentIndexCalls = [];
 
+    /** @var array<string, array{fingerprint: string, result: FaceDetectionResult}> */
+    private array $idempotentDetectionCalls = [];
+
     /** @var array<string, list<FaceMatchCandidate>> */
     private array $seededSelfieMatches = [];
 
     /** @var array<string, FaceSearchReason> */
     private array $seededFailureReason = [];
+
+    /** @var array<string, FaceSearchReason> */
+    private array $seededReasonBySubject = [];
 
     /** @var array<string, DeletionStatusResult> */
     private array $deletionStatuses = [];
@@ -56,6 +63,7 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
         $key = $collectionId.'|'.$subjectId;
         $this->seededSelfieMatches[$key] = $matches;
         $this->seededFailureReason[$key] = $reason;
+        $this->seededReasonBySubject[$subjectId] = $reason;
     }
 
     public function setCreditsRemaining(int $credits): void
@@ -178,6 +186,42 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
             creditsRemaining: $this->creditsRemaining,
             truncated: count($filtered) > $limit,
         );
+    }
+
+    public function detectFaces(PrivateSelfieInput $selfie, string $idempotencyKey): FaceDetectionResult
+    {
+        $this->throwIfForcedFailure();
+        if (trim($idempotencyKey) === '') {
+            throw FaceProviderException::invalidInput('Detection idempotency key cannot be empty.');
+        }
+
+        $checksum = is_file($selfie->localFilePath()) ? (hash_file('sha256', $selfie->localFilePath()) ?: '') : '';
+        $fingerprint = implode('|', [$selfie->agencyId, $selfie->galleryId, $selfie->subjectId, $checksum]);
+        if (isset($this->idempotentDetectionCalls[$idempotencyKey])) {
+            $prior = $this->idempotentDetectionCalls[$idempotencyKey];
+            if ($prior['fingerprint'] !== $fingerprint) {
+                throw FaceProviderException::conflict('Detection idempotency key was reused for a different selfie.', 'duplicate_request_conflict');
+            }
+
+            return $prior['result'];
+        }
+
+        $this->chargeCredits(93);
+        $reason = $this->seededReasonBySubject[$selfie->subjectId] ?? FaceSearchReason::NoMatch;
+        [$detected, $gated] = match ($reason) {
+            FaceSearchReason::NoFace => [0, 0],
+            FaceSearchReason::LowQualitySelfie => [1, 0],
+            FaceSearchReason::MultiFace => [2, 2],
+            default => [1, 1],
+        };
+        $result = new FaceDetectionResult(
+            detectedFaceCount: $detected,
+            gatedFaceCount: $gated,
+            creditsRemaining: $this->creditsRemaining,
+        );
+        $this->idempotentDetectionCalls[$idempotencyKey] = ['fingerprint' => $fingerprint, 'result' => $result];
+
+        return $result;
     }
 
     public function deletePhoto(ProviderCollectionRef $collection, string $providerPhotoId, DeletionMode $mode = DeletionMode::Compliance): DeletionAck

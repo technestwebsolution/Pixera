@@ -81,6 +81,8 @@ if (config('identity.runtime_enabled') === true || config('media.google_drive.en
 
             Route::post('consent', [$shares, 'grantConsent'])->middleware('throttle:60,1');
             Route::post('consent/withdraw', [$shares, 'withdrawConsent'])->middleware('throttle:60,1');
+            Route::post('biometric-erasure', [$shares, 'requestErasure'])->middleware('throttle:10,1');
+            Route::get('biometric-erasure', [$shares, 'erasureStatus'])->middleware('throttle:60,1');
             Route::post('selfie-searches', [$shares, 'submitSearch'])->middleware('throttle:guest-face-search');
             Route::get('selfie-searches/{searchSession}', [$shares, 'showSearchPage'])
                 ->whereUuid('searchSession')

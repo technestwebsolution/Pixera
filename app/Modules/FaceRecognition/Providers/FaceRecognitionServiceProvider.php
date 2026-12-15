@@ -6,6 +6,7 @@ namespace App\Modules\FaceRecognition\Providers;
 
 use App\Modules\FaceRecognition\Console\DiagnoseFaceProviderLatencyCommand;
 use App\Modules\FaceRecognition\Console\VerifyFaceProviderConnectivityCommand;
+use App\Modules\FaceRecognition\Contracts\BiometricDeletion;
 use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
 use App\Modules\FaceRecognition\Contracts\BiometricExclusionPolicy;
 use App\Modules\FaceRecognition\Contracts\BiometricTempCleanup;
@@ -29,6 +30,7 @@ use App\Modules\FaceRecognition\Repositories\EloquentFaceSearchSessionRepository
 use App\Modules\FaceRecognition\Repositories\EloquentProviderUsageRepository;
 use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\BoundedSandboxGuard;
+use App\Modules\FaceRecognition\Services\EloquentBiometricDeletionService;
 use App\Modules\FaceRecognition\Services\FaceCollectionManager;
 use App\Modules\FaceRecognition\Services\FaceIndexingService;
 use App\Modules\FaceRecognition\Services\FaceProviderConcurrencyGovernor;
@@ -54,6 +56,7 @@ final class FaceRecognitionServiceProvider extends ServiceProvider
         $this->app->singleton(FaceSearchSessionRepository::class, EloquentFaceSearchSessionRepository::class);
         $this->app->singleton(PersonalizedMatchAuthorizer::class, EloquentFaceSearchSessionRepository::class);
         $this->app->singleton(BiometricDeletionRepository::class, EloquentBiometricDeletionRepository::class);
+        $this->app->singleton(BiometricDeletion::class, EloquentBiometricDeletionService::class);
         $this->app->singleton(BiometricExclusionPolicy::class, EloquentBiometricExclusionPolicy::class);
         $this->app->singleton(BiometricTempCleanup::class, TemporarySelfieCleanupService::class);
         $this->app->singleton(ProviderUsageRepository::class, EloquentProviderUsageRepository::class);
@@ -74,6 +77,8 @@ final class FaceRecognitionServiceProvider extends ServiceProvider
             $provider = trim((string) $config->get('face_recognition.provider', ''));
             $allowLocalFake = $app->environment('local') && $config->get('face_recognition.allow_local_fake') === true;
 
+            $cleanupOnly = ! $enabled && $app->environment('demo', 'sandbox') && $provider === 'sightradar';
+
             if ($app->environment('testing') && (! $enabled || $provider === 'fake')) {
                 return new FakeFaceRecognitionAdapter;
             }
@@ -82,7 +87,7 @@ final class FaceRecognitionServiceProvider extends ServiceProvider
                 return new FakeFaceRecognitionAdapter;
             }
 
-            if (! $enabled || $provider === '' || $provider === 'fake') {
+            if ((! $enabled && ! $cleanupOnly) || $provider === '' || $provider === 'fake') {
                 throw FaceProviderException::disabled($provider !== '' ? $provider : 'unconfigured');
             }
 
@@ -99,6 +104,8 @@ final class FaceRecognitionServiceProvider extends ServiceProvider
                 }
 
                 return new SightRadarAdapter(
+                    enforceAuthorization: true,
+                    cleanupOnly: $cleanupOnly,
                     http: $app->make(HttpFactory::class),
                     baseUrl: $baseUrl,
                     credential: $credential,

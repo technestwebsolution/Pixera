@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\MediaAndGalleries\Jobs;
 
 use App\Modules\FaceRecognition\Contracts\BiometricExclusionPolicy;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\FaceIndexingService;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
@@ -15,6 +16,7 @@ use App\Modules\MediaAndGalleries\Jobs\Middleware\UseMediaTenant;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryAsset;
+use App\Modules\MediaAndGalleries\Models\StorageSyncWorkIntent;
 use App\Modules\MediaAndGalleries\Repositories\EloquentStorageConnectionRepository;
 use App\Modules\MediaAndGalleries\Services\FaceImagePreparationService;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase;
@@ -72,6 +74,18 @@ final class ProcessFaceIndexIntentJob implements ShouldQueue
         FaceIndexingService $indexingService,
     ): void {
         if (config('face_recognition.enabled') !== true) {
+            return;
+        }
+
+        $queuedIntent = StorageSyncWorkIntent::query()
+            ->where('agency_id', $this->agencyId)
+            ->where('id', $this->workIntentId)
+            ->where('intent_type', 'face_index_prepare')
+            ->first();
+        $queuedPayload = is_array($queuedIntent?->payload) ? $queuedIntent->payload : [];
+        $queuedGalleryId = (string) ($queuedPayload['gallery_id'] ?? '');
+
+        if ($queuedGalleryId !== '' && ! app(BiometricApprovalPolicy::class)->canDispatchForGallery($this->agencyId, $queuedGalleryId)) {
             return;
         }
 

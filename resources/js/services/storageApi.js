@@ -13,6 +13,7 @@ export function createStorageApi({
     tenantGeneration = () => null,
     enabled = true,
     faceIndexingEnabled = enabled,
+    faceStatusEnabled = faceIndexingEnabled,
 } = {}) {
     const captureContext = () => Object.freeze({ agencyId: agencyId(), tenantGeneration: tenantGeneration() });
 
@@ -187,7 +188,7 @@ export function createStorageApi({
             }, options),
         faceIndexingStatus: galleryId =>
             request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/face-indexing/status`, 'GET', undefined, {
-                featureEnabled: faceIndexingEnabled,
+                featureEnabled: faceStatusEnabled,
                 disabledCode: 'face_recognition_disabled',
                 disabledMessage: 'Face recognition indexing is currently disabled.',
             }),

@@ -5,6 +5,12 @@ return [
     'webhook_enabled' => (bool) env('FACE_RECOGNITION_WEBHOOK_ENABLED', false),
     'provider' => (string) env('FACE_RECOGNITION_PROVIDER', 'fake'),
     'allow_local_fake' => (bool) env('FACE_RECOGNITION_ALLOW_LOCAL_FAKE', false),
+    'execution' => [
+        'mode' => (string) env('FACE_RECOGNITION_EXECUTION_MODE', 'disabled'),
+        'live_approved' => (bool) env('FACE_RECOGNITION_LIVE_APPROVED', false),
+        'live_approval_reference' => env('FACE_RECOGNITION_LIVE_APPROVAL_REFERENCE'),
+        'test_http_fake_adapter' => (bool) env('FACE_RECOGNITION_TEST_HTTP_FAKE_ADAPTER', false),
+    ],
     'batch_enabled' => false,
 
     'search' => [
@@ -34,12 +40,15 @@ return [
         'result_ttl_seconds' => 86400,
         'capacity_wait_ms' => (int) env('FACE_RECOGNITION_SEARCH_WAIT_MS', 1200),
         'capacity_poll_interval_ms' => 60,
-        // Note: SightRadar /search documents no_face, low_quality_selfie, point_not_found; multi-face gating requires /v1/detect when enabled.
+        // SightRadar /search does not document multi-face gating; live search requires the separately billed /v1/detect preflight.
         'reject_multi_face_selfie' => (bool) env('FACE_RECOGNITION_REJECT_MULTI_FACE', true),
+        'selfie_detection_enabled' => (bool) env('FACE_RECOGNITION_SELFIE_DETECTION_ENABLED', false),
+        'selfie_detection_credits' => 93,
+        'selfie_detection_micro_usd' => 930,
         'consent_version' => 'v1.0-draft',
         'pricing_version' => 'sightradar-v1-2026-12',
-        // Verified official SightRadar billing: direct selfie search costs 93 credits ($0.00093) per call;
-        // stored-ID search (62 credits) is NOT used here because persistent selfie registration is avoided.
+        // Verified official SightRadar billing: direct search and face detection each cost 93 credits ($0.00093).
+        // A valid one-face search therefore reserves 186 credits; stored-ID search (62 credits) is not used.
         'direct_search_credits' => 93,
         'direct_search_micro_usd' => 930,
         'stored_face_search_credits' => 62,
@@ -97,9 +106,11 @@ return [
         'enabled' => (bool) env('FACE_RECOGNITION_SANDBOX_MODE', false),
         'run_id' => env('FACE_RECOGNITION_SANDBOX_RUN_ID'),
         'authorized_run_id' => env('FACE_RECOGNITION_SANDBOX_AUTHORIZED_RUN_ID'),
+        'account_namespace' => env('FACE_RECOGNITION_SANDBOX_ACCOUNT_NAMESPACE'),
         'agency_id' => env('FACE_RECOGNITION_SANDBOX_AGENCY_ID'),
         'gallery_id' => env('FACE_RECOGNITION_SANDBOX_GALLERY_ID'),
         'disposable_collection' => env('SIGHTRADAR_TEST_COLLECTION'),
+        'expires_at' => env('FACE_RECOGNITION_SANDBOX_EXPIRES_AT'),
         'max_indexing_calls' => min(10, max(0, (int) env('FACE_RECOGNITION_SANDBOX_MAX_INDEXING', 10))),
         'max_search_calls' => min(5, max(0, (int) env('FACE_RECOGNITION_SANDBOX_MAX_SEARCHES', 5))),
         'max_credits' => min(1395, max(0, (int) env('FACE_RECOGNITION_SANDBOX_MAX_CREDITS', 1395))),

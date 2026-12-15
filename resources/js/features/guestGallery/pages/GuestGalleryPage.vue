@@ -22,6 +22,8 @@ const agencyId = ref(props.initialAgencyId);
 const accessToken = ref(props.initialToken);
 
 const unlocked = ref(false);
+const erasure = ref(null);
+const confirmErasure = ref(false);
 const shareUnavailable = ref('');
 const loading = ref(Boolean(props.shareReference));
 const searching = ref(false);
@@ -254,6 +256,10 @@ async function openShareGallery() {
                 signal: activeLoadController?.signal,
             });
         if (epoch !== requestEpoch) return;
+        if (response.data?.erasure) {
+            erasure.value = response.data.erasure;
+            return;
+        }
         await initializeUnlockedGallery(response.data || null, epoch);
     } catch (failure) {
         if (failure?.code === 'aborted' || epoch !== requestEpoch) return;
@@ -411,6 +417,33 @@ async function handleWithdrawConsent() {
     }
 }
 
+async function updateErasure() {
+    if (loading.value || (!erasure.value && !confirmErasure.value)) return;
+    abortActiveWork();
+    loading.value = true;
+    error.value = '';
+    try {
+        const response = erasure.value
+            ? await props.guestApi.getShareErasureStatus(props.shareReference)
+            : await props.guestApi.requestShareErasure(props.shareReference);
+        if (!response.data?.erasure?.access_revoked) throw new Error();
+        erasure.value = response.data.erasure;
+        unlocked.value = false;
+        galleryContext.value = null;
+        fullItems.value = [];
+        searchItems.value = [];
+        closeLightbox();
+        if (coverBlobUrl.value) URL.revokeObjectURL(coverBlobUrl.value);
+        coverBlobUrl.value = '';
+        revokeThumbUrls();
+        clearSelfieSelection();
+    } catch {
+        error.value = 'Could not confirm erasure status. Refresh this page or contact your photographer.';
+    } finally {
+        loading.value = false;
+    }
+}
+
 function handleSelfieFileChange(event) {
     error.value = '';
     notice.value = '';
@@ -489,15 +522,11 @@ async function runSelfieSearch() {
 
         const roundtripEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const roundtripMs = Math.round((roundtripEnd - browserStart) * 100) / 100;
-        const backendTotalMs = Number(response?.meta?.timing_metrics?.backend_total_ms ?? response?.meta?.timing_metrics?.total_ms ?? 0);
-
         const sessionId = String(response?.meta?.search_session_id || '');
         const thumbTiming = await hydrateThumbnails(pageItems, 'personalized', sessionId, epoch);
         if (epoch === requestEpoch && searchTracker.isCurrent(searchHandle)) {
             lastTimingMetrics.value = {
                 roundtrip_ms: roundtripMs,
-                backend_total_ms: backendTotalMs,
-                ...(response?.meta?.timing_metrics || {}),
                 ...(thumbTiming || {}),
             };
         }
@@ -669,7 +698,17 @@ onUnmounted(() => {
         </header>
 
         <!-- Loading / Redeeming Link -->
-        <UiCard v-if="isShareRoute && !unlocked && !shareUnavailable">
+        <UiCard v-if="erasure">
+            <div class="admin-form" role="status">
+                <h1>Biometric erasure requested</h1>
+                <p>Consent withdrawn. This link no longer opens photos.</p>
+                <p>{{ erasure.selfies_removed ? 'Temporary selfies removed.' : 'Temporary selfie removal pending.' }}</p>
+                <p>{{ erasure.verified ? 'Biometric erasure verified.' : 'Provider deletion remains unverified. Shared photos are preserved.' }}</p>
+                <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
+                <UiButton variant="secondary" :disabled="loading" @click="updateErasure">Refresh status</UiButton>
+            </div>
+        </UiCard>
+        <UiCard v-else-if="isShareRoute && !unlocked && !shareUnavailable">
             <div class="guest-center-state" role="status">
                 <LoadingIndicator />
                 <p>Opening your event gallery…</p>
@@ -725,14 +764,14 @@ onUnmounted(() => {
 
                     <div class="guest-mode-pills" role="tablist" aria-label="Gallery view modes">
                         <button
-                            v-if="galleryContext?.personalized_mode_permitted && galleryContext?.recognition_enabled && galleryContext?.collection_ready"
+                            v-if="galleryContext?.personalized_mode_permitted"
                             type="button"
                             role="tab"
                             :aria-selected="activeMode === 'personalized'"
                             :class="['guest-pill', { 'is-active': activeMode === 'personalized' }]"
                             @click="switchMode('personalized')"
                         >
-                            Find My Photos
+                            {{ galleryContext?.recognition_enabled ? 'Find My Photos' : 'Privacy' }}
                         </button>
                         <button
                             v-if="galleryContext?.full_gallery_available"
@@ -745,7 +784,11 @@ onUnmounted(() => {
                             Full Gallery ({{ galleryContext.photo_count }})
                         </button>
                     </div>
-                    <p v-if="galleryContext?.full_gallery_available && !galleryContext?.recognition_enabled" class="gallery-meta-line">Find My Photos is off for this gallery.</p>
+                    <p v-if="!galleryContext?.recognition_enabled" class="gallery-meta-line">Find My Photos is disabled for this Pixera runtime.</p>
+                    <p v-else-if="!galleryContext?.gallery_biometric_authorized" class="gallery-meta-line">Find My Photos is not authorized for this gallery.</p>
+                    <p v-else-if="!galleryContext?.processing_approved" class="gallery-meta-line">Find My Photos is unavailable because this runtime has no active processing approval.</p>
+                    <p v-else-if="galleryContext?.personalized_mode_permitted && !galleryContext?.search_available"
+                        class="gallery-meta-line">Single-face selfie validation is not enabled, so guest search is unavailable.</p>
                     <p v-else-if="galleryContext?.full_gallery_available && galleryContext?.personalized_mode_permitted && !galleryContext?.collection_ready"
                         class="gallery-meta-line">Find My Photos is still being prepared.</p>
                 </div>
@@ -768,10 +811,43 @@ onUnmounted(() => {
                         </EmptyState>
                     </div>
 
+                    <div v-else-if="!galleryContext?.gallery_biometric_authorized" class="admin-form">
+                        <EmptyState
+                            title="Authorization required"
+                            description="Find My Photos has not been authorized for this gallery. Contact the photographer or use Full Gallery if available."
+                        >
+                            <UiButton v-if="galleryContext?.full_gallery_available" @click="switchMode('full')">
+                                Browse Full Gallery
+                            </UiButton>
+                        </EmptyState>
+                    </div>
+
+                    <div v-else-if="!galleryContext?.processing_approved" class="admin-form">
+                        <EmptyState
+                            title="Find My Photos is unavailable"
+                            description="This Pixera runtime is not approved to process guest selfies. Use Full Gallery if permitted."
+                        >
+                            <UiButton v-if="galleryContext?.full_gallery_available" @click="switchMode('full')">
+                                Browse Full Gallery
+                            </UiButton>
+                        </EmptyState>
+                    </div>
+
+                    <div v-else-if="!galleryContext?.search_available" class="admin-form">
+                        <EmptyState
+                            title="Single-face validation is unavailable"
+                            description="Guest search requires an enabled, budgeted selfie validation step before provider search. Use Full Gallery if permitted."
+                        >
+                            <UiButton v-if="galleryContext?.full_gallery_available" @click="switchMode('full')">
+                                Browse Full Gallery
+                            </UiButton>
+                        </EmptyState>
+                    </div>
+
                     <div v-else-if="!galleryContext?.collection_ready" class="admin-form">
                         <EmptyState
                             :title="galleryContext?.indexing_in_progress ? 'Preparing AI face search…' : 'AI face search not yet ready'"
-                            description="This event gallery is still indexing faces. Please browse the Full Gallery or check back shortly."
+                            description="No searchable face index is ready yet, or reconciliation needs attention. Please browse the Full Gallery or check back shortly."
                         >
                             <UiButton v-if="galleryContext?.full_gallery_available" @click="switchMode('full')">
                                 Browse Full Gallery
@@ -783,7 +859,8 @@ onUnmounted(() => {
                         <h2>Consent to selfie search</h2>
                         <p class="gallery-subtitle">
                             Upload or capture a clear selfie so Pixera can privately find the photographs you appear in.
-                            Your temporary selfie is removed immediately after search completion.
+                            Use an image with only you in frame. Multi-person selfies are rejected before matching.
+                            Pixera stores the selfie temporarily and tracks its cleanup after the search.
                         </p>
                         <div class="admin-actions">
                             <UiButton :loading="loading" @click="acceptBiometricConsent">I agree &amp; continue</UiButton>
@@ -798,10 +875,13 @@ onUnmounted(() => {
                     </div>
 
                     <div v-else class="guest-step-card">
+                        <p v-if="galleryContext?.indexing_in_progress" role="status" class="gallery-meta-line">
+                            Some photographs are still processing. Search results include photographs indexed so far.
+                        </p>
                         <div class="gallery-toolbar">
                             <div>
                                 <h2>Upload a selfie to find your photos</h2>
-                                <p class="gallery-subtitle">Use a well-lit front-facing photo (JPEG, PNG, or WebP).</p>
+                                <p class="gallery-subtitle">Use a clear, well-lit, front-facing photo with only you in frame (JPEG, PNG, or WebP).</p>
                             </div>
                         </div>
 
@@ -842,7 +922,25 @@ onUnmounted(() => {
                         </div>
 
                         <EmptyState
-                            v-if="searchMeta?.status === 'no_match' && searchItems.length === 0"
+                            v-if="searchMeta?.status === 'no_face'"
+                            title="No face detected"
+                            description="Choose a clear selfie with one visible face."
+                        />
+
+                        <EmptyState
+                            v-else-if="searchMeta?.status === 'low_quality_selfie'"
+                            title="Selfie needs a clearer face"
+                            description="Try a brighter, front-facing selfie with your full face visible."
+                        />
+
+                        <EmptyState
+                            v-else-if="searchMeta?.status === 'multi_face'"
+                            title="Use a selfie with one person"
+                            description="More than one face was detected. Choose or capture a selfie that shows only you."
+                        />
+
+                        <EmptyState
+                            v-else-if="searchMeta?.status === 'no_match' && searchItems.length === 0"
                             title="No matching photos found"
                             description="Try a brighter front-facing selfie without sunglasses, or browse the Full Gallery."
                         >
@@ -856,6 +954,16 @@ onUnmounted(() => {
                                 Withdraw biometric consent &amp; clear selfie history
                             </button>
                         </div>
+                    </div>
+                    <div v-if="isShareRoute && galleryContext?.personalized_mode_permitted" class="guest-consent-footer">
+                        <template v-if="confirmErasure">
+                            <p>This ends access through this link and removes temporary selfies. Shared photos stay in the gallery. Provider deletion requires separate verification.</p>
+                            <UiButton variant="secondary" :disabled="loading" @click="updateErasure">Confirm erasure request</UiButton>
+                            <UiButton variant="secondary" :disabled="loading" @click="confirmErasure = false">Cancel</UiButton>
+                        </template>
+                        <button v-else class="link-button" type="button" :disabled="loading" @click="confirmErasure = true">
+                            Request biometric erasure
+                        </button>
                     </div>
                 </UiCard>
             </template>

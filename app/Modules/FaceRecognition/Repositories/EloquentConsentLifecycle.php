@@ -14,6 +14,7 @@ use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
+use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase as DB;
 use DateTimeImmutable;
 
@@ -33,6 +34,7 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
     ): BiometricConsent {
         try {
             $this->galleryAccess->assertSubjectEligible($context);
+            $this->assertGalleryBiometricAuthorization($context);
         } catch (MediaAccessException $e) {
             throw new BiometricAuthorizationException($e->getMessage(), 0, $e);
         }
@@ -95,6 +97,7 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
                 ->whereIn('status', ['staged', 'consumed'])
                 ->update([
                     'status' => 'purged',
@@ -121,7 +124,12 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
         });
 
         try {
-            $this->cleanup?->purgeSubjectSelfies($context->agencyId, $context->galleryId, $context->subjectId);
+            $this->cleanup?->purgeGrantSelfies(
+                $context->agencyId,
+                $context->galleryId,
+                $context->subjectId,
+                $context->authorizationId,
+            );
         } catch (\Throwable) {
             // Consent withdrawal already committed fail-closed; retryable cleanup job reconciles failed unlinks.
         }
@@ -146,6 +154,7 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
 
         try {
             $this->galleryAccess->assertSubjectEligible($context);
+            $this->assertGalleryBiometricAuthorization($context);
         } catch (MediaAccessException $e) {
             throw new BiometricAuthorizationException($e->getMessage(), 0, $e);
         }
@@ -168,6 +177,21 @@ final class EloquentConsentLifecycle implements ConsentLifecycle
 
         if ($consent->expires_at !== null && $consent->expires_at->lessThanOrEqualTo($now)) {
             throw new BiometricAuthorizationException('Biometric consent has expired.');
+        }
+    }
+
+    private function assertGalleryBiometricAuthorization(GalleryAccessContext $context): void
+    {
+        $authorized = Gallery::query()
+            ->where('agency_id', $context->agencyId)
+            ->where('id', $context->galleryId)
+            ->where('status', 'published')
+            ->where('face_recognition_enabled', true)
+            ->where('biometric_indexing_authorized', true)
+            ->exists();
+
+        if (! $authorized) {
+            throw new BiometricAuthorizationException('Face recognition is not authorized for this published gallery.');
         }
     }
 }

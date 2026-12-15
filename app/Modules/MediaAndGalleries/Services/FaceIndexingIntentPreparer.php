@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\MediaAndGalleries\Services;
 
 use App\Modules\FaceRecognition\Contracts\BiometricExclusionPolicy;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceIndexIntentJob;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceRemovalIntentJob;
 use App\Modules\MediaAndGalleries\Models\Gallery;
@@ -69,7 +70,8 @@ final class FaceIndexingIntentPreparer
         $runtimeEnabled = config('face_recognition.enabled') === true;
         $dispatchAuthorized = $runtimeEnabled && $gallery->face_recognition_enabled
             && $gallery->biometric_indexing_authorized
-            && ! $gallery->face_indexing_paused;
+            && ! $gallery->face_indexing_paused
+            && app(BiometricApprovalPolicy::class)->canDispatchForGallery($agencyId, (string) $gallery->id);
 
         $intent = $this->connections->enqueueDetailedWorkIntent(
             agencyId: $agencyId,
@@ -90,7 +92,7 @@ final class FaceIndexingIntentPreparer
                 'gallery_lifecycle_generation' => (int) $gallery->lifecycle_generation,
                 'operation_id' => $operationId,
                 'reason' => $reason,
-                'requires_index_request' => ! $runtimeEnabled,
+                'requires_index_request' => ! $dispatchAuthorized,
             ],
         );
 

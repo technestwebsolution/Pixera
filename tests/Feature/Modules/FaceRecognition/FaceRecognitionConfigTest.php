@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
+use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
 use App\Modules\FaceRecognition\Providers\FaceRecognitionServiceProvider;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\Providers\FakeFaceRecognitionAdapter;
 use App\Modules\MediaAndGalleries\Contracts\MediaStorageProvider;
 use App\Modules\MediaAndGalleries\DTOs\AuthorizedGalleryAsset;
@@ -15,6 +17,7 @@ use App\Modules\MediaAndGalleries\Providers\MediaServiceProvider;
 use App\Modules\MediaAndGalleries\Services\GalleryBrowseService;
 use App\Modules\MediaAndGalleries\Services\Providers\FakeMediaStorageProvider;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Str;
 use Tests\Fakes\MediaAndGalleries\InMemoryAuthorizedAssetSource;
 use Tests\Fakes\MediaAndGalleries\InMemoryGalleryAccess;
 
@@ -101,4 +104,103 @@ test('production fails closed for unapproved media storage provider while Full G
 
         expect($page->total)->toBe(1);
     });
+});
+
+test('recognition execution policy keeps local and demo runtimes disabled and permits only isolated testing modes', function () {
+    $policy = app(BiometricApprovalPolicy::class);
+
+    foreach (['local', 'demo', 'sandbox'] as $environment) {
+        withEnvironmentAndConfig($environment, [
+            'face_recognition.enabled' => false,
+            'face_recognition.execution.mode' => 'disabled',
+            'face_recognition.provider' => 'sightradar',
+        ], function () use ($policy): void {
+            expect(fn () => $policy->assertBiometricExecutionApproved())
+                ->toThrow(BiometricAuthorizationException::class, 'Face recognition is disabled.');
+        });
+    }
+
+    withEnvironmentAndConfig('testing', [
+        'face_recognition.enabled' => true,
+        'face_recognition.execution.mode' => 'fake-provider',
+        'face_recognition.provider' => 'sightradar',
+        'face_recognition.execution.test_http_fake_adapter' => true,
+        'face_recognition.sandbox.enabled' => false,
+    ], function () use ($policy): void {
+        $policy->assertBiometricExecutionApproved();
+    });
+
+    withEnvironmentAndConfig('local', [
+        'face_recognition.enabled' => true,
+        'face_recognition.execution.mode' => 'fake-provider',
+        'face_recognition.provider' => 'fake',
+        'face_recognition.allow_local_fake' => true,
+        'face_recognition.sandbox.enabled' => false,
+    ], function () use ($policy): void {
+        $policy->assertBiometricExecutionApproved();
+    });
+
+    withEnvironmentAndConfig('demo', [
+        'face_recognition.enabled' => true,
+        'face_recognition.execution.mode' => 'fake-provider',
+        'face_recognition.provider' => 'fake',
+        'face_recognition.allow_local_fake' => false,
+    ], function () use ($policy): void {
+        expect(fn () => $policy->assertBiometricExecutionApproved())
+            ->toThrow(BiometricAuthorizationException::class, 'limited to automated tests');
+    });
+});
+
+test('bounded sandbox approval requires a unique scoped run and staging or production live approval explicitly', function () {
+    $policy = app(BiometricApprovalPolicy::class);
+    $agencyId = (string) Str::uuid();
+    $galleryId = (string) Str::uuid();
+    $sandbox = [
+        'face_recognition.enabled' => true,
+        'face_recognition.provider' => 'sightradar',
+        'face_recognition.execution.mode' => 'bounded-sandbox',
+        'face_recognition.indexing.account_namespace' => 'test-provider-account',
+        'face_recognition.sandbox.enabled' => true,
+        'face_recognition.sandbox.run_id' => 'g8-sandbox-run-1',
+        'face_recognition.sandbox.authorized_run_id' => 'g8-sandbox-run-1',
+        'face_recognition.sandbox.account_namespace' => 'test-provider-account',
+        'face_recognition.sandbox.agency_id' => $agencyId,
+        'face_recognition.sandbox.gallery_id' => $galleryId,
+        'face_recognition.sandbox.disposable_collection' => 'pixera-g8-disposable',
+        'face_recognition.sandbox.expires_at' => now()->addHour()->toIso8601String(),
+        'face_recognition.sandbox.synthetic_checksum_allowlist' => [str_repeat('a', 64)],
+        'face_recognition.sandbox.max_indexing_calls' => 7,
+        'face_recognition.sandbox.max_search_calls' => 3,
+        'face_recognition.sandbox.max_credits' => 930,
+    ];
+
+    withEnvironmentAndConfig('sandbox', $sandbox, function () use ($policy, $agencyId, $galleryId): void {
+        $policy->assertBiometricExecutionApproved(true);
+        expect($policy->canDispatchForGallery($agencyId, $galleryId))->toBeTrue()
+            ->and($policy->canDispatchForGallery((string) Str::uuid(), $galleryId))->toBeFalse();
+    });
+
+    foreach (['staging', 'production'] as $environment) {
+        $live = [
+            'face_recognition.enabled' => true,
+            'face_recognition.provider' => 'sightradar',
+            'face_recognition.execution.mode' => 'approved-live',
+            'face_recognition.execution.live_approved' => true,
+            'face_recognition.execution.live_approval_reference' => 'privacy-review-G8-approved',
+            'face_recognition.sandbox.enabled' => false,
+            'face_recognition.search.threshold_approved' => true,
+            'face_recognition.search.sandbox_threshold_override' => null,
+            'face_recognition.search.sandbox_selfie_benchmark_variant' => null,
+        ];
+
+        withEnvironmentAndConfig($environment, $live, function () use ($policy): void {
+            $policy->assertBiometricExecutionApproved();
+        });
+
+        $live['face_recognition.search.threshold_approved'] = false;
+        withEnvironmentAndConfig($environment, $live, function () use ($policy): void {
+            expect(fn () => $policy->assertBiometricExecutionApproved())
+                ->toThrow(BiometricAuthorizationException::class, 'threshold has not been approved');
+        });
+    }
 });

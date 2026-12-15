@@ -154,6 +154,7 @@ test('SightRadarAdapter meters per-request RPS inside multi-request operations',
     ]);
 
     $httpCount = 0;
+    Http::preventStrayRequests();
     Http::fake(function (HttpClientRequest $request) use (&$httpCount) {
         $httpCount++;
         if ($request->method() === 'GET') {
@@ -314,7 +315,7 @@ test('BoundedSandboxGuard enforces sandbox scope, synthetic checksums, disposabl
         galleryId: (string) $gallery->id,
         provider: 'sightradar',
         providerAccountNamespace: 'sightradar-default',
-        externalCollectionId: 'pixera-test-event-001',
+        externalCollectionId: 'pixera-demo-g81-test',
     );
     $collection->forceFill(['provider_verified_at' => now()])->save();
 
@@ -324,13 +325,16 @@ test('BoundedSandboxGuard enforces sandbox scope, synthetic checksums, disposabl
         'media.google_drive.enabled' => true,
         'face_recognition.enabled' => true,
         'face_recognition.provider' => 'sightradar',
+        'face_recognition.execution.mode' => 'bounded-sandbox',
         'services.sightradar.base_url' => 'https://api.sightradar.test',
         'services.sightradar.api_key' => 'synthetic-g3-sbx-credential',
-        'services.sightradar.test_collection' => 'pixera-test-event-001',
+        'services.sightradar.test_collection' => 'pixera-demo-g81-test',
         'face_recognition.sandbox.enabled' => true,
+        'face_recognition.sandbox.account_namespace' => 'sightradar-default',
+        'face_recognition.sandbox.expires_at' => now()->addHours(2)->toIso8601String(),
         'face_recognition.sandbox.agency_id' => $agencyId,
         'face_recognition.sandbox.gallery_id' => (string) $gallery->id,
-        'face_recognition.sandbox.disposable_collection' => 'pixera-test-event-001',
+        'face_recognition.sandbox.disposable_collection' => 'pixera-demo-g81-test',
         'face_recognition.sandbox.max_indexing_calls' => 10,
         'face_recognition.sandbox.max_search_calls' => 5,
         'face_recognition.sandbox.max_credits' => 1395,
@@ -344,11 +348,12 @@ test('BoundedSandboxGuard enforces sandbox scope, synthetic checksums, disposabl
     (new FaceRecognitionServiceProvider(app()))->register();
 
     $guard = app(BoundedSandboxGuard::class);
-    expect(fn () => $guard->assertSandboxScope((string) Str::uuid(), (string) $gallery->id, 'pixera-test-event-001'))
+    expect(fn () => $guard->assertSandboxScope((string) Str::uuid(), (string) $gallery->id, 'pixera-demo-g81-test'))
         ->toThrow(BiometricAuthorizationException::class);
     expect(fn () => $guard->assertSandboxScope($agencyId, (string) $gallery->id, 'px_production_col'))
         ->toThrow(BiometricAuthorizationException::class);
-    expect(fn () => $guard->assertSyntheticImageAllowed(hash('sha256', 'non-synthetic')))
+    $nonSyntheticChecksum = hash('sha256', 'non-synthetic');
+    expect(fn () => $guard->assertSyntheticImageAllowed($nonSyntheticChecksum, $nonSyntheticChecksum))
         ->toThrow(BiometricAuthorizationException::class);
 
     // Non-disposable collection cleanup must be refused while sandbox guard is enabled
@@ -360,14 +365,14 @@ test('BoundedSandboxGuard enforces sandbox scope, synthetic checksums, disposabl
     expect(fn () => app(FaceCollectionManager::class)->deleteCollectionWithHeadroom($nonDisposable, DeletionMode::Compliance))
         ->toThrow(BiometricAuthorizationException::class);
 
-    // Cumulative 10 index + 5 search = 1,395 credits stops 11th index call even before HTTP dispatch
+    // The sandbox counts the separately billable detection and search pair inside each logical search budget.
     for ($i = 0; $i < 10; $i++) {
         $guard->reserveRunBudget('index', 93);
     }
-    for ($i = 0; $i < 5; $i++) {
-        $guard->reserveRunBudget('search', 93);
+    for ($i = 0; $i < 2; $i++) {
+        $guard->reserveRunBudget('search', 186);
     }
-    expect(fn () => $guard->reserveRunBudget('index', 93))
+    expect(fn () => $guard->reserveRunBudget('search', 186))
         ->toThrow(BiometricAuthorizationException::class, 'Bounded sandbox test budget exceeded');
 
     Http::fake();
@@ -388,6 +393,7 @@ test('BoundedSandboxGuard enforces sandbox scope, synthetic checksums, disposabl
             originalWidth: 120,
             originalHeight: 120,
             exifRotated: false,
+            sourceContentChecksum: $digest,
         ),
         useSandboxTestCollection: true,
     );

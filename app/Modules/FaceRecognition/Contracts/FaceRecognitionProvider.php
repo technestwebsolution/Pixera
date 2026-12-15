@@ -7,6 +7,7 @@ namespace App\Modules\FaceRecognition\Contracts;
 use App\Modules\FaceRecognition\DTOs\DeletionAck;
 use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\DTOs\DeletionWorkflowAck;
+use App\Modules\FaceRecognition\DTOs\FaceDetectionResult;
 use App\Modules\FaceRecognition\DTOs\FaceSearchProviderResult;
 use App\Modules\FaceRecognition\DTOs\IndexPhotoResult;
 use App\Modules\FaceRecognition\DTOs\PrivateSelfieInput;
@@ -35,6 +36,8 @@ interface FaceRecognitionProvider
         int $limit,
         string $idempotencyKey,
     ): FaceSearchProviderResult;
+
+    public function detectFaces(PrivateSelfieInput $selfie, string $idempotencyKey): FaceDetectionResult;
 
     public function deletePhoto(ProviderCollectionRef $collection, string $providerPhotoId, DeletionMode $mode = DeletionMode::Compliance): DeletionAck;
 

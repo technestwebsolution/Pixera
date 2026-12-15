@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\UsesIsolatedIdentityDatabase;
 
@@ -38,6 +39,12 @@ beforeEach(function (): void {
     $this->client = app(ClientWrites::class)->create($this->actor, ['name' => 'Synthetic payment client', 'request_key' => (string) Str::uuid()]);
     $definition = ['title' => 'Synthetic agreed package', 'currency' => 'INR', 'issue_date' => '2026-12-01', 'pricing_mode' => 'package', 'package_price' => '100.00', 'discount_mode' => 'fixed', 'discount' => '0', 'tax_mode' => 'exclusive', 'tax_rate' => '0', 'services' => [], 'deliverables' => [], 'payment_mode' => 'percent', 'payments' => [['label' => 'Advance', 'value' => '50', 'due_date' => '2026-12-01'], ['label' => 'Balance', 'value' => '50', 'due_date' => '2026-12-31']], 'terms' => [], 'branding' => ['font' => 'Arial'], 'pdf_mode' => 'native', 'mappings' => []];
     $this->event = app(ProjectCreation::class)->create($this->actor, ['title' => 'Synthetic payment Event', 'client_id' => $this->client, 'request_key' => (string) Str::uuid(), 'pricing' => $definition, 'shoots' => [['title' => 'Synthetic shoot', 'starts_at' => '2030-01-01T09:00:00Z', 'ends_at' => '2030-01-01T10:00:00Z', 'timezone' => 'UTC']]]);
+    // Existing signed schedules remain collectible after new quotations stopped generating instalments.
+    $project = DB::table('booking_projects')->where('id', $this->event);
+    $snapshot = json_decode($project->value('commercial_snapshot'), true, flags: JSON_THROW_ON_ERROR);
+    $snapshot['totals']['instalments'] = [5000, 5000];
+    $snapshot['definition']['payments'] = $definition['payments'];
+    $project->update(['commercial_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
     $this->travelTo(CarbonImmutable::parse('2026-12-09T12:00:00Z'));
     app(ProjectLifecycle::class)->transition($this->actor, $this->event, ['status' => 'confirmed', 'expected_revision' => 1]);
 });
@@ -190,8 +197,15 @@ it('reports net collections separately from outstanding obligations at the cutof
 
 it('keeps different currency obligations and collections separate', function () {
     $definition = json_decode(DB::table('booking_projects')->where('id', $this->event)->value('commercial_snapshot'), true)['definition'];
-    $definition['currency'] = 'USD';
-    $event = app(ProjectCreation::class)->create($this->actor, ['title' => 'Synthetic USD Event', 'client_id' => $this->client, 'request_key' => (string) Str::uuid(), 'pricing' => $definition, 'shoots' => [['title' => 'Synthetic USD shoot', 'starts_at' => '2031-01-01T09:00:00Z', 'ends_at' => '2031-01-01T10:00:00Z', 'timezone' => 'UTC']]]);
+    $input = ['title' => 'Synthetic USD Event', 'client_id' => $this->client, 'request_key' => (string) Str::uuid(), 'pricing' => $definition, 'shoots' => [['title' => 'Synthetic USD shoot', 'starts_at' => '2031-01-01T09:00:00Z', 'ends_at' => '2031-01-01T10:00:00Z', 'timezone' => 'UTC']]];
+    $input['pricing']['currency'] = 'USD';
+    expect(fn () => app(ProjectCreation::class)->create($this->actor, $input))->toThrow(ValidationException::class);
+    $input['pricing']['currency'] = 'INR';
+    $event = app(ProjectCreation::class)->create($this->actor, $input);
+    $project = DB::table('booking_projects')->where('id', $event);
+    $snapshot = json_decode($project->value('commercial_snapshot'), true, flags: JSON_THROW_ON_ERROR);
+    $snapshot['currency'] = $snapshot['definition']['currency'] = 'USD';
+    $project->update(['currency' => 'USD', 'commercial_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
     app(ProjectLifecycle::class)->transition($this->actor, $event, ['status' => 'confirmed', 'expected_revision' => 1]);
     $this->postJson('/api/v1/payments', paymentInput($this, ['event_id' => $event, 'amount' => '30.00']))->assertCreated()->assertJsonPath('data.payment.currency', 'USD');
     $this->postJson('/api/v1/payments', paymentInput($this))->assertCreated();

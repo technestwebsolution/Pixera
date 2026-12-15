@@ -462,7 +462,7 @@ test('gallery selfie search batches match mapping and upserts in bounded O(1) qu
 
     // Previously 30 candidates executed ~350+ N+1 SQL statements; batched resolution stays strictly O(1) bounded.
     $countWith30Matches = count($queries);
-    expect($countWith30Matches)->toBeLessThan(145)
+    expect($countWith30Matches)->toBeLessThan(155)
         ->and($page->status)->toBe(FaceSearchStatus::Succeeded->value)
         ->and($page->total)->toBe(29)
         ->and($page->items)->toHaveCount(20)

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Modules\FaceRecognition\Contracts\BiometricDeletion;
 use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
 use App\Modules\FaceRecognition\Contracts\ConsentLifecycle;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
@@ -9,6 +10,7 @@ use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Contracts\FaceSearchSessionRepository;
 use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
 use App\Modules\FaceRecognition\Contracts\WebhookEventStore;
+use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\WebhookDeliveryRecord;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
@@ -61,6 +63,7 @@ function createFaceTestSetup(): array
         'access_policy' => 'link_only',
         'full_gallery_enabled' => true,
         'face_recognition_enabled' => true,
+        'biometric_indexing_authorized' => true,
         'download_allowed_default' => true,
         'watermark_required_default' => false,
         'lifecycle_generation' => 1,
@@ -227,13 +230,25 @@ test('deduplicates database matches, rejects stale asset versions and stale inde
         ->toThrow(BiometricAuthorizationException::class);
 
     // Subject erasure records immutable tombstone & transitions consent/subject
-    $deletion = $deletions->requestSubjectErasure($context, DeletionMode::Compliance);
+    $deletionWorkflow = app(BiometricDeletion::class);
+    $deletionId = $deletionWorkflow->requestSubjectErasure($context);
+    $replayedDeletionId = $deletionWorkflow->requestSubjectErasure($context);
+    $deletion = BiometricDeletionRecord::query()->where('id', $deletionId)->firstOrFail();
+    $deletionStatus = $deletionWorkflow->deletionStatus($context, $deletionId);
     expect($deletion->phase)->toBe(DeletionPhase::DeletionPending->value)
-        ->and($deletion->fenced_lifecycle_generation)->toBe(1);
+        ->and($deletion->fenced_lifecycle_generation)->toBe(1)
+        ->and($replayedDeletionId)->toBe($deletionId)
+        ->and($deletionStatus->phase)->toBe(DeletionPhase::DeletionPending)
+        ->and($deletionStatus->verifiedZero)->toBeFalse()
+        ->and(BiometricDeletionRecord::query()->where('scope', 'subject_erasure')->count())->toBe(1);
 
-    $verified = $deletions->markVerifiedZero($agency->id, $deletion->id, 'sr-del-wf-001');
-    expect($verified->verified_zero)->toBeTrue()
-        ->and($verified->phase)->toBe(DeletionPhase::Completed->value)
+    $proof = new DeletionStatusResult('sr-col-gen2', DeletionPhase::Completed, 'deleted', true, 1, workflowId: 'sr-del-wf-001');
+    expect(fn () => $deletions->markVerifiedZero($agency->id, $deletion->id, $proof))
+        ->toThrow(BiometricAuthorizationException::class);
+    expect(fn () => $deletions->transitionPhase($agency->id, $deletion->id, DeletionPhase::Completed))
+        ->toThrow(BiometricAuthorizationException::class);
+    expect($deletion->fresh()->verified_zero)->toBeFalse()
+        ->and($deletion->fresh()->phase)->toBe(DeletionPhase::DeletionPending->value)
         ->and(BiometricDeletionRecord::query()->where('id', $deletion->id)->exists())->toBeTrue();
 });
 
@@ -315,7 +330,24 @@ test('enforces cross-gallery isolation, collection erasure generation fencing, a
     expect($collectionDeletion->phase)->toBe(DeletionPhase::Deleting->value)
         ->and($collectionDeletion->fenced_index_generation)->toBe(1);
 
-    $verifiedColDeletion = $deletions->markVerifiedZero($agency->id, $collectionDeletion->id, 'sr-col-del-wf');
+    $collectionDeletion->forceFill(['external_workflow_id' => 'sr-col-del-wf'])->save();
+    foreach ([
+        new DeletionStatusResult('sr-col-other', DeletionPhase::Completed, 'deleted', true, 1, workflowId: 'sr-col-del-wf'),
+        new DeletionStatusResult('sr-col-erase', DeletionPhase::Completed, 'deleted', false, 1, workflowId: 'sr-col-del-wf'),
+        new DeletionStatusResult('sr-col-erase', DeletionPhase::Deleting, 'deleting', true, 1, workflowId: 'sr-col-del-wf'),
+        new DeletionStatusResult('sr-col-erase', DeletionPhase::Completed, 'deleted', true, 1, workflowId: 'foreign'),
+    ] as $invalid) {
+        expect(fn () => $deletions->markVerifiedZero($agency->id, $collectionDeletion->id, $invalid))
+            ->toThrow(BiometricAuthorizationException::class);
+    }
+    expect($collectionDeletion->fresh()->verified_zero)->toBeFalse()
+        ->and($colOne->fresh()->status)->toBe('deleting')
+        ->and($colTwo->fresh()->status)->toBe('active');
+
+    $proof = new DeletionStatusResult('sr-col-erase', DeletionPhase::Completed, 'deleted', true, 1, workflowId: 'sr-col-del-wf');
+    $verifiedColDeletion = $deletions->markVerifiedZero($agency->id, $collectionDeletion->id, $proof);
+    expect(fn () => $deletions->transitionPhase($agency->id, $collectionDeletion->id, DeletionPhase::Deleting))
+        ->toThrow(BiometricAuthorizationException::class);
     expect($verifiedColDeletion->verified_zero)->toBeTrue()
         ->and($colOne->fresh()?->status)->toBe('deleted')
         ->and($colOne->fresh()?->indexed_photo_count)->toBe(0);

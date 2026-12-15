@@ -199,7 +199,7 @@ final class FaceIndexingService
             );
         }
 
-        $creditsPerPhoto = max(1, (int) config('face_recognition.indexing.realtime_credits', 93));
+        $creditsPerPhoto = max(93, (int) config('face_recognition.indexing.realtime_credits', 93));
         $microUsdPerPhoto = max(1, (int) config('face_recognition.indexing.realtime_micro_usd', 930));
         $pricingVersion = (string) config('face_recognition.indexing.pricing_version', 'sightradar-v1-2026-12');
 
@@ -240,13 +240,19 @@ final class FaceIndexingService
 
             // Revalidate asset eligibility & biometric exclusion immediately before external transmission.
             $this->assertPreTransmitEligibility($agencyId, $galleryId, $assetId, $assetVersion, (string) $claimed->collection_id);
-            $sandboxGuard->assertSandboxScope($agencyId, $galleryId, $collectionRef->externalCollectionId);
+            $sandboxGuard->assertSandboxScope(
+                $agencyId,
+                $galleryId,
+                $collectionRef->externalCollectionId,
+                $collectionRef->providerAccountNamespace,
+            );
             $sandboxGuard->reserveRunBudget(
                 operationKind: 'index',
                 credits: $creditsPerPhoto,
                 agencyId: $agencyId,
                 galleryId: $galleryId,
                 externalCollectionId: $collectionRef->externalCollectionId,
+                providerAccountNamespace: $collectionRef->providerAccountNamespace,
             );
 
             $this->usage->markOperationDispatched($agencyId, (string) $usageLog->id);
@@ -478,6 +484,11 @@ final class FaceIndexingService
         string $reason,
         bool $markExcluded = false,
     ): bool {
+        $guard = app(BoundedSandboxGuard::class);
+        if (! $guard->permitsPhotoRemoval($agencyId, $galleryId, $assetId, $assetVersion)) {
+            return true;
+        }
+
         $targetStatus = $markExcluded ? AssetIndexStatus::Excluded : AssetIndexStatus::Deleted;
 
         $states = FaceAssetIndexState::query()
@@ -489,10 +500,6 @@ final class FaceIndexingService
 
         if ($states->isEmpty()) {
             return true;
-        }
-
-        if (config('face_recognition.enabled') !== true) {
-            return false;
         }
 
         $providerName = $this->provider->providerName();
@@ -516,45 +523,59 @@ final class FaceIndexingService
                     (string) $state->provider_account_namespace,
                 );
 
-                if ($collection !== null && (string) $collection->id === (string) $state->collection_id) {
-                    $permit = $this->governor->acquirePermit($providerName, (string) $collection->provider_account_namespace, 'headroom', $agencyId);
+                if ($collection === null || (string) $collection->id !== (string) $state->collection_id) {
+                    return false;
+                }
+                try {
+                    $guard->assertDisposableCollectionOwnershipBeforeCleanup($collection);
+                } catch (BiometricAuthorizationException) {
+                    return false;
+                }
+
+                $permit = $this->governor->acquirePermit($providerName, (string) $collection->provider_account_namespace, 'headroom', $agencyId);
+
+                try {
+                    $ref = new ProviderCollectionRef(
+                        provider: $providerName,
+                        externalCollectionId: (string) $collection->external_collection_id,
+                        status: (string) $collection->status,
+                        agencyId: $agencyId,
+                        galleryId: $galleryId,
+                        providerAccountNamespace: (string) $collection->provider_account_namespace,
+                        indexGeneration: (int) $collection->index_generation,
+                    );
 
                     try {
-                        $ref = new ProviderCollectionRef(
-                            provider: $providerName,
-                            externalCollectionId: (string) $collection->external_collection_id,
-                            status: (string) $collection->status,
+                        $ack = $this->provider->deletePhoto($ref, (string) $state->provider_photo_id, DeletionMode::Compliance);
+                        if ($ack->restorable || (! $ack->deleted && $ack->found !== false)
+                            || $ack->providerPhotoId !== $state->provider_photo_id || $ack->providerCollectionId !== $ref->externalCollectionId) {
+                            return false;
+                        }
+                        $this->usage->recordIdempotentUsage(
                             agencyId: $agencyId,
                             galleryId: $galleryId,
-                            indexGeneration: (int) $collection->index_generation,
+                            provider: $providerName,
+                            providerAccountNamespace: (string) $collection->provider_account_namespace,
+                            operationType: 'delete_photo',
+                            idempotencyKey: 'px_del_'.hash('sha256', $collection->id.'|'.$state->provider_photo_id),
+                            creditsUsed: 0,
+                            estimatedMicroUsd: 0,
+                            httpStatusBand: $ack->deleted ? '2xx' : '404',
                         );
+                    } catch (FaceProviderException $e) {
+                        if ($e->category !== 'not_found' && $e->statusCode !== 404) {
+                            $this->indexing->markFailure($agencyId, (string) $state->id, 'remote_delete_failed', true);
 
-                        try {
-                            $ack = $this->provider->deletePhoto($ref, (string) $state->provider_photo_id, DeletionMode::Compliance);
-                            $this->usage->recordIdempotentUsage(
-                                agencyId: $agencyId,
-                                galleryId: $galleryId,
-                                provider: $providerName,
-                                providerAccountNamespace: (string) $collection->provider_account_namespace,
-                                operationType: 'delete_photo',
-                                idempotencyKey: 'px_del_'.hash('sha256', $collection->id.'|'.$state->provider_photo_id),
-                                creditsUsed: 0,
-                                estimatedMicroUsd: 0,
-                                httpStatusBand: $ack->deleted ? '2xx' : '404',
-                            );
-                        } catch (FaceProviderException $e) {
-                            if ($e->category !== 'not_found' && $e->statusCode !== 404) {
-                                $this->indexing->markFailure($agencyId, (string) $state->id, 'remote_delete_failed', true);
-
-                                return false;
-                            }
+                            return false;
                         }
-                    } finally {
-                        $this->governor->releasePermit($permit);
                     }
+                } finally {
+                    $this->governor->releasePermit($permit);
                 }
             }
+        }
 
+        if ($guard->permitsPhotoRemoval($agencyId, $galleryId, $assetId, $assetVersion)) {
             $this->indexing->markExcludedOrDeleted($agencyId, $galleryId, $assetId, $assetVersion, $targetStatus, $reason);
         }
 

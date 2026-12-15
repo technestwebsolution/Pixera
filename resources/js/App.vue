@@ -64,6 +64,7 @@ const guestGalleryApi = createGuestGalleryApi({
 const storageApi = createStorageApi({
     enabled: runtimeEnabled && storageEnabled,
     faceIndexingEnabled: runtimeEnabled && recognitionEnabled,
+    faceStatusEnabled: runtimeEnabled && (storageEnabled || recognitionEnabled),
     tenantGeneration: () => dashboard.value?.tenant?.generation ?? null,
     agencyId: () => dashboard.value?.agency?.id || null,
 });

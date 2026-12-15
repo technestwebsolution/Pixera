@@ -9,6 +9,7 @@ use App\Modules\FaceRecognition\Contracts\WebhookEventStore;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Models\BiometricDeletionRecord;
 use App\Modules\FaceRecognition\Models\FaceCollection;
+use App\Modules\FaceRecognition\Services\FaceCollectionManager;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantResourceRoutes;
 use App\Modules\MediaAndGalleries\Jobs\Middleware\UseMediaTenant;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase;
@@ -62,64 +63,64 @@ final class ProcessFaceWebhookJob implements ShouldQueue
         WebhookEventStore $store,
         BiometricDeletionRepository $deletions,
     ): void {
-        if (config('face_recognition.enabled') !== true) {
-            return;
-        }
-
-        if (MediaDatabase::tenantEnabled() && $this->tenantAgency === null) {
-            $store->markStatus('sightradar', $this->namespace, $this->idempotencyKey, 'ignored');
-
-            return;
-        }
-
         try {
-            if ($this->eventType === 'collection.deletion.completed') {
-                $externalCollectionId = is_string($this->payload['collection_id'] ?? null)
-                    ? trim((string) $this->payload['collection_id'])
-                    : '';
+            $verified = $this->eventType === 'collection.deletion.completed'
+                && config('face_recognition.enabled') === true
+                && config('face_recognition.webhook_enabled') === true
+                && $this->namespace === config('face_recognition.indexing.account_namespace')
+                && (! MediaDatabase::tenantEnabled() || $this->tenantAgency !== null)
+                && $this->verifyDeletion($deletions);
 
-                if ($externalCollectionId !== '') {
-                    $collection = FaceCollection::query()
-                        ->where('provider', 'sightradar')
-                        ->where('provider_account_namespace', $this->namespace)
-                        ->where('external_collection_id', $externalCollectionId)
-                        ->first();
-
-                    if ($collection !== null) {
-                        $collection->forceFill([
-                            'status' => 'deleted',
-                            'deletion_phase' => DeletionPhase::Completed->value,
-                            'indexed_photo_count' => 0,
-                            'last_verified_zero_at' => now(),
-                        ])->save();
-
-                        $deletion = BiometricDeletionRecord::query()
-                            ->where('agency_id', $collection->agency_id)
-                            ->where('collection_id', $collection->id)
-                            ->whereIn('phase', [DeletionPhase::DeletionPending->value, DeletionPhase::Deleting->value])
-                            ->latest('requested_at')
-                            ->first();
-
-                        if ($deletion !== null) {
-                            $deletions->markVerifiedZero(
-                                (string) $collection->agency_id,
-                                (string) $deletion->id,
-                                is_string($this->payload['workflow_id'] ?? null) ? (string) $this->payload['workflow_id'] : null,
-                            );
-                        }
-                    }
-                }
-
-                $store->markStatus('sightradar', $this->namespace, $this->idempotencyKey, 'processed');
-
-                return;
-            }
-
-            // Documented non-actionable or disabled batch event types stay durably ignored without retrying.
-            $store->markStatus('sightradar', $this->namespace, $this->idempotencyKey, 'ignored');
+            $store->markStatus('sightradar', $this->namespace, $this->idempotencyKey, $verified ? 'processed' : 'ignored');
         } catch (Throwable $e) {
             $store->markStatus('sightradar', $this->namespace, $this->idempotencyKey, 'failed');
             throw $e;
         }
+    }
+
+    private function verifyDeletion(BiometricDeletionRepository $deletions): bool
+    {
+        $externalId = $this->payload['collection_id'] ?? null;
+        $workflow = $this->payload['workflow_id'] ?? null;
+        if (! is_string($externalId) || trim($externalId) === ''
+            || (array_key_exists('workflow_id', $this->payload) && (! is_string($workflow) || trim($workflow) === ''))) {
+            return false;
+        }
+
+        $collections = FaceCollection::query()
+            ->where('provider', 'sightradar')
+            ->where('provider_account_namespace', $this->namespace)
+            ->where('external_collection_id', $externalId)
+            ->when($this->tenantAgency, fn ($query) => $query->where('agency_id', $this->tenantAgency))
+            ->whereNotNull('provider_verified_at')
+            ->where('status', 'deleting')->where('deletion_phase', DeletionPhase::Deleting->value)
+            ->limit(2)->get();
+        if ($collections->count() !== 1) {
+            return false;
+        }
+
+        $collection = $collections->firstOrFail();
+        $record = BiometricDeletionRecord::query()
+            ->where('agency_id', $collection->agency_id)->where('gallery_id', $collection->gallery_id)
+            ->where('collection_id', $collection->id)->where('fenced_index_generation', $collection->index_generation)
+            ->where('scope', 'collection_erasure')->where('verified_zero', false)
+            ->whereIn('phase', [DeletionPhase::DeletionPending->value, DeletionPhase::Deleting->value])
+            ->first();
+        if ($record === null || ($workflow !== null && $record->external_workflow_id !== null && $workflow !== $record->external_workflow_id)) {
+            return false;
+        }
+
+        // A signed delivery triggers a status read only. It cannot authorize DELETE or prove erasure.
+        $status = app(FaceCollectionManager::class)->collectionDeletionStatusWithHeadroom($collection);
+        if ($status->phase !== DeletionPhase::Completed || ! $status->verifiedZero
+            || $status->providerCollectionId !== $externalId
+            || ($workflow !== null && $workflow !== $status->workflowId)
+            || ($record->external_workflow_id !== null && $record->external_workflow_id !== $status->workflowId)) {
+            return false;
+        }
+
+        $deletions->markVerifiedZero($collection->agency_id, $record->id, $status);
+
+        return true;
     }
 }

@@ -129,7 +129,7 @@ final class TenantBackupRecovery
         $root = realpath(config('filesystems.disks.'.$disk.'.root'));
         $file = Storage::disk($disk)->path($path);
         $real = realpath($file);
-        if (! $root || ! $real || ! str_starts_with($real, $root.'/') || is_link($file) || ! is_file($file)) {
+        if (! $root || ! $real || ! str_starts_with($real, $root.DIRECTORY_SEPARATOR) || is_link($file) || ! is_file($file)) {
             throw new RuntimeException('Agency media unavailable.');
         }
 

@@ -240,7 +240,9 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         if (-not (Test-SensitiveSourceKey $match.Groups['key'].Value)) { continue }
         $metadata = ($Path -ceq 'config/auth.php' -and $match.Groups['key'].Value -cin @('passwords', 'password_timeout')) -or
             ($Path -ceq 'config/sanctum.php' -and $match.Groups['key'].Value -ceq 'token_prefix')
-        if ($metadata) { continue }
+        $localPrivatePath = $Path -ceq 'config/tenancy.php' -and $match.Groups['key'].Value -ceq 'secret_root' -and
+            $text.Substring($match.Groups['value'].Index, [Math]::Min(128, $text.Length - $match.Groups['value'].Index)) -match "^storage_path\('app/private/tenancy-secrets'\)"
+        if ($metadata -or $localPrivatePath) { continue }
         $rawValue = $match.Groups['value'].Value
         $value = $rawValue.Trim('"', "'")
         $placeholder = -not $value -or $value -match '^<[^>]+>$|^\$\{[^}]+\}$' -or $value -in @('null', 'false', 'true')

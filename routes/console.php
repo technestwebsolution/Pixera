@@ -87,6 +87,20 @@ Artisan::command('demo:prepare-gallery {--owner-email=} {--owner-name=Pixera Stu
     return 0;
 })->purpose('Prepare isolated pixera_demo gallery, thumbnails, and bounded SightRadar index');
 
+Artisan::command('face:prepare-sandbox-quota', function (DemoGalleryLifecycleService $demo): int {
+    $demo->prepareSandboxQuota();
+    $this->info('Monthly sandbox limits verified. Existing usage preserved.');
+
+    return 0;
+})->purpose('Prepare a missing sandbox quota without changing existing spending or limits');
+
+Artisan::command('face:cleanup-sandbox', function (DemoGalleryLifecycleService $demo): int {
+    $result = $demo->cleanupDisposableGallery('sandbox');
+    $this->info(json_encode($result, JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Fence and reconcile only the owned disposable sandbox gallery');
+
 Artisan::command('demo:cleanup-gallery', function (DemoGalleryLifecycleService $demo): int {
     $result = $demo->cleanupDemoGallery();
     $this->info(json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));

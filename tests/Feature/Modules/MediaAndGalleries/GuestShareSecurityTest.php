@@ -8,6 +8,7 @@ use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\ProviderCollectionKey;
 use App\Modules\FaceRecognition\DTOs\ProviderPhotoInput;
+use App\Modules\FaceRecognition\Models\BiometricDeletionRecord;
 use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
 use App\Modules\FaceRecognition\Models\FaceCollection;
 use App\Modules\FaceRecognition\Models\FaceProviderReference;
@@ -422,4 +423,36 @@ test('share session enforces consent before personalized selfie search and suppo
 
     $this->getJson("/api/v1/guest-shares/{$shareRef}/selfie-searches/{$sessionId}")
         ->assertForbidden();
+});
+
+test('guest erasure after withdrawal leaves only an expiring same-session receipt and fences gallery access', function () {
+    $issued = $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])
+        ->postJson("/api/v1/galleries/{$this->galleryId}/grants", ['allowed_mode' => 'both', 'download_allowed' => true])->assertCreated();
+    ['share_reference' => $share, 'credential' => $credential] = parseShareReferenceFromUrl($issued->json('data.share_url'));
+    $base = "/api/v1/guest-shares/{$share}";
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->getJson("$base/biometric-erasure")->assertNotFound();
+    $this->postJson("$base/biometric-erasure")->assertNotFound();
+    $this->withHeaders(['X-Pixera-Gallery-Token' => $credential])->postJson("$base/session")->assertOk();
+    $this->postJson("$base/consent")->assertCreated();
+    $this->postJson("$base/consent/withdraw")->assertSuccessful();
+    config(['face_recognition.enabled' => false, 'media.local_uploads.enabled' => true]);
+    $receipt = ['data' => ['erasure' => ['access_revoked' => true, 'selfies_removed' => true, 'verified' => false]]];
+    $this->postJson("$base/biometric-erasure")->assertAccepted()->assertExactJson($receipt);
+    $this->postJson("$base/biometric-erasure")->assertAccepted()->assertExactJson($receipt);
+    $this->getJson("$base/biometric-erasure")->assertOk()->assertExactJson($receipt);
+    $this->getJson("$base/session")->assertOk()->assertExactJson($receipt);
+    $this->getJson("$base/full")->assertUnauthorized();
+    config(['face_recognition.enabled' => true]);
+    $this->postJson("$base/consent")->assertUnauthorized();
+    $grant = GalleryGrant::query()->where('share_reference', $share)->firstOrFail();
+    expect($grant->revoked_at)->not->toBeNull()
+        ->and(BiometricDeletionRecord::query()->where('grant_id', $grant->id)->count())->toBe(1);
+    $grant->forceFill(['expires_at' => now()->addMinutes(10)])->save();
+    $this->travel(100)->days();
+    $this->getJson("$base/biometric-erasure")->assertNotFound();
+    $this->travelBack();
+    $this->flushSession();
+    $this->getJson("$base/biometric-erasure")->assertNotFound();
 });

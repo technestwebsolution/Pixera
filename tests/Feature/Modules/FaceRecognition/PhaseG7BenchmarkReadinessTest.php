@@ -40,6 +40,7 @@ use App\Modules\MediaAndGalleries\Repositories\EloquentGalleryAccess;
 use GuzzleHttp\Psr7\Request as Psr7Request;
 use GuzzleHttp\TransferStats;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -241,6 +242,32 @@ test('guest search HTTP endpoint strips provider request IDs from guest browser 
     app(ProviderUsageRepository::class)->upsertMonthlyQuota($agencyId, 'sightradar', now()->format('Y-m'), 1000, 500, 200000);
     $collection = app(FaceCollectionRepository::class)->createOrReuseActiveCollection($agencyId, (string) $gallery->id, 'sightradar', 'sightradar-default', 'col-g7-redact');
     $collection->forceFill(['provider_verified_at' => now()])->save();
+    $assetBytes = phaseG7JpegBytes(160, 160);
+    $assetPath = 'media-staging/'.$agencyId.'/'.$gallery->id.'/redact.jpg';
+    Storage::disk('local')->put($assetPath, $assetBytes);
+    $asset = app(AssetRegistrationRepository::class)->registerExternalAsset(
+        agencyId: $agencyId,
+        galleryId: (string) $gallery->id,
+        storageConnectionId: (string) $conn->id,
+        sourceKind: 'google_drive',
+        externalFileId: 'drv-g7-redact-asset',
+        originalFilename: 'redact.jpg',
+        mimeType: 'image/jpeg',
+        byteSize: strlen($assetBytes),
+        contentChecksum: hash('sha256', $assetBytes),
+        width: 160,
+        height: 160,
+        privateStoragePath: $assetPath,
+    );
+    $assetState = app(FaceIndexingRepository::class)->upsertIndexState(
+        $agencyId,
+        (string) $gallery->id,
+        (string) $collection->id,
+        (string) $asset->id,
+        1,
+        'ph-g7-redact-asset',
+    );
+    app(FaceIndexingRepository::class)->markIndexed($agencyId, (string) $assetState->id, 1, ['pt-g7-redact'], 1, 0, 'sr-test');
 
     $subject = GallerySubject::query()->create(['agency_id' => $agencyId, 'gallery_id' => $gallery->id, 'subject_type' => 'guest', 'lifecycle_generation' => 1, 'status' => 'active']);
     $cap = 'synthetic-g7-cap-'.Str::random(10);
@@ -270,8 +297,9 @@ test('guest search HTTP endpoint strips provider request IDs from guest browser 
 
     $payloadJson = json_encode($response->json());
     expect($payloadJson)->not->toContain('restricted-provider-trace-999')
-        ->and($response->json('meta.timing_metrics.provider_http.http_status'))->toBe(200)
-        ->and($response->json('meta.timing_metrics.provider_http.provider_request_id'))->toBeNull();
+        ->and($response->json('meta.timing_metrics'))->toBeNull()
+        ->and($response->json('meta.model_version'))->toBeNull()
+        ->and($response->json('meta.threshold_config_version'))->toBeNull();
 
     $sessionId = (string) $response->json('meta.search_session_id');
     $session = FaceSearchSession::query()->findOrFail($sessionId);
@@ -423,7 +451,7 @@ test('batched and single authorization match identically and collection replacem
         ->toThrow(BiometricAuthorizationException::class);
 });
 
-test('connection reuse singleton scope, 10-slot concurrency governor ceiling, and G7 1,116-credit benchmark budget behave safely', function (): void {
+test('connection reuse singleton scope, 10-slot concurrency governor ceiling, and bounded G8 search budget behave safely', function (): void {
     phaseG7EnableSightRadar();
 
     // Within a single PHP process / queue worker lifecycle, provider resolves as singleton sharing its CurlHandler pool.
@@ -456,11 +484,15 @@ test('connection reuse singleton scope, 10-slot concurrency governor ceiling, an
     $benchAgencyId = (string) $benchAgency->id;
     $benchGalleryId = (string) $benchGallery->id;
 
-    // Verify planned G7 benchmark matrix budget: 7 index (651) + 5 searches (465) = 1,116 <= 1,395 max credits, same source checksum across 4 searches + 1 negative.
+    // Verify the proposed run budget: 7 indexes (651) + 3 detection/search pairs (558) = 1,209 credits.
     $sharedSelfieChecksum = hash('sha256', 'g7-fixed-source-selfie');
     $negativeChecksum = hash('sha256', 'g7-negative-selfie');
     config([
         'face_recognition.sandbox.enabled' => true,
+        'face_recognition.execution.mode' => 'bounded-sandbox',
+        'face_recognition.provider' => 'sightradar',
+        'face_recognition.sandbox.account_namespace' => 'sightradar-default',
+        'face_recognition.sandbox.expires_at' => now()->addHours(2)->toIso8601String(),
         'face_recognition.sandbox.run_id' => 'g7-dryrun-bench-001',
         'face_recognition.sandbox.authorized_run_id' => 'g7-dryrun-bench-001',
         'face_recognition.sandbox.agency_id' => $benchAgencyId,
@@ -474,21 +506,34 @@ test('connection reuse singleton scope, 10-slot concurrency governor ceiling, an
 
     /** @var BoundedSandboxGuard $guard */
     $guard = app(BoundedSandboxGuard::class);
-    $guard->assertSyntheticImageAllowed($sharedSelfieChecksum);
-    $guard->assertSyntheticImageAllowed($negativeChecksum);
+    $guard->assertSyntheticImageAllowed($sharedSelfieChecksum, $sharedSelfieChecksum);
+    $guard->assertSyntheticImageAllowed($negativeChecksum, $negativeChecksum);
 
     for ($i = 0; $i < 7; $i++) {
         $guard->reserveRunBudget('index', 93, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001');
     }
-    for ($s = 0; $s < 5; $s++) {
-        $guard->reserveRunBudget('search', 93, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001');
+    for ($s = 0; $s < 3; $s++) {
+        $guard->reserveRunBudget('search', 186, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001');
     }
+    $budget = DB::table('face_sandbox_run_budgets')->where('run_id', 'g7-dryrun-bench-001')->first();
+    expect((int) $budget->search_calls)->toBe(3)->and((int) $budget->credits_reserved)->toBe(1209);
 
     // Reusing deleted Phase G5 collection name fails closed cleanly when scope is pinned to G7.
     expect(fn () => $guard->assertSandboxScope($benchAgencyId, $benchGalleryId, 'pixera-g5-col-85269672'))
         ->toThrow(BiometricAuthorizationException::class);
 
-    // 6th search exceeds sandbox max_search_calls=5.
-    expect(fn () => $guard->reserveRunBudget('search', 93, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001'))
+    // A fourth search remains under the 1,395-credit hard cap; a fifth does not.
+    $guard->reserveRunBudget('search', 186, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001');
+    expect(fn () => $guard->reserveRunBudget('search', 186, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001'))
+        ->toThrow(BiometricAuthorizationException::class);
+
+    config([
+        'face_recognition.sandbox.run_id' => 'g7-dryrun-search-cap-001',
+        'face_recognition.sandbox.authorized_run_id' => 'g7-dryrun-search-cap-001',
+    ]);
+    for ($search = 0; $search < 5; $search++) {
+        $guard->reserveRunBudget('search', 186, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001');
+    }
+    expect(fn () => $guard->reserveRunBudget('search', 186, $benchAgencyId, $benchGalleryId, 'pixera-g7-bench-001'))
         ->toThrow(BiometricAuthorizationException::class);
 });

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Http\Controllers;
 
+use App\Modules\FaceRecognition\Contracts\BiometricDeletion;
 use App\Modules\FaceRecognition\Contracts\ConsentLifecycle;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
-use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\Contracts\FaceSearchSessionRepository;
 use App\Modules\FaceRecognition\DTOs\DeduplicatedSearchPage;
+use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
 use App\Modules\FaceRecognition\Exceptions\SearchInFlightException;
@@ -17,11 +18,13 @@ use App\Modules\FaceRecognition\Exceptions\SearchReconciliationRequiredException
 use App\Modules\FaceRecognition\Exceptions\SelfieIdempotencyConflictException;
 use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\FaceRecognition\Repositories\EloquentConsentLifecycle;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\GalleryFaceSearchService;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
 use App\Modules\MediaAndGalleries\Enums\GalleryAccessMode;
+use App\Modules\MediaAndGalleries\Enums\GalleryAuthorizationKind;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
 use App\Modules\MediaAndGalleries\Models\Gallery;
@@ -45,6 +48,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 final class GuestShareController
 {
     private const SESSION_KEY_PREFIX = 'pixera_guest_shares.';
+
+    private const ERASURE_PREFIX = 'pixera_guest_erasure.';
 
     private const UNAVAILABLE_MESSAGE = 'This gallery link is no longer available. Please contact your photographer.';
 
@@ -79,6 +84,7 @@ final class GuestShareController
         /** @var GalleryGrant $grant */
         $grant = $resolved['grant'];
 
+        $request->session()->forget(self::ERASURE_PREFIX.$shareReference);
         $request->session()->put(self::SESSION_KEY_PREFIX.$shareReference, [
             'grant_id' => (string) $grant->id,
             'agency_id' => (string) $grant->agency_id,
@@ -111,6 +117,9 @@ final class GuestShareController
         FaceIndexingRepository $indexing,
         FaceSearchSessionRepository $searches,
     ): JsonResponse {
+        if ($request->session()->has(self::ERASURE_PREFIX.$shareReference)) {
+            return $this->erasureStatus($request, $shareReference, app(BiometricDeletion::class));
+        }
         try {
             $resolved = $this->resolveSessionAuthorization($request, $shareReference, $galleryAccess, null);
         } catch (MediaAccessException $e) {
@@ -134,9 +143,86 @@ final class GuestShareController
 
     public function destroySession(Request $request, string $shareReference): JsonResponse
     {
+        $request->session()->forget(self::ERASURE_PREFIX.$shareReference);
         $request->session()->forget(self::SESSION_KEY_PREFIX.$shareReference);
 
         return response()->json(['data' => ['closed' => true]]);
+    }
+
+    public function requestErasure(Request $request, string $shareReference, EloquentGalleryAccess $access, BiometricDeletion $deletions): JsonResponse
+    {
+        if (! $request->session()->has(self::ERASURE_PREFIX.$shareReference)) {
+            try {
+                $resolved = $this->resolveSessionAuthorization($request, $shareReference, $access, GalleryAccessMode::Personalized);
+                $context = $resolved['personalizedContext'];
+                if (! $context instanceof GalleryAccessContext) {
+                    throw new MediaAccessException('Missing personalized grant.');
+                }
+                $id = $deletions->requestSubjectErasure($context);
+                $request->session()->put(self::ERASURE_PREFIX.$shareReference, [
+                    'deletion' => $id, 'subject' => $context->subjectId, 'agency' => $context->agencyId,
+                    'gallery' => $context->galleryId, 'grant' => $context->authorizationId,
+                    'generation' => $context->lifecycleGeneration, 'digest' => $resolved['grant']->token_hash,
+                    'tenant' => MediaDatabase::tenantEnabled() ? app(TenantContext::class)->generation() : null,
+                ]);
+                $request->session()->forget(self::SESSION_KEY_PREFIX.$shareReference);
+            } catch (MediaAccessException|BiometricAuthorizationException) {
+                return $this->erasureUnavailable();
+            }
+        }
+
+        $response = $this->erasureStatus($request, $shareReference, $deletions);
+        if ($response->isSuccessful()) {
+            $response->setStatusCode(202)->header('Location', '/api/v1/guest-shares/'.$shareReference.'/biometric-erasure');
+        }
+
+        return $response;
+    }
+
+    public function erasureStatus(Request $request, string $shareReference, BiometricDeletion $deletions): JsonResponse
+    {
+        $receipt = $request->session()->get(self::ERASURE_PREFIX.$shareReference);
+        $tenant = MediaDatabase::tenantEnabled() ? app(TenantContext::class) : null;
+        if (! is_array($receipt) || $receipt['tenant'] !== $tenant?->generation()
+            || ($tenant && $tenant->agency() !== $receipt['agency'])) {
+            return $this->erasureUnavailable();
+        }
+
+        $grant = GalleryGrant::query()->whereKey($receipt['grant'])->where('agency_id', $receipt['agency'])
+            ->where('gallery_id', $receipt['gallery'])->where('subject_id', $receipt['subject'])
+            ->where('share_reference', $shareReference)->where('authorization_kind', GalleryAuthorizationKind::Guest->value)
+            ->where('lifecycle_generation', $receipt['generation'])->whereNotNull('revoked_at')
+            ->whereHas('gallery', fn ($query) => $query->where('agency_id', $receipt['agency'])
+                ->where('lifecycle_generation', $receipt['generation'])->where('status', 'published')
+                ->where(fn ($expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now())))
+            ->first();
+        if (! $grant || $grant->expires_at?->isPast() || ! hash_equals((string) $grant->token_hash, $receipt['digest'])
+            || ! Agency::query()->whereKey($receipt['agency'])->where('status', 'active')->exists()) {
+            return $this->erasureUnavailable();
+        }
+
+        $context = new GalleryAccessContext($receipt['agency'], $receipt['gallery'], $receipt['subject'],
+            GalleryAuthorizationKind::Guest, $receipt['grant'], GalleryAccessMode::Personalized,
+            $receipt['generation'], false, true, $grant->expires_at);
+        try {
+            $status = $deletions->deletionStatus($context, $receipt['deletion']);
+        } catch (BiometricAuthorizationException) {
+            return $this->erasureUnavailable();
+        }
+
+        $clean = ! TemporarySelfie::query()->where('agency_id', $context->agencyId)->where('gallery_id', $context->galleryId)
+            ->where('subject_id', $context->subjectId)->where('grant_id', $context->authorizationId)
+            ->whereNull('cleanup_verified_at')->exists();
+
+        return response()->json(['data' => ['erasure' => [
+            'access_revoked' => true, 'selfies_removed' => $clean,
+            'verified' => $clean && $status->phase === DeletionPhase::Completed && $status->verifiedZero,
+        ]]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    private function erasureUnavailable(): JsonResponse
+    {
+        return response()->json(['message' => 'Erasure request unavailable.'], 404, ['Cache-Control' => 'private, no-store']);
     }
 
     public function showFullGallery(
@@ -636,6 +722,9 @@ final class GuestShareController
         $galleryId = (string) $gallery->id;
         $studioName = (string) (Agency::query()->where('id', $agencyId)->value('name') ?? 'Pixera Studio');
         $recognitionEnabled = config('face_recognition.enabled') === true;
+        $processingApproved = app(BiometricApprovalPolicy::class)->canDispatchForGallery($agencyId, $galleryId);
+        $searchAvailable = app(BiometricApprovalPolicy::class)->canSearchForGallery($agencyId, $galleryId);
+        $galleryAuthorized = (bool) $gallery->face_recognition_enabled && (bool) $gallery->biometric_indexing_authorized;
 
         $consentActive = false;
         $collectionReady = false;
@@ -645,19 +734,29 @@ final class GuestShareController
         if ($personalizedContext instanceof GalleryAccessContext) {
             $consentActive = $consents->hasActiveConsent($personalizedContext);
 
-            $providerName = $recognitionEnabled
-                ? app(FaceRecognitionProvider::class)->providerName()
-                : (string) config('face_recognition.provider', 'fake');
-            $namespace = $providerName === 'fake'
-                ? 'fake-default'
-                : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default');
+            $providerName = (string) config('face_recognition.provider', 'fake');
+            $namespace = config('face_recognition.execution.mode') === 'bounded-sandbox'
+                ? trim((string) config('face_recognition.sandbox.account_namespace', ''))
+                : ($providerName === 'fake'
+                    ? 'fake-default'
+                    : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default'));
 
             $activeCollection = $collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace);
-            $collectionReady = $activeCollection !== null && $activeCollection->status === 'active' && $activeCollection->deletion_phase === 'not_deleting';
+            $collectionReady = $recognitionEnabled
+                && $processingApproved
+                && $searchAvailable
+                && $galleryAuthorized
+                && $activeCollection !== null
+                && $activeCollection->status === 'active'
+                && $activeCollection->deletion_phase === 'not_deleting'
+                && $activeCollection->provider_verified_at !== null;
 
             if ($activeCollection !== null) {
                 $counts = $indexing->galleryStateCounts($agencyId, $galleryId, (int) $activeCollection->index_generation);
                 $indexingInProgress = $counts['pending'] > 0 || $counts['processing'] > 0;
+                $collectionReady = $collectionReady
+                    && $counts['indexed'] > 0
+                    && $counts['reconciliation_required'] === 0;
             }
 
             if ($consentActive) {
@@ -715,6 +814,9 @@ final class GuestShareController
             'watermark_required' => (bool) $grant->watermark_required,
             'expires_at' => $grant->expires_at?->toIso8601String(),
             'recognition_enabled' => $recognitionEnabled,
+            'processing_approved' => $processingApproved,
+            'gallery_biometric_authorized' => $galleryAuthorized,
+            'search_available' => $searchAvailable,
             'collection_ready' => $collectionReady,
             'indexing_in_progress' => $indexingInProgress,
             'consent_active' => $consentActive,
@@ -752,29 +854,7 @@ final class GuestShareController
                 'has_more' => $page->hasMore,
                 'provider_truncated' => $page->providerTruncated,
                 'indexing_in_progress' => $page->indexingInProgress,
-                'model_version' => $page->modelVersion,
-                'threshold_config_version' => $page->thresholdConfigVersion,
-                'timing_metrics' => $this->sanitizeGuestTimingMetrics($page->timingMetrics),
             ],
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>|null  $timingMetrics
-     * @return array<string, mixed>|null
-     */
-    private function sanitizeGuestTimingMetrics(?array $timingMetrics): ?array
-    {
-        if ($timingMetrics === null) {
-            return null;
-        }
-
-        $sanitized = $timingMetrics;
-        if (isset($sanitized['provider_http']) && is_array($sanitized['provider_http'])) {
-            unset($sanitized['provider_http']['provider_request_id']);
-        }
-        unset($sanitized['provider_request_id']);
-
-        return $sanitized;
     }
 }

@@ -206,6 +206,20 @@ export function createGuestGalleryApi({
             });
         },
 
+        requestShareErasure(shareReference, options = {}) {
+            return request(`/api/v1/guest-shares/${encodeURIComponent(shareReference)}/biometric-erasure`, {
+                method: 'POST',
+                signal: options.signal,
+                body: {},
+            });
+        },
+
+        getShareErasureStatus(shareReference, options = {}) {
+            return request(`/api/v1/guest-shares/${encodeURIComponent(shareReference)}/biometric-erasure`, {
+                signal: options.signal,
+            });
+        },
+
         submitShareSelfieSearch(shareReference, selfieFile, idempotencyKey, options = {}) {
             const form = new FormData();
             form.append('selfie', selfieFile);

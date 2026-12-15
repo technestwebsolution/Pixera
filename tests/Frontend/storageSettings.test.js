@@ -199,3 +199,18 @@ test('face indexing API reads metrics and sends CSRF and agency headers on reque
         assert.equal(post.options.headers['X-Pixera-Agency'], 'agency-face-1');
     }
 });
+
+test('read-only gallery counts never activate a disabled indexing operation', async () => {
+    const calls = [];
+    const api = createStorageApi({
+        enabled: true, faceIndexingEnabled: false, faceStatusEnabled: true,
+        agencyId: () => 'agency',
+        fetchImpl: async url => {
+            calls.push(url);
+            return new Response(JSON.stringify({ data: { counts: { total_eligible: 7, indexed: 0 } } }));
+        },
+    });
+    assert.equal((await api.faceIndexingStatus('gallery')).data.counts.total_eligible, 7);
+    await assert.rejects(() => api.requestFaceIndexing('gallery'), err => err.status === 503);
+    assert.deepEqual(calls, ['/api/v1/galleries/gallery/face-indexing/status']);
+});

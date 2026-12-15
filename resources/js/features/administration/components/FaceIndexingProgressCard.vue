@@ -33,16 +33,13 @@ const isQueueActive = computed(() => {
 
 const statusLabel = computed(() => {
     if (!statusData.value?.integration_enabled) return 'disabled';
+    if (!statusData.value?.processing_approved) return 'approval required';
+    if (!statusData.value?.face_recognition_enabled || !statusData.value?.biometric_indexing_authorized) return 'authorization required';
     if (statusData.value.indexing_paused) return 'paused';
     if (isQueueActive.value) return 'indexing';
     if (statusData.value.gallery_indexing_ready) return 'ready';
     return 'idle';
 });
-
-function formatEstimatedCostUsd(microUsd) {
-    const value = Number(microUsd || 0) / 1_000_000;
-    return `$${value.toFixed(5)}`;
-}
 
 function schedulePollingIfActive() {
     stopPolling();
@@ -142,7 +139,9 @@ onUnmounted(stopPolling);
 
 <template>
     <div v-if="canView && storageApi && galleryId" class="admin-form" aria-label="Face indexing status">
-        <h3>SightRadar automatic face indexing</h3>
+        <p v-if="statusData?.counts && (!statusData.integration_enabled || !statusData.processing_approved || !statusData.face_recognition_enabled || !statusData.biometric_indexing_authorized)" class="gallery-meta-line">
+            {{ statusData.counts.total_eligible }} eligible photos · {{ statusData.counts.indexed }} indexed
+        </p>
         <div v-if="loading" role="status" class="admin-loading"><LoadingIndicator />Checking face indexing progress…</div>
         <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
         <p v-if="notice" role="status" class="success-callout">{{ notice }}</p>
@@ -151,12 +150,28 @@ onUnmounted(stopPolling);
             <EmptyState title="Face indexing inactive" description="Automatic SightRadar face indexing remains disabled until enabled and authorized for this gallery." />
         </template>
 
+        <template v-else-if="statusData && !statusData.processing_approved">
+            <EmptyState title="Runtime approval required" description="The recognition runtime is not approved for this environment. Indexing stays off until its execution policy is explicitly authorized." />
+        </template>
+
+        <template v-else-if="statusData && (!statusData.face_recognition_enabled || !statusData.biometric_indexing_authorized)">
+            <EmptyState title="Authorization required" description="Enable Find My Photos and authorize biometric indexing in this gallery’s settings before requesting indexing." />
+        </template>
+
         <template v-else-if="statusData">
             <div class="admin-actions">
                 <span class="status-pill">{{ statusLabel }}</span>
                 <span>{{ statusData.gallery_indexing_ready ? 'Ready for guest face search' : 'Not yet search-ready' }}</span>
                 <span v-if="statusData.indexing_paused && statusData.paused_reason"><small>Pause reason: {{ statusData.paused_reason }}</small></span>
             </div>
+
+            <p v-if="statusData.indexing_in_progress && statusData.search_available && (statusData.counts?.indexed ?? 0) > 0" role="status" class="gallery-meta-line">
+                Some photographs are still processing. Guest results include photographs indexed so far.
+            </p>
+
+            <p v-if="!statusData.search_available" class="gallery-meta-line">
+                Single-face selfie validation is not enabled. Indexing can continue, but guest search stays unavailable.
+            </p>
 
             <div class="table-scroll">
                 <table class="admin-table">
@@ -189,23 +204,14 @@ onUnmounted(stopPolling);
                 </table>
             </div>
 
-            <p>
-                <small>
-                    Estimated usage: {{ statusData.usage?.estimated_credits ?? 0 }} credits
-                    ({{ formatEstimatedCostUsd(statusData.usage?.estimated_micro_usd ?? 0) }})
-                    <template v-if="(statusData.usage?.monthly_index_limit ?? 0) > 0">
-                        · Monthly quota: {{ statusData.usage?.monthly_index_used ?? 0 }} / {{ statusData.usage?.monthly_index_limit ?? 0 }}
-                    </template>
-                </small>
-            </p>
             <p v-if="(statusData.counts?.reconciliation_required ?? 0) > 0">
-                <small>Items marked reconciliation required are excluded from automatic or manual retry to avoid duplicate billing.</small>
+                <small>Items marked for reconciliation stay out of automatic or manual retry until their outcome is verified.</small>
             </p>
 
             <div v-if="canManage" class="admin-actions">
                 <UiButton
                     variant="secondary"
-                    :disabled="busy || !statusData.biometric_indexing_authorized || !statusData.face_recognition_enabled || statusData.indexing_paused"
+                    :disabled="busy || !statusData.processing_approved || !statusData.biometric_indexing_authorized || !statusData.face_recognition_enabled || statusData.indexing_paused"
                     @click="requestIndexing"
                 >
                     Request indexing

@@ -207,10 +207,11 @@ test('authorized membership edits affect only the target membership and audit th
 test('platform settings are allowlisted validated and affect only future agency defaults', function () {
     platformOperator($this);
     $old = platformAgency();
-    $this->patchJson('/api/v1/platform/settings', ['default_timezone' => 'Asia/Kolkata', 'default_currency' => 'USD'])->assertOk();
+    $this->patchJson('/api/v1/platform/settings', ['default_timezone' => 'Asia/Kolkata', 'default_currency' => 'USD'])->assertUnprocessable();
+    $this->patchJson('/api/v1/platform/settings', ['default_timezone' => 'Asia/Kolkata', 'default_currency' => 'INR'])->assertOk();
     expect($old->fresh()->timezone)->toBe('UTC');
     $new = platformAgency();
-    expect($new->timezone)->toBe('Asia/Kolkata')->and($new->currency)->toBe('USD');
+    expect($new->timezone)->toBe('Asia/Kolkata')->and($new->currency)->toBe('INR');
     $this->patchJson('/api/v1/platform/settings', ['APP_KEY' => 'synthetic-value'])->assertUnprocessable();
     $this->patchJson('/api/v1/platform/settings', ['default_timezone' => 'invalid', 'default_currency' => 'BAD'])->assertUnprocessable();
 });

@@ -37,14 +37,19 @@ test('fake recognition adapter enforces isolated collections, idempotent retries
         ]);
 
         $selfie = new PrivateSelfieInput('agency-a', 'gal-1', 'subj-1', $file, 'image/jpeg', filesize($file));
+        $detection = $adapter->detectFaces($selfie, 'idem-detect-1');
+        $detectionRetry = $adapter->detectFaces($selfie, 'idem-detect-1');
         $foundA = $adapter->searchBySelfie($colA, $selfie, 0.80, 20, 'idem-s1');
         $foundAGen2 = $adapter->searchBySelfie($colAGen2, $selfie, 0.80, 20, 'idem-s2');
         $foundB = $adapter->searchBySelfie($colB, $selfie, 0.80, 20, 'idem-s3');
 
-        expect($foundA->matches)->toHaveCount(1);
+        expect($detection->detectedFaceCount)->toBe(1)
+            ->and($detection->gatedFaceCount)->toBe(1)
+            ->and($detectionRetry)->toBe($detection)
+            ->and($foundA->matches)->toHaveCount(1);
         expect($foundAGen2->matches)->toBe([]);
         expect($foundB->matches)->toBe([]);
-        expect($adapter->usageAndBalance()->totalCreditsUsed)->toBe(372);
+        expect($adapter->usageAndBalance()->totalCreditsUsed)->toBe(465);
 
         $adapter->deleteCollection($colA, DeletionMode::Compliance);
         $status = $adapter->collectionDeletionStatus($colA);

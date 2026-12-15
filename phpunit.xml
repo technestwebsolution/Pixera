@@ -68,11 +68,15 @@
  <server name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false"/>
  <server name="FACE_RECOGNITION_ENABLED" value="false"/>
  <server name="FACE_RECOGNITION_PROVIDER" value="fake"/>
+ <server name="FACE_RECOGNITION_EXECUTION_MODE" value="fake-provider"/>
+ <server name="FACE_RECOGNITION_TEST_HTTP_FAKE_ADAPTER" value="true"/>
  <env name="PIXERA_ADMINISTRATION_ENABLED" value="false" force="true"/>
  <env name="PIXERA_LOCAL_ONBOARDING_ENABLED" value="false" force="true"/>
  <env name="MEDIA_GOOGLE_DRIVE_ENABLED" value="false" force="true"/>
  <env name="FACE_RECOGNITION_ENABLED" value="false" force="true"/>
  <env name="FACE_RECOGNITION_PROVIDER" value="fake" force="true"/>
+ <env name="FACE_RECOGNITION_EXECUTION_MODE" value="fake-provider" force="true"/>
+ <env name="FACE_RECOGNITION_TEST_HTTP_FAKE_ADAPTER" value="true" force="true"/>
         <server name="APP_ENV" value="testing"/>
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>

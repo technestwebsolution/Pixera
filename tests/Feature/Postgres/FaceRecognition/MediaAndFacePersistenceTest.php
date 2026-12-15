@@ -10,9 +10,11 @@ use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Contracts\FaceSearchSessionRepository;
 use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
 use App\Modules\FaceRecognition\Contracts\WebhookEventStore;
+use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\WebhookDeliveryRecord;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
+use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Enums\FaceSearchReason;
 use App\Modules\FaceRecognition\Enums\FaceSearchStatus;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
@@ -54,7 +56,7 @@ function requirePostgresWriteGuard(): void
     if (getenv('PIXERA_PGSQL_WRITE_TESTS_APPROVED') !== 'yes') {
         test()->markTestSkipped('Explicit process-only PostgreSQL write-test approval is required.');
     }
-    if (! defined('STORIX_PGSQL_TESTING') || DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getDatabaseName() !== 'storix_testing') {
+    if ((! defined('STORIX_PGSQL_TESTING') && ! defined('PIXERA_TENANCY_PG_TESTING')) || DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getDatabaseName() !== 'storix_testing') {
         throw new RuntimeException('The guarded isolated PostgreSQL runner is required.');
     }
     if (! Schema::hasTable('galleries') || ! Schema::hasTable('face_collections')) {
@@ -73,6 +75,7 @@ function runConcurrentPgWorkers(array $phpScripts): array
             '<?php',
             "require '".str_replace("'", "\\'", base_path('vendor/autoload.php'))."';",
             "\$app = require '".str_replace("'", "\\'", base_path('bootstrap/app.php'))."';",
+            defined('PIXERA_TENANCY_PG_TESTING') ? 'Tests\Support\TenancyPostgresEnvironment::guard($app, Tests\Support\TenancyPostgresEnvironment::load());' : '',
             "\$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();",
             "while (! file_exists('".str_replace("'", "\\'", $barrierFile)."')) { usleep(5000); }",
             $scriptBody,
@@ -155,8 +158,8 @@ test('PostgreSQL enforces partial unique indexes, composite FKs, nullable FKs, c
         expect($connA2->id)->not->toBe($connA->id);
 
         // Nullable FK (event_id = null; linked_folder_id = null on cursor) works while cross-agency folder fails FK
-        $galleryA1 = Gallery::query()->create(['agency_id' => $agencyA->id, 'event_id' => null, 'title' => 'PG Gal 1', 'slug' => 'pg-gal-1-'.strtolower(Str::random(6)), 'status' => 'published', 'full_gallery_enabled' => true, 'face_recognition_enabled' => true]);
-        $galleryA2 = Gallery::query()->create(['agency_id' => $agencyA->id, 'event_id' => null, 'title' => 'PG Gal 2', 'slug' => 'pg-gal-2-'.strtolower(Str::random(6)), 'status' => 'published', 'full_gallery_enabled' => true, 'face_recognition_enabled' => true]);
+        $galleryA1 = Gallery::query()->create(['agency_id' => $agencyA->id, 'event_id' => null, 'title' => 'PG Gal 1', 'slug' => 'pg-gal-1-'.strtolower(Str::random(6)), 'status' => 'published', 'full_gallery_enabled' => true, 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
+        $galleryA2 = Gallery::query()->create(['agency_id' => $agencyA->id, 'event_id' => null, 'title' => 'PG Gal 2', 'slug' => 'pg-gal-2-'.strtolower(Str::random(6)), 'status' => 'published', 'full_gallery_enabled' => true, 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
         $galleryB1 = Gallery::query()->create(['agency_id' => $agencyB->id, 'event_id' => null, 'title' => 'PG Gal B', 'slug' => 'pg-gal-b-'.strtolower(Str::random(6)), 'status' => 'published']);
 
         $cursorNull1 = $connections->saveSyncCursor($agencyA->id, $connA2->id, 'drive_changes', 'c1', null);
@@ -291,7 +294,9 @@ test('PostgreSQL enforces partial unique indexes, composite FKs, nullable FKs, c
         // Deletion tombstone preserves nullable subject_id for collection_erasure + fences subject erasure
         $deletions = app(BiometricDeletionRepository::class);
         $colDel = $deletions->requestCollectionErasure($agencyA->id, $galleryA1->id, $colA1->id, DeletionMode::Immediate);
-        $deletions->markVerifiedZero($agencyA->id, $colDel->id, 'sr-wf-pg-1');
+        $deletions->markVerifiedZero($agencyA->id, $colDel->id, new DeletionStatusResult(
+            'col-pg-1', DeletionPhase::Completed, 'deleted', true, 1, workflowId: 'sr-wf-pg-1',
+        ));
         $subjDel = $deletions->requestSubjectErasure($context1, DeletionMode::Compliance);
         expect($subjDel->fenced_lifecycle_generation)->toBe(1)
             ->and($galleryB1->agency_id)->toBe($agencyB->id);
@@ -316,7 +321,7 @@ test('PostgreSQL enforces true multi-process concurrency safety across independe
 
     $agency = Agency::query()->create(['name' => 'Conc Studio', 'slug' => 'conc-'.strtolower(Str::random(6)), 'status' => 'active']);
     $agencyId = (string) $agency->id;
-    $gallery = Gallery::query()->create(['agency_id' => $agencyId, 'title' => 'Conc Gal', 'slug' => 'conc-gal-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true]);
+    $gallery = Gallery::query()->create(['agency_id' => $agencyId, 'title' => 'Conc Gal', 'slug' => 'conc-gal-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
     $galleryId = (string) $gallery->id;
 
     try {
@@ -537,8 +542,8 @@ test('PostgreSQL enforces full scoped biometric composite foreign keys on tempor
 
     try {
         $agencyA = Agency::query()->create(['id' => (string) Str::uuid(), 'name' => 'Bio A', 'slug' => 'bio-a-'.strtolower(Str::random(6)), 'status' => 'active']);
-        $galleryA1 = Gallery::query()->create(['agency_id' => $agencyA->id, 'title' => 'Bio Gal 1', 'slug' => 'bio-gal-1-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true]);
-        $galleryA2 = Gallery::query()->create(['agency_id' => $agencyA->id, 'title' => 'Bio Gal 2', 'slug' => 'bio-gal-2-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true]);
+        $galleryA1 = Gallery::query()->create(['agency_id' => $agencyA->id, 'title' => 'Bio Gal 1', 'slug' => 'bio-gal-1-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
+        $galleryA2 = Gallery::query()->create(['agency_id' => $agencyA->id, 'title' => 'Bio Gal 2', 'slug' => 'bio-gal-2-'.strtolower(Str::random(6)), 'status' => 'published', 'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true]);
 
         $subject1 = GallerySubject::query()->create(['agency_id' => $agencyA->id, 'gallery_id' => $galleryA1->id, 'subject_type' => 'guest', 'lifecycle_generation' => 1, 'status' => 'active']);
         $subject2 = GallerySubject::query()->create(['agency_id' => $agencyA->id, 'gallery_id' => $galleryA1->id, 'subject_type' => 'guest', 'lifecycle_generation' => 1, 'status' => 'active']);
@@ -738,8 +743,7 @@ test('postgresql enforces phase f indexing status checks and multi-process provi
             'title' => 'PG Face Gallery',
             'slug' => 'pg-face-'.Str::lower(Str::random(6)),
             'status' => 'published',
-            'face_recognition_enabled' => true,
-            'biometric_indexing_authorized' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
         $galleryId = (string) $gallery->id;
 
@@ -910,7 +914,7 @@ test('postgresql enforces phase g search session constraints and 6-slot guest se
             'title' => 'PG G Gallery',
             'slug' => 'pg-g-'.Str::lower(Str::random(6)),
             'status' => 'published',
-            'face_recognition_enabled' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
         $subject = GallerySubject::query()->create([
             'agency_id' => $agency->id,
@@ -1049,8 +1053,7 @@ test('postgresql enforces phase g1 search ownership check constraints and concur
             'slug' => 'pg-g1-'.Str::lower(Str::random(6)),
             'status' => 'published',
             'full_gallery_enabled' => true,
-            'face_recognition_enabled' => true,
-            'biometric_indexing_authorized' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
         $subject = GallerySubject::query()->create([
             'agency_id' => $agency->id,
@@ -1150,8 +1153,7 @@ test('postgresql enforces phase g1 search ownership check constraints and concur
             'slug' => 'pg-race-'.Str::lower(Str::random(6)),
             'status' => 'published',
             'full_gallery_enabled' => true,
-            'face_recognition_enabled' => true,
-            'biometric_indexing_authorized' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
         $raceSubject = GallerySubject::query()->create([
             'agency_id' => $raceAgency->id,
@@ -1258,26 +1260,30 @@ test('PostgreSQL enforces atomic BoundedSandboxGuard concurrency, CHECK constrai
             'slug' => 'pg-g4-gal-'.strtolower(Str::random(6)),
             'status' => 'published',
             'full_gallery_enabled' => true,
-            'face_recognition_enabled' => true,
-            'biometric_indexing_authorized' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
 
         $workerTemplate = <<<'PHP'
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Services\BoundedSandboxGuard;
 config([
+    'face_recognition.execution.mode' => 'bounded-sandbox',
+    'face_recognition.indexing.account_namespace' => 'pg-fixture',
+    'face_recognition.sandbox.account_namespace' => 'pg-fixture',
+    'face_recognition.sandbox.expires_at' => now()->addHour()->toIso8601String(),
+    'face_recognition.sandbox.synthetic_checksum_allowlist' => [str_repeat('a', 64)],
     'face_recognition.sandbox.enabled' => true,
     'face_recognition.sandbox.run_id' => '__RUN_ID__',
     'face_recognition.sandbox.authorized_run_id' => '__RUN_ID__',
     'face_recognition.sandbox.agency_id' => '__AGENCY__',
     'face_recognition.sandbox.gallery_id' => '__GALLERY__',
-    'face_recognition.sandbox.disposable_collection' => 'pixera-test-event-001',
+    'face_recognition.sandbox.disposable_collection' => 'pixera-pg-isolated',
     'face_recognition.sandbox.max_indexing_calls' => 10,
     'face_recognition.sandbox.max_search_calls' => 5,
     'face_recognition.sandbox.max_credits' => 1395,
 ]);
 try {
-    app(BoundedSandboxGuard::class)->reserveRunBudget('__KIND__', 93, '__AGENCY__', '__GALLERY__', 'pixera-test-event-001');
+    app(BoundedSandboxGuard::class)->reserveRunBudget('__KIND__', 93, '__AGENCY__', '__GALLERY__', 'pixera-pg-isolated');
     echo 'RESERVED';
 } catch (BiometricAuthorizationException) {
     echo 'BUDGET_BLOCKED';
@@ -1308,6 +1314,19 @@ PHP;
         expect($row->indexing_calls)->toBe(10)
             ->and($row->search_calls)->toBe(5)
             ->and($row->credits_reserved)->toBe(1395);
+
+        $pairedId = (string) Str::uuid();
+        $paired = static fn (string $script): string => str_replace(
+            [$runId, 'pixera-pg-isolated', "calls' => 10", "calls' => 5", "credits' => 1395", "'search', 93"],
+            [$pairedId, 'pixera-pg-paired', "calls' => 7", "calls' => 3", "credits' => 1209", "'search', 186"],
+            $script,
+        );
+        $workers = runConcurrentPgWorkers([...array_fill(0, 8, $paired($indexScript)), ...array_fill(0, 4, $paired($searchScript))]);
+        $pairedRow = FaceSandboxRunBudget::query()->where('run_id', $pairedId)->firstOrFail();
+        expect(array_count_values(array_column($workers, 'stdout')))->toMatchArray(['RESERVED' => 10, 'BUDGET_BLOCKED' => 2])
+            ->and($pairedRow->indexing_calls)->toBe(7)
+            ->and($pairedRow->search_calls)->toBe(3)
+            ->and($pairedRow->credits_reserved)->toBe(1209);
 
         // Cache wipe in database store must NEVER reset persisted sandbox budget
         DB::table('cache')->truncate();
@@ -1373,8 +1392,7 @@ test('PostgreSQL verifies Phase G6 composite search indexes, upsert conflict saf
             'status' => 'published',
             'published_at' => now(),
             'full_gallery_enabled' => true,
-            'face_recognition_enabled' => true,
-            'biometric_indexing_authorized' => true,
+            'face_recognition_enabled' => true, 'biometric_indexing_authorized' => true,
         ]);
         $galleryId = (string) $gallery->id;
 

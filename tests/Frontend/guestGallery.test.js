@@ -294,3 +294,22 @@ test('share-link transport redeems fragment secret via header and restores cooki
     const media = api.buildShareMediaUrl('sh_synthetic1234', 'asset-1', 2, 'full', '', true);
     assert.equal(media.includes('download=1'), true);
 });
+
+test('erasure requests and status stay session scoped with recognition disabled', async () => {
+    const calls = [];
+    const api = createGuestGalleryApi({
+        enabled: true,
+        recognitionEnabled: false,
+        cookie: () => 'XSRF-TOKEN=synthetic',
+        fetchImpl: async (url, options) => {
+            if (url === '/sanctum/csrf-cookie') return new Response(null, { status: 204 });
+            calls.push([url, options.method]);
+            return new Response(JSON.stringify({ data: { erasure: { access_revoked: true, verified: false } } }));
+        },
+    });
+    await api.requestShareErasure('scope/1');
+    const status = await api.getShareErasureStatus('scope/1');
+    assert.equal(status.data.erasure.verified, false);
+    const path = '/api/v1/guest-shares/scope%2F1/biometric-erasure';
+    assert.deepEqual(calls, [[path, 'POST'], [path, 'GET']]);
+});

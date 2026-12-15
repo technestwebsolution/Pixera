@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantPrivateFiles;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use PDO;
@@ -14,8 +15,8 @@ final class TenancyPostgresEnvironment
         $path = getenv('PIXERA_TENANCY_TEST_MANIFEST');
         $root = realpath(sys_get_temp_dir());
         if (getenv('PIXERA_TENANCY_TEST_APPROVED') !== 'yes' || ! is_string($path) || ! is_file($path)
-            || is_link($path) || (fileperms($path) & 0077) !== 0
-            || ! str_starts_with(realpath($path), $root.'/pixera-tenancy-test-')) {
+            || ! TenantPrivateFiles::isPrivate($path, true)
+            || ! str_starts_with(realpath($path), $root.DIRECTORY_SEPARATOR.'pixera-tenancy-test-')) {
             throw new RuntimeException('Dedicated tenancy test manifest required.');
         }
         $value = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);

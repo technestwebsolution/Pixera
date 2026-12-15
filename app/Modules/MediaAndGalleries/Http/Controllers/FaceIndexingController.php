@@ -7,7 +7,7 @@ namespace App\Modules\MediaAndGalleries\Http\Controllers;
 use App\Modules\FaceRecognition\Contracts\BiometricExclusionPolicy;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
-use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\FaceCollectionManager;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceIndexIntentJob;
@@ -31,7 +31,6 @@ final class FaceIndexingController
         RequestMemberContext $contexts,
         FaceCollectionRepository $collections,
         FaceIndexingRepository $indexing,
-        FaceCollectionManager $collectionManager,
     ): JsonResponse {
         $actor = $contexts->current($request);
         if ($actor === null) {
@@ -48,29 +47,27 @@ final class FaceIndexingController
         }
 
         $enabled = config('face_recognition.enabled') === true;
+        $processingApproved = app(BiometricApprovalPolicy::class)->canDispatchForGallery(
+            $actor->agencyReference,
+            (string) $galleryModel->id,
+        );
         $providerName = (string) config('face_recognition.provider', 'fake');
-        $namespace = $collectionManager->defaultNamespace($providerName);
-        $resolvedProvider = $enabled ? app(FaceRecognitionProvider::class)->providerName() : $providerName;
-        if ($enabled) {
-            $namespace = $collectionManager->defaultNamespace($resolvedProvider);
-        }
-
+        $namespace = config('face_recognition.execution.mode') === 'bounded-sandbox'
+            ? trim((string) config('face_recognition.sandbox.account_namespace', ''))
+            : FaceCollectionManager::defaultNamespace($providerName);
         $activeCollection = $collections->findActiveCollection(
             $actor->agencyReference,
             (string) $galleryModel->id,
-            $resolvedProvider,
+            $providerName,
             $namespace,
         );
 
         $activeGeneration = $activeCollection !== null ? (int) $activeCollection->index_generation : 1;
-        $metrics = $indexing->getGalleryDashboardMetrics(
+        $counts = $indexing->galleryStateCounts(
             $actor->agencyReference,
             (string) $galleryModel->id,
-            $resolvedProvider,
             $activeGeneration,
         );
-        $counts = $metrics['counts'];
-        $usage = $metrics['usage'];
 
         $eligibleCount = GalleryAsset::query()
             ->where('agency_id', $actor->agencyReference)
@@ -85,28 +82,34 @@ final class FaceIndexingController
             ->where('biometric_excluded', true)
             ->count();
 
+        $searchAvailable = app(BiometricApprovalPolicy::class)->canSearchForGallery(
+            $actor->agencyReference,
+            (string) $galleryModel->id,
+        );
         $readyForSearch = $enabled
+            && $processingApproved
+            && $searchAvailable
             && $galleryModel->face_recognition_enabled
             && $galleryModel->biometric_indexing_authorized
             && $activeCollection !== null
             && $activeCollection->status === 'active'
+            && $activeCollection->deletion_phase === 'not_deleting'
+            && $activeCollection->provider_verified_at !== null
             && $counts['indexed'] > 0
-            && $counts['pending'] === 0
-            && $counts['processing'] === 0;
+            && $counts['reconciliation_required'] === 0;
 
         return response()->json([
             'data' => [
                 'integration_enabled' => $enabled,
-                'provider' => $resolvedProvider,
+                'processing_approved' => $processingApproved,
+                'search_available' => $searchAvailable,
                 'biometric_indexing_authorized' => (bool) $galleryModel->biometric_indexing_authorized,
                 'face_recognition_enabled' => (bool) $galleryModel->face_recognition_enabled,
                 'indexing_paused' => (bool) $galleryModel->face_indexing_paused,
                 'paused_reason' => $galleryModel->face_indexing_paused_reason,
                 'gallery_indexing_ready' => $readyForSearch,
+                'indexing_in_progress' => $counts['pending'] > 0 || $counts['processing'] > 0,
                 'collection' => $activeCollection !== null ? [
-                    'id' => $activeCollection->id,
-                    'external_collection_id' => $activeCollection->external_collection_id,
-                    'index_generation' => (int) $activeCollection->index_generation,
                     'status' => $activeCollection->status,
                     'provider_verified' => $activeCollection->provider_verified_at !== null,
                 ] : null,
@@ -120,13 +123,6 @@ final class FaceIndexingController
                     'failed' => $counts['failed'],
                     'reconciliation_required' => $counts['reconciliation_required'],
                     'excluded' => max($excludedAssetCount, $counts['excluded']),
-                ],
-                'usage' => [
-                    'estimated_credits' => $usage['estimated_credits'],
-                    'estimated_micro_usd' => $usage['estimated_micro_usd'],
-                    'pricing_version' => (string) config('face_recognition.indexing.pricing_version', 'sightradar-v1-2026-12'),
-                    'monthly_index_used' => $usage['monthly_index_used'],
-                    'monthly_index_limit' => $usage['monthly_index_limit'],
                 ],
             ],
         ]);
@@ -160,6 +156,13 @@ final class FaceIndexingController
 
         if (! $galleryModel->face_recognition_enabled || ! $galleryModel->biometric_indexing_authorized) {
             return response()->json(['message' => 'Biometric face indexing is not authorized for this gallery.', 'code' => 'biometric_unauthorized'], 403);
+        }
+
+        if (! app(BiometricApprovalPolicy::class)->canDispatchForGallery($actor->agencyReference, (string) $galleryModel->id)) {
+            return response()->json([
+                'message' => 'Face recognition processing is not approved for this runtime.',
+                'code' => 'face_recognition_execution_unavailable',
+            ], 503);
         }
 
         if ($galleryModel->face_indexing_paused) {

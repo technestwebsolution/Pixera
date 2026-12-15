@@ -8,6 +8,7 @@ use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\DTOs\DeletionAck;
 use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\DTOs\DeletionWorkflowAck;
+use App\Modules\FaceRecognition\DTOs\FaceDetectionResult;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\FaceSearchProviderResult;
 use App\Modules\FaceRecognition\DTOs\IndexPhotoResult;
@@ -19,7 +20,14 @@ use App\Modules\FaceRecognition\DTOs\ProviderUsageSnapshot;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Enums\FaceSearchReason;
+use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
+use App\Modules\FaceRecognition\Models\BiometricDeletionRecord;
+use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
+use App\Modules\FaceRecognition\Models\FaceCollection;
+use App\Modules\FaceRecognition\Models\FaceProviderUsageLog;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
+use App\Modules\FaceRecognition\Services\BoundedSandboxGuard;
 use App\Modules\FaceRecognition\Services\FaceProviderConcurrencyGovernor;
 use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\TransferStats;
@@ -64,6 +72,8 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         private readonly int $maxImageBytes = 31457280,
         private readonly ?FaceProviderConcurrencyGovernor $governor = null,
         private readonly string $accountNamespace = 'sightradar-default',
+        private readonly bool $enforceAuthorization = false,
+        private readonly bool $cleanupOnly = false,
     ) {
         $this->validatedBaseUrl = $this->validateBaseUrl($baseUrl);
         $this->protectedCredential = new SensitiveParameterValue($credential ?? '');
@@ -97,16 +107,21 @@ final class SightRadarAdapter implements FaceRecognitionProvider
     {
         $existing = $this->getCollection($key);
         if ($existing !== null) {
+            if ($this->bounded()) {
+                throw new BiometricAuthorizationException('Disposable collection already exists at the provider.');
+            }
+
             return $existing;
         }
 
+        $this->authorizeProcessing($key->agencyId, $key->galleryId, $key->externalCollectionId);
         $response = $this->execute(
             fn (): Response => $this->client()->post('/v1/collections', [
                 'collection_id' => $key->externalCollectionId,
             ]),
         );
 
-        if ($response->status() === 409) {
+        if ($response->status() === 409 && ! $this->bounded()) {
             $raced = $this->getCollection($key);
             if ($raced !== null) {
                 return $raced;
@@ -132,6 +147,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
     public function getCollection(ProviderCollectionKey $key): ?ProviderCollectionRef
     {
+        $this->authorizeProcessing($key->agencyId, $key->galleryId, $key->externalCollectionId);
         $path = '/v1/collections/'.rawurlencode($key->externalCollectionId);
         $response = $this->execute(fn (): Response => $this->client()->get($path));
 
@@ -158,6 +174,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
     public function indexPhoto(ProviderCollectionRef $collection, ProviderPhotoInput $photo, string $idempotencyKey): IndexPhotoResult
     {
+        $this->authorizeProcessing($photo->agencyId, $photo->galleryId, $collection->externalCollectionId, $idempotencyKey);
         if (trim($idempotencyKey) === '') {
             throw new InvalidArgumentException('Idempotency key cannot be empty.');
         }
@@ -242,6 +259,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         int $limit,
         string $idempotencyKey,
     ): FaceSearchProviderResult {
+        $this->authorizeProcessing($selfie->agencyId, $selfie->galleryId, $collection->externalCollectionId, $idempotencyKey, true);
         if (! is_finite($threshold) || $threshold < 0.0 || $threshold > 1.0 || $limit <= 0 || trim($idempotencyKey) === '') {
             throw new InvalidArgumentException('Invalid search threshold, limit, or idempotency key.');
         }
@@ -303,7 +321,6 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         $reason = match ($rawReason) {
             'no_face' => FaceSearchReason::NoFace,
             'low_quality_selfie' => FaceSearchReason::LowQualitySelfie,
-            'multi_face', 'multiple_faces' => FaceSearchReason::MultiFace,
             'point_not_found' => FaceSearchReason::PointNotFound,
             default => $matches === [] ? FaceSearchReason::NoMatch : FaceSearchReason::Matched,
         };
@@ -319,8 +336,47 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         );
     }
 
+    public function detectFaces(PrivateSelfieInput $selfie, string $idempotencyKey): FaceDetectionResult
+    {
+        $this->authorizeProcessing($selfie->agencyId, $selfie->galleryId, null, $idempotencyKey, true);
+        if (trim($idempotencyKey) === '') {
+            throw new InvalidArgumentException('Detection idempotency key cannot be empty.');
+        }
+
+        $response = $this->sendMultipartWithFile(
+            path: '/v1/detect',
+            filePath: $selfie->localFilePath(),
+            filename: 'selfie',
+            fields: [],
+            idempotencyKey: $idempotencyKey,
+            expectedByteSize: $selfie->byteSize,
+        );
+        $this->throwIfUnsuccessful($response);
+        $tJsonStart = hrtime(true);
+        $data = $this->requireJsonArray($response, 'detectFaces');
+        $jsonParseMs = round((hrtime(true) - $tJsonStart) / 1_000_000, 2);
+
+        if (! isset($data['detected_face_count'], $data['gated_face_count'], $data['faces'])
+            || ! is_int($data['detected_face_count']) || $data['detected_face_count'] < 0
+            || ! is_int($data['gated_face_count']) || $data['gated_face_count'] < 0
+            || $data['gated_face_count'] > $data['detected_face_count']
+            || ! is_array($data['faces']) || ! array_is_list($data['faces'])
+            || ($data['detected_face_count'] === 1 && $data['gated_face_count'] === 1
+                && (count($data['faces']) !== 1 || ! is_array($data['faces'][0])))) {
+            throw FaceProviderException::malformedResponse('SightRadar face-detection response is malformed.');
+        }
+
+        return new FaceDetectionResult(
+            detectedFaceCount: $data['detected_face_count'],
+            gatedFaceCount: $data['gated_face_count'],
+            creditsRemaining: $this->extractCreditsRemaining($response),
+            httpTelemetry: $this->finalizeTelemetry($response, $jsonParseMs),
+        );
+    }
+
     public function deletePhoto(ProviderCollectionRef $collection, string $providerPhotoId, DeletionMode $mode = DeletionMode::Compliance): DeletionAck
     {
+        $this->authorizeCleanup($collection, $mode, $providerPhotoId);
         $query = $this->deletionQuery($mode);
         $path = sprintf(
             '/v1/collections/%s/photos/%s%s',
@@ -341,18 +397,28 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             throw FaceProviderException::contextMismatch('SightRadar photo deletion response mismatched photo_id.');
         }
 
+        if (! is_bool($data['deleted'] ?? null)
+            || (array_key_exists('found', $data) && ! is_bool($data['found']))
+            || (array_key_exists('restorable', $data) && ! is_bool($data['restorable']))
+            || (! $data['deleted'] && ($data['found'] ?? null) !== false)
+            || ($mode === DeletionMode::Compliance && (($data['restorable'] ?? false)
+                || ! in_array($data['mode'] ?? 'immediate', ['compliance', 'immediate'], true)))) {
+            throw FaceProviderException::malformedResponse('Unconfirmed photo deletion.');
+        }
+
         return new DeletionAck(
-            deleted: (bool) ($data['deleted'] ?? false),
+            deleted: $data['deleted'],
             providerCollectionId: $returnedCollectionId,
             providerPhotoId: $returnedPhotoId,
             mode: (string) ($data['mode'] ?? ($mode === DeletionMode::Soft ? 'soft' : 'immediate')),
-            restorable: (bool) ($data['restorable'] ?? ($mode === DeletionMode::Soft)),
-            found: isset($data['found']) && is_bool($data['found']) ? $data['found'] : null,
+            restorable: $data['restorable'] ?? ($mode === DeletionMode::Soft),
+            found: $data['found'] ?? null,
         );
     }
 
     public function deleteCollection(ProviderCollectionRef $collection, DeletionMode $mode = DeletionMode::Compliance): DeletionWorkflowAck
     {
+        $this->authorizeCleanup($collection, $mode);
         $query = $this->deletionQuery($mode);
         $path = sprintf('/v1/collections/%s%s', rawurlencode($collection->externalCollectionId), $query);
 
@@ -360,6 +426,9 @@ final class SightRadarAdapter implements FaceRecognitionProvider
         $this->throwIfUnsuccessful($response);
         $data = $this->requireJsonArray($response, 'deleteCollection');
 
+        if (isset($data['collection_id']) && $data['collection_id'] !== $collection->externalCollectionId) {
+            throw FaceProviderException::contextMismatch('Unexpected deletion collection.');
+        }
         if (! isset($data['status'], $data['mode'], $data['restorable'])
             || ! is_string($data['status']) || ! is_string($data['mode']) || ! is_bool($data['restorable'])) {
             throw FaceProviderException::malformedResponse('SightRadar collection deletion response is malformed.');
@@ -376,6 +445,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
     public function collectionDeletionStatus(ProviderCollectionRef $collection): DeletionStatusResult
     {
+        $this->authorizeCleanup($collection);
         $path = sprintf('/v1/collections/%s/deletion', rawurlencode($collection->externalCollectionId));
         $response = $this->execute(fn (): Response => $this->client()->get($path));
         $this->throwIfUnsuccessful($response);
@@ -422,6 +492,94 @@ final class SightRadarAdapter implements FaceRecognitionProvider
             creditsRemaining: $data['balance_credits'],
             currency: 'USD',
         );
+    }
+
+    private function bounded(): bool
+    {
+        return ($this->enforceAuthorization || ! $this->http->preventingStrayRequests()) && app(BoundedSandboxGuard::class)->isSandboxEnforced();
+    }
+
+    private function authorizeProcessing(string $agency, string $gallery, ?string $external, ?string $key = null, bool $selfie = false): void
+    {
+        if (! $this->enforceAuthorization && $this->http->preventingStrayRequests()) {
+            $this->http->preventStrayRequests();
+
+            return;
+        }
+        if ($this->cleanupOnly || $this->accountNamespace !== config('face_recognition.indexing.account_namespace')) {
+            throw new BiometricAuthorizationException('Provider processing unavailable.');
+        }
+        $policy = app(BiometricApprovalPolicy::class);
+        $policy->assertBiometricExecutionApproved();
+        if ($selfie) {
+            $policy->shouldRunSingleFaceDetection();
+        }
+        app(BoundedSandboxGuard::class)->assertSandboxScope($agency, $gallery, $external, $this->accountNamespace);
+        if (app()->environment('testing') && $this->hasFakeStubs() && config('face_recognition.execution.mode') === 'fake-provider'
+            && config('face_recognition.execution.test_http_fake_adapter') === true) {
+            $this->http->preventStrayRequests();
+
+            return;
+        }
+        if ($key === null && ! FaceCollection::query()->where('agency_id', $agency)->where('gallery_id', $gallery)
+            ->where('provider', $this->providerName())->where('provider_account_namespace', $this->accountNamespace)
+            ->where('external_collection_id', $external)->where('status', 'active')->whereNull('provider_verified_at')->exists()) {
+            throw new BiometricAuthorizationException('Collection provisioning requires a pending local collection.');
+        }
+        if ($key === null) {
+            return;
+        }
+
+        $usage = FaceProviderUsageLog::query()->where('agency_id', $agency)->where('gallery_id', $gallery)
+            ->where('provider', $this->providerName())->where('provider_account_namespace', $this->accountNamespace)
+            ->where('operation_type', $selfie ? 'search_selfie' : 'index_photo');
+        $detecting = $selfie && $external === null;
+        if (str_ends_with($key, '-detect') !== $detecting
+            || ! (clone $usage)->where('idempotency_key', $key)->where('usage_state', 'reserved')
+                ->where('operation_phase', 'provider_dispatched')->exists()) {
+            throw new BiometricAuthorizationException('No corresponding reserved provider operation.');
+        }
+        if ($selfie && ! $detecting && ! $usage->where('idempotency_key', $key.'-detect')->where('usage_state', 'confirmed')->exists()) {
+            throw new BiometricAuthorizationException('Collection search requires its own confirmed detection.');
+        }
+    }
+
+    private function authorizeCleanup(ProviderCollectionRef $ref, ?DeletionMode $mode = null, ?string $photoId = null): void
+    {
+        if (! $this->enforceAuthorization && $this->http->preventingStrayRequests()) {
+            $this->http->preventStrayRequests();
+
+            return;
+        }
+        $collection = FaceCollection::query()->where('agency_id', $ref->agencyId)->where('gallery_id', $ref->galleryId)
+            ->where('provider', $this->providerName())->where('provider_account_namespace', $this->accountNamespace)
+            ->where('external_collection_id', $ref->externalCollectionId)->where('index_generation', $ref->indexGeneration)->first();
+        if (! $collection || $ref->providerAccountNamespace !== $this->accountNamespace) {
+            throw new BiometricAuthorizationException('Unowned provider collection.');
+        }
+        $guard = app(BoundedSandboxGuard::class);
+        $guard->assertDisposableCollectionOwnershipBeforeCleanup($collection);
+        if ($photoId !== null) {
+            $state = FaceAssetIndexState::query()->where('agency_id', $ref->agencyId)->where('gallery_id', $ref->galleryId)
+                ->where('collection_id', $collection->id)->where('index_generation', $ref->indexGeneration)
+                ->where('provider', $this->providerName())->where('provider_account_namespace', $this->accountNamespace)
+                ->where('provider_photo_id', $photoId)->first();
+            if ($state === null || $mode !== DeletionMode::Compliance || $collection->status !== 'active'
+                || ! $guard->permitsPhotoRemoval($ref->agencyId, $ref->galleryId, $state->gallery_asset_id, $state->asset_version)) {
+                throw new BiometricAuthorizationException('Photo removal requires an obsolete, excluded or unavailable asset.');
+            }
+
+            return;
+        }
+
+        if ($mode !== null && ($mode !== DeletionMode::Compliance || $collection->status !== 'deleting'
+            || ! BiometricDeletionRecord::query()->where('agency_id', $ref->agencyId)->where('gallery_id', $ref->galleryId)
+                ->where('collection_id', $collection->id)->where('fenced_index_generation', $ref->indexGeneration)
+                ->where('scope', 'collection_erasure')->where('deletion_mode', $mode->value)
+                ->where('phase', DeletionPhase::Deleting->value)->where('verified_zero', false)
+                ->whereNull('external_workflow_id')->exists())) {
+            throw new BiometricAuthorizationException('No pending compliance deletion for this collection.');
+        }
     }
 
     private function validateBaseUrl(string $baseUrl): string
@@ -496,7 +654,7 @@ final class SightRadarAdapter implements FaceRecognitionProvider
 
             return $stubs instanceof Collection && $stubs->isNotEmpty();
         } catch (\Throwable) {
-            return true;
+            return false;
         }
     }
 

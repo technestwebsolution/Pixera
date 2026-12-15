@@ -6,6 +6,7 @@ namespace App\Modules\FaceRecognition\Repositories;
 
 use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
 use App\Modules\FaceRecognition\Contracts\BiometricTempCleanup;
+use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
@@ -37,16 +38,43 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('id', $context->subjectId)
+                ->lockForUpdate()
                 ->first();
 
             if ($subject === null) {
                 throw new BiometricAuthorizationException('Target gallery subject does not exist for erasure.');
             }
 
+            $existing = BiometricDeletionRecord::query()
+                ->where('agency_id', $context->agencyId)
+                ->where('gallery_id', $context->galleryId)
+                ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
+                ->where('fenced_lifecycle_generation', $context->lifecycleGeneration)
+                ->where('scope', 'subject_erasure')
+                ->first();
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $grant = GalleryGrant::query()
+                ->where('agency_id', $context->agencyId)
+                ->where('gallery_id', $context->galleryId)
+                ->where('subject_id', $context->subjectId)
+                ->whereKey($context->authorizationId)
+                ->lockForUpdate()->first();
+            if ($grant === null || $grant->revoked_at !== null || $grant->expires_at?->isPast()
+                || $subject->status !== 'active' || $subject->lifecycle_generation !== $context->lifecycleGeneration
+                || $grant->lifecycle_generation !== $context->lifecycleGeneration) {
+                throw new BiometricAuthorizationException('Gallery authorization is no longer current.');
+            }
+
             BiometricConsent::query()
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
                 ->whereIn('status', ['granted', 'withdrawn'])
                 ->update([
                     'status' => 'erased',
@@ -58,6 +86,7 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
                 ->whereIn('status', ['staged', 'consumed'])
                 ->update([
                     'status' => 'purged',
@@ -70,26 +99,26 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('subject_id', $context->subjectId)
+                ->where('grant_id', $context->authorizationId)
                 ->whereNotIn('status', ['cancelled', 'expired'])
                 ->update([
                     'status' => 'cancelled',
                     'updated_at' => $now,
                 ]);
 
-            GalleryGrant::query()
+            $grant->forceFill(['revoked_at' => $now])->save();
+            $otherGrant = GalleryGrant::query()
                 ->where('agency_id', $context->agencyId)
                 ->where('gallery_id', $context->galleryId)
                 ->where('subject_id', $context->subjectId)
                 ->whereNull('revoked_at')
-                ->update([
-                    'revoked_at' => $now,
-                    'updated_at' => $now,
-                ]);
-
-            $subject->forceFill([
-                'status' => 'erased',
-                'lifecycle_generation' => ((int) $subject->lifecycle_generation) + 1,
-            ])->save();
+                ->exists();
+            if (! $otherGrant) {
+                $subject->forceFill([
+                    'status' => 'erased',
+                    'lifecycle_generation' => ((int) $subject->lifecycle_generation) + 1,
+                ])->save();
+            }
 
             return BiometricDeletionRecord::query()->create([
                 'agency_id' => $context->agencyId,
@@ -109,7 +138,7 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
         });
 
         try {
-            $this->cleanup?->purgeSubjectSelfies($context->agencyId, $context->galleryId, $context->subjectId);
+            $this->cleanup?->purgeGrantSelfies($context->agencyId, $context->galleryId, $context->subjectId, $context->authorizationId);
         } catch (\Throwable) {
             // Tombstone and generation fencing already committed fail-closed.
         }
@@ -130,10 +159,18 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
                 ->where('agency_id', $agencyId)
                 ->where('gallery_id', $galleryId)
                 ->where('id', $collectionId)
+                ->lockForUpdate()
                 ->first();
 
             if ($collection === null) {
                 throw new BiometricAuthorizationException('Face collection does not exist in target gallery.');
+            }
+
+            $existing = BiometricDeletionRecord::query()->where('agency_id', $agencyId)
+                ->where('gallery_id', $galleryId)->where('collection_id', $collectionId)
+                ->where('scope', 'collection_erasure')->where('fenced_index_generation', $collection->index_generation)->first();
+            if ($existing !== null) {
+                return $existing;
             }
 
             $collection->forceFill([
@@ -188,42 +225,56 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
     public function markVerifiedZero(
         string $agencyId,
         string $deletionId,
-        ?string $externalWorkflowId = null,
+        DeletionStatusResult $evidence,
     ): BiometricDeletionRecord {
-        return DB::transaction(function () use ($agencyId, $deletionId, $externalWorkflowId): BiometricDeletionRecord {
-            $now = now();
+        if ($evidence->phase !== DeletionPhase::Completed || ! $evidence->verifiedZero
+            || $evidence->providerCollectionId === null || $evidence->providerCollectionId === '') {
+            throw new BiometricAuthorizationException('Completed provider verification is required.');
+        }
 
+        return DB::transaction(function () use ($agencyId, $deletionId, $evidence): BiometricDeletionRecord {
             $record = BiometricDeletionRecord::query()
-                ->where('agency_id', $agencyId)
-                ->where('id', $deletionId)
-                ->first();
+                ->where('agency_id', $agencyId)->whereKey($deletionId)
+                ->where('scope', 'collection_erasure')->whereNotNull('collection_id')
+                ->lockForUpdate()->first();
 
-            if ($record === null) {
-                throw new BiometricAuthorizationException('Biometric deletion record was not found.');
+            if ($record === null || ($record->external_workflow_id !== null && $record->external_workflow_id !== $evidence->workflowId)) {
+                throw new BiometricAuthorizationException('No matching collection deletion workflow.');
             }
 
+            $collection = FaceCollection::query()
+                ->where('agency_id', $agencyId)->where('gallery_id', $record->gallery_id)
+                ->whereKey($record->collection_id)->where('index_generation', $record->fenced_index_generation)
+                ->where('external_collection_id', $evidence->providerCollectionId)
+                ->lockForUpdate()->first();
+
+            if ($collection === null) {
+                throw new BiometricAuthorizationException('Deletion evidence belongs to another collection or generation.');
+            }
+            if ($record->verified_zero && $record->phase === DeletionPhase::Completed->value) {
+                return $record;
+            }
+            if ($collection->status !== 'deleting' || $collection->deletion_phase !== DeletionPhase::Deleting->value
+                || ! in_array($record->phase, [DeletionPhase::DeletionPending->value, DeletionPhase::Deleting->value], true)) {
+                throw new BiometricAuthorizationException('No pending deletion for this collection.');
+            }
+
+            $now = now();
             $record->forceFill([
                 'phase' => DeletionPhase::Completed->value,
                 'verified_zero' => true,
-                'external_workflow_id' => $externalWorkflowId ?? $record->external_workflow_id,
+                'external_workflow_id' => $evidence->workflowId,
                 'failure_code' => null,
                 'completed_at' => $now,
             ])->save();
+            $collection->forceFill([
+                'status' => 'deleted',
+                'deletion_phase' => DeletionPhase::Completed->value,
+                'indexed_photo_count' => 0,
+                'last_verified_zero_at' => $now,
+            ])->save();
 
-            if ($record->collection_id !== null) {
-                FaceCollection::query()
-                    ->where('agency_id', $agencyId)
-                    ->where('id', $record->collection_id)
-                    ->update([
-                        'status' => 'deleted',
-                        'deletion_phase' => DeletionPhase::Completed->value,
-                        'indexed_photo_count' => 0,
-                        'last_verified_zero_at' => $now,
-                        'updated_at' => $now,
-                    ]);
-            }
-
-            return $record->fresh();
+            return $record;
         });
     }
 
@@ -233,22 +284,27 @@ final class EloquentBiometricDeletionRepository implements BiometricDeletionRepo
         DeletionPhase $phase,
         ?string $failureCode = null,
     ): BiometricDeletionRecord {
-        $record = BiometricDeletionRecord::query()
-            ->where('agency_id', $agencyId)
-            ->where('id', $deletionId)
-            ->first();
-
-        if ($record === null) {
-            throw new BiometricAuthorizationException('Biometric deletion record was not found.');
+        if ($phase === DeletionPhase::Completed) {
+            throw new BiometricAuthorizationException('Completion requires verified provider evidence.');
         }
 
-        $record->forceFill([
-            'phase' => $phase->value,
-            'attempts' => ((int) $record->attempts) + 1,
-            'failure_code' => $failureCode,
-            'completed_at' => $phase === DeletionPhase::Completed ? now() : $record->completed_at,
-        ])->save();
+        return DB::transaction(function () use ($agencyId, $deletionId, $phase, $failureCode): BiometricDeletionRecord {
+            $record = BiometricDeletionRecord::query()
+                ->where('agency_id', $agencyId)->whereKey($deletionId)
+                ->where('verified_zero', false)->whereNull('completed_at')
+                ->lockForUpdate()->first();
 
-        return $record->fresh();
+            if ($record === null) {
+                throw new BiometricAuthorizationException('Open biometric deletion record was not found.');
+            }
+
+            $record->forceFill([
+                'phase' => $phase->value,
+                'attempts' => ((int) $record->attempts) + 1,
+                'failure_code' => $failureCode,
+            ])->save();
+
+            return $record;
+        });
     }
 }

@@ -7,7 +7,6 @@ namespace App\Modules\FaceRecognition\Http\Controllers;
 use App\Modules\FaceRecognition\Contracts\ConsentLifecycle;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
-use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\Contracts\FaceSearchSessionRepository;
 use App\Modules\FaceRecognition\DTOs\DeduplicatedSearchPage;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
@@ -17,6 +16,7 @@ use App\Modules\FaceRecognition\Exceptions\SearchReconciliationRequiredException
 use App\Modules\FaceRecognition\Exceptions\SelfieIdempotencyConflictException;
 use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\FaceRecognition\Repositories\EloquentConsentLifecycle;
+use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\GalleryFaceSearchService;
 use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\DTOs\GalleryAccessContext;
@@ -73,6 +73,10 @@ final class GuestSelfieSearchController
 
         $meta = $galleryAccess->authorizedGalleryMetadata($agencyId, $gallery);
         $recognitionEnabled = config('face_recognition.enabled') === true;
+        $processingApproved = app(BiometricApprovalPolicy::class)->canDispatchForGallery($agencyId, $gallery);
+        $searchAvailable = app(BiometricApprovalPolicy::class)->canSearchForGallery($agencyId, $gallery);
+        $galleryAuthorized = (bool) ($meta['face_recognition_enabled'] ?? false)
+            && $meta['biometric_indexing_authorized'];
 
         $consentActive = false;
         $collectionReady = false;
@@ -82,19 +86,30 @@ final class GuestSelfieSearchController
         if ($personalizedContext instanceof GalleryAccessContext) {
             $consentActive = $consents->hasActiveConsent($personalizedContext);
 
-            $providerName = $recognitionEnabled
-                ? app(FaceRecognitionProvider::class)->providerName()
-                : (string) config('face_recognition.provider', 'fake');
-            $namespace = $providerName === 'fake'
-                ? 'fake-default'
-                : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default');
+            $providerName = (string) config('face_recognition.provider', 'fake');
+            $namespace = (string) config('face_recognition.sandbox.account_namespace', '');
+            if (config('face_recognition.execution.mode') !== 'bounded-sandbox' || $namespace === '') {
+                $namespace = $providerName === 'fake'
+                    ? 'fake-default'
+                    : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default');
+            }
 
             $activeCollection = $collections->findActiveCollection($agencyId, $gallery, $providerName, $namespace);
-            $collectionReady = $activeCollection !== null && $activeCollection->status === 'active' && $activeCollection->deletion_phase === 'not_deleting';
+            $collectionReady = $recognitionEnabled
+                && $processingApproved
+                && $searchAvailable
+                && $galleryAuthorized
+                && $activeCollection !== null
+                && $activeCollection->status === 'active'
+                && $activeCollection->deletion_phase === 'not_deleting'
+                && $activeCollection->provider_verified_at !== null;
 
             if ($activeCollection !== null) {
                 $counts = $indexing->galleryStateCounts($agencyId, $gallery, (int) $activeCollection->index_generation);
                 $indexingInProgress = $counts['pending'] > 0 || $counts['processing'] > 0;
+                $collectionReady = $collectionReady
+                    && $counts['indexed'] > 0
+                    && $counts['reconciliation_required'] === 0;
             }
 
             if ($consentActive) {
@@ -118,6 +133,9 @@ final class GuestSelfieSearchController
                 'full_gallery_available' => $fullContext !== null && ($meta['full_gallery_enabled'] ?? false),
                 'personalized_mode_permitted' => $personalizedContext !== null,
                 'recognition_enabled' => $recognitionEnabled,
+                'processing_approved' => $processingApproved,
+                'search_available' => $searchAvailable,
+                'gallery_biometric_authorized' => $galleryAuthorized,
                 'collection_ready' => $collectionReady,
                 'indexing_in_progress' => $indexingInProgress,
                 'consent_active' => $consentActive,
@@ -412,31 +430,7 @@ final class GuestSelfieSearchController
                 'has_more' => $page->hasMore,
                 'provider_truncated' => $page->providerTruncated,
                 'indexing_in_progress' => $page->indexingInProgress,
-                'model_version' => $page->modelVersion,
-                'threshold_config_version' => $page->thresholdConfigVersion,
-                'timing_metrics' => $this->sanitizeGuestTimingMetrics($page->timingMetrics),
             ],
         ];
-    }
-
-    /**
-     * Keep provider trace/request identifiers in restricted server diagnostics rather than exposing them to guest browsers.
-     *
-     * @param  array<string, mixed>|null  $timingMetrics
-     * @return array<string, mixed>|null
-     */
-    private function sanitizeGuestTimingMetrics(?array $timingMetrics): ?array
-    {
-        if ($timingMetrics === null) {
-            return null;
-        }
-
-        $sanitized = $timingMetrics;
-        if (isset($sanitized['provider_http']) && is_array($sanitized['provider_http'])) {
-            unset($sanitized['provider_http']['provider_request_id']);
-        }
-        unset($sanitized['provider_request_id']);
-
-        return $sanitized;
     }
 }

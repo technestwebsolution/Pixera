@@ -309,8 +309,8 @@ test('full guest selfie workflow runs EXIF-clean upload, deduplication, 93-credi
     $res->assertOk()
         ->assertJsonPath('meta.status', 'succeeded')
         ->assertJsonPath('meta.total', 2)
-        ->assertJsonPath('meta.model_version', 'sr-search-v2.3')
-        ->assertJsonPath('meta.threshold_config_version', 'bench-pending-v1')
+        ->assertJsonMissingPath('meta.model_version')
+        ->assertJsonMissingPath('meta.threshold_config_version')
         ->assertJsonPath('data.0.asset_id', (string) $fixture['assets'][0]['asset']->id)
         ->assertJsonPath('data.0.similarity_score', 0.9412)
         ->assertJsonPath('data.1.asset_id', (string) $fixture['assets'][1]['asset']->id);
@@ -318,7 +318,7 @@ test('full guest selfie workflow runs EXIF-clean upload, deduplication, 93-credi
     $payloadText = (string) $res->getContent();
     expect($payloadText)->not->toContain($fixture['assets'][0]['photoId'])
         ->and($payloadText)->not->toContain('pt-1')
-        ->and($res->json('meta.timing_metrics.provider_search_ms'))->toBeNumeric();
+        ->and($res->json('meta.timing_metrics'))->toBeNull();
 
     // Confirm sent selfie JPEG had EXIF metadata stripped (orientation 6 no longer present in multipart stream)
     expect(str_contains($capturedRequestBody, "Exif\x00\x00"))->toBeFalse();
@@ -335,6 +335,9 @@ test('full guest selfie workflow runs EXIF-clean upload, deduplication, 93-credi
     $selfieRecord = TemporarySelfie::where('agency_id', $fixture['agencyId'])->firstOrFail();
     expect($selfieRecord->status)->toBe('purged')
         ->and($selfieRecord->physical_cleanup_status)->toBe('cleanup_verified');
+
+    $searchSession = FaceSearchSession::where('agency_id', $fixture['agencyId'])->firstOrFail();
+    expect($searchSession->timing_metrics['provider_search_ms'] ?? null)->toBeNumeric();
 
     $disk = (string) config('media.storage.private_disk', 'local');
     expect(Storage::disk($disk)->allFiles('media-temp/selfies'))->toBe([]);
@@ -517,7 +520,7 @@ test('invalid selfies, no-face, low-quality, multi-face, malformed provider payl
         };
     });
 
-    foreach (['multi_face' => 'multi_face', 'low_quality' => 'low_quality_selfie', 'no_face' => 'no_face'] as $sc => $expectedStatus) {
+    foreach (['low_quality' => 'low_quality_selfie', 'no_face' => 'no_face'] as $sc => $expectedStatus) {
         $scenario = $sc;
         $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
             ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
@@ -575,6 +578,124 @@ test('invalid selfies, no-face, low-quality, multi-face, malformed provider payl
     }
 });
 
+test('separate documented detection charges once and rejects no-face, low-quality and multi-face selfies before matching', function () {
+    phaseGEnableSightRadarMode();
+    config(['face_recognition.search.selfie_detection_enabled' => true]);
+    $fixture = phaseGSeedIndexedGallery(assetCount: 1);
+    $context = app(GalleryAccess::class)->authorizeByCapabilityToken(
+        $fixture['agencyId'],
+        (string) $fixture['gallery']->id,
+        $fixture['capability'],
+        GalleryAccessMode::Personalized,
+    );
+    app(ConsentLifecycle::class)->grantConsent($context, 'v1.0-draft');
+
+    $scenario = 'no_face';
+    $detectionCalls = 0;
+    $searchCalls = 0;
+    Http::fake(function (HttpClientRequest $request) use (&$scenario, &$detectionCalls, &$searchCalls, $fixture) {
+        if (str_ends_with($request->url(), '/v1/detect')) {
+            $detectionCalls++;
+
+            return match ($scenario) {
+                'no_face' => Http::response(['detected_face_count' => 0, 'gated_face_count' => 0, 'faces' => []], 200),
+                'multi_face' => Http::response(['detected_face_count' => 2, 'gated_face_count' => 2, 'faces' => [[], []]], 200),
+                'low_quality' => Http::response(['detected_face_count' => 1, 'gated_face_count' => 0, 'faces' => [[]]], 200),
+                'valid' => Http::response(['detected_face_count' => 1, 'gated_face_count' => 1, 'faces' => [[]]], 200),
+                'inconsistent' => Http::response(['detected_face_count' => 1, 'gated_face_count' => 1, 'faces' => []], 200),
+                'ambiguous' => Http::response(['detected_face_count' => 'unknown', 'gated_face_count' => 0, 'faces' => []], 200),
+                default => Http::response([], 500),
+            };
+        }
+
+        if (str_ends_with($request->url(), '/search')) {
+            $searchCalls++;
+
+            return Http::response(['collection_id' => $fixture['collection']->external_collection_id, 'matches' => []], 200);
+        }
+
+        return Http::response([], 500);
+    });
+
+    foreach (['no_face' => 'no_face', 'multi_face' => 'multi_face', 'low_quality' => 'low_quality_selfie'] as $case => $expected) {
+        $scenario = $case;
+        $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+            ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+                'agency_id' => $fixture['agencyId'],
+                'idempotency_key' => 'detect-'.$case,
+                'selfie' => UploadedFile::fake()->createWithContent('s.jpg', phaseGSyntheticJpegBytes(140, 140)),
+            ])->assertOk()->assertJsonPath('meta.status', $expected);
+    }
+
+    expect($detectionCalls)->toBe(3)->and($searchCalls)->toBe(0);
+
+    foreach ([1, 2] as $attempt) {
+        $scenario = 'valid';
+        $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+            ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+                'agency_id' => $fixture['agencyId'],
+                'idempotency_key' => 'detect-valid',
+                'selfie' => UploadedFile::fake()->createWithContent('s.jpg', phaseGSyntheticJpegBytes(140, 140)),
+            ])->assertOk()->assertJsonPath('meta.status', 'no_match')
+            ->assertJsonMissingPath('meta.timing_metrics')
+            ->assertJsonMissingPath('meta.model_version')
+            ->assertJsonMissingPath('meta.threshold_config_version');
+    }
+
+    expect($detectionCalls)->toBe(4)->and($searchCalls)->toBe(1)
+        ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->where('idempotency_key', 'like', '%-detect')->where('usage_state', 'confirmed')->count())->toBe(4)
+        ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->where('idempotency_key', 'not like', '%-detect')->where('usage_state', 'confirmed')->count())->toBe(1)
+        ->and(AgencyFaceQuota::where('agency_id', $fixture['agencyId'])->firstOrFail()->monthly_search_used)->toBe(5)
+        ->and(AgencyFaceQuota::where('agency_id', $fixture['agencyId'])->firstOrFail()->monthly_credit_used)->toBe(465);
+
+    foreach (['ambiguous', 'inconsistent'] as $scenario) {
+        $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+            ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+                'agency_id' => $fixture['agencyId'],
+                'idempotency_key' => 'detect-'.$scenario,
+                'selfie' => UploadedFile::fake()->createWithContent('s.jpg', phaseGSyntheticJpegBytes(140, 140)),
+            ])->assertStatus(503)->assertJsonPath('code', 'search_reconciliation_required');
+    }
+
+    expect($searchCalls)->toBe(1)
+        ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->where('idempotency_key', 'like', '%-detect')->where('usage_state', 'ambiguous')->count())->toBe(2);
+});
+
+test('selfie search is blocked before usage reservation when no searchable face indexes exist', function () {
+    phaseGEnableSightRadarMode();
+    $fixture = phaseGSeedIndexedGallery(assetCount: 1);
+    $context = app(GalleryAccess::class)->authorizeByCapabilityToken(
+        $fixture['agencyId'],
+        (string) $fixture['gallery']->id,
+        $fixture['capability'],
+        GalleryAccessMode::Personalized,
+    );
+    app(ConsentLifecycle::class)->grantConsent($context, 'v1.0-draft');
+    FaceAssetIndexState::query()
+        ->where('agency_id', $fixture['agencyId'])
+        ->where('gallery_id', $fixture['gallery']->id)
+        ->update(['status' => 'no_faces']);
+
+    $providerRequests = 0;
+    Http::fake(function () use (&$providerRequests) {
+        $providerRequests++;
+
+        return Http::response([], 500);
+    });
+
+    $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+        ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+            'agency_id' => $fixture['agencyId'],
+            'idempotency_key' => 'no-searchable-faces',
+            'selfie' => UploadedFile::fake()->createWithContent('s.jpg', phaseGSyntheticJpegBytes(140, 140)),
+        ])->assertStatus(403);
+
+    expect($providerRequests)->toBe(0)
+        ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->count())->toBe(0)
+        ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->count())->toBe(0)
+        ->and(AgencyFaceQuota::where('agency_id', $fixture['agencyId'])->firstOrFail()->monthly_search_used)->toBe(0);
+});
+
 test('late provider completion after consent withdrawal or collection replacement and expired gallery fence all results', function () {
     $fixture = phaseGSeedIndexedGallery(assetCount: 1);
     $ctx = app(GalleryAccess::class)->authorizeByCapabilityToken($fixture['agencyId'], (string) $fixture['gallery']->id, $fixture['capability'], GalleryAccessMode::Personalized);
@@ -629,3 +750,38 @@ test('Full Gallery operates independently when biometric recognition is globally
         ->assertStatus(503)
         ->assertJsonPath('code', 'face_recognition_disabled');
 });
+
+test('no collection search follows a successful detection if authorization or persistence fails', function (string $failure) {
+    phaseGEnableSightRadarMode();
+    config(['face_recognition.search.selfie_detection_enabled' => true]);
+    $fixture = phaseGSeedIndexedGallery(assetCount: 1);
+    $context = app(GalleryAccess::class)->authorizeByCapabilityToken($fixture['agencyId'], (string) $fixture['gallery']->id,
+        $fixture['capability'], GalleryAccessMode::Personalized);
+    app(ConsentLifecycle::class)->grantConsent($context, 'v1.0-draft');
+    Http::fake(function (HttpClientRequest $request) use ($failure, $context) {
+        if (! str_ends_with($request->url(), '/v1/detect')) {
+            return Http::response([], 500);
+        }
+        if ($failure === 'withdraw') {
+            app(ConsentLifecycle::class)->withdrawConsent($context, 'guest_request');
+        } else {
+            FaceProviderUsageLog::updating(static function (FaceProviderUsageLog $log): void {
+                static $failed = false;
+                if (! $failed && $log->usage_state === 'confirmed') {
+                    $failed = true;
+                    throw new RuntimeException('Injected confirmation failure');
+                }
+            });
+        }
+
+        return Http::response(['detected_face_count' => 1, 'gated_face_count' => 1, 'faces' => [[]]]);
+    });
+    $response = $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+        ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+            'agency_id' => $fixture['agencyId'], 'idempotency_key' => 'detect-'.$failure,
+            'selfie' => UploadedFile::fake()->createWithContent('s.jpg', phaseGSyntheticJpegBytes(140, 140)),
+        ]);
+    $response->assertStatus($failure === 'withdraw' ? 403 : 503);
+    Http::assertSentCount(1);
+    Http::assertNotSent(fn (HttpClientRequest $request) => str_ends_with($request->url(), '/search'));
+})->with(['withdraw', 'persistence']);

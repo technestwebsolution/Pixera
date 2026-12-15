@@ -5,17 +5,18 @@ declare(strict_types=1);
 namespace App\Modules\FaceRecognition\Services;
 
 use App\Models\User;
-use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
-use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
+use App\Modules\FaceRecognition\Models\AgencyFaceQuota;
 use App\Modules\FaceRecognition\Models\FaceCollection;
+use App\Modules\FaceRecognition\Models\TemporarySelfie;
 use App\Modules\IdentityAndOrganizations\Models\Agency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\IdentityAuditEvent;
 use App\Modules\IdentityAndOrganizations\Services\IdentityEmails;
 use App\Modules\IdentityAndOrganizations\Services\ProvisionRoleTemplates;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
 use App\Modules\MediaAndGalleries\Contracts\AssetRegistrationRepository;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryGrant;
@@ -48,7 +49,6 @@ final class DemoGalleryLifecycleService
         private readonly FaceImagePreparationService $imagePreparer,
         private readonly FaceIndexingService $indexingService,
         private readonly FaceCollectionManager $collectionManager,
-        private readonly FaceCollectionRepository $collections,
         private readonly FaceRecognitionProvider $provider,
         private readonly ProviderUsageRepository $usage,
         private readonly EloquentGalleryAccess $galleryAccess,
@@ -65,7 +65,8 @@ final class DemoGalleryLifecycleService
         string $manifestRelativePath = 'demo-fixtures/manifest.json',
         int $expiryHours = 36,
     ): array {
-        $this->assertSafeDemoRuntime();
+        $this->assertIsolatedRuntime('demo');
+        app(BiometricApprovalPolicy::class)->assertBiometricExecutionApproved(true);
 
         $configuredAgencyId = trim((string) config('face_recognition.sandbox.agency_id', ''));
         $configuredGalleryId = trim((string) config('face_recognition.sandbox.gallery_id', ''));
@@ -107,7 +108,7 @@ final class DemoGalleryLifecycleService
             if ($expectedSha === '' || ! hash_equals($expectedSha, $actualSha)) {
                 throw new RuntimeException("Demo fixture checksum mismatch for {$relative}");
             }
-            $sandboxGuard->assertSyntheticImageAllowed($actualSha);
+            $sandboxGuard->assertSyntheticImageAllowed($actualSha, $actualSha);
 
             $validatedPhotos[] = [
                 'key' => (string) ($entry['key'] ?? 'photo'),
@@ -133,16 +134,9 @@ final class DemoGalleryLifecycleService
             provider: $this->provider->providerName(),
             billingPeriod: CarbonImmutable::now('UTC')->format('Y-m'),
             monthlyIndexLimit: BoundedSandboxGuard::HARD_MAX_INDEXING_CALLS,
-            monthlySearchLimit: BoundedSandboxGuard::HARD_MAX_SEARCH_CALLS,
+            monthlySearchLimit: 2 * BoundedSandboxGuard::HARD_MAX_SEARCH_CALLS,
             monthlyCreditLimit: BoundedSandboxGuard::HARD_MAX_CREDITS,
         );
-
-        DB::table('face_asset_index_states')
-            ->where('agency_id', $agencyId)
-            ->where('gallery_id', (string) $gallery->id)
-            ->where('status', 'failed')
-            ->whereNull('indexed_at')
-            ->delete();
 
         $assetIds = [];
         $indexResults = [];
@@ -253,53 +247,86 @@ final class DemoGalleryLifecycleService
      */
     public function cleanupDemoGallery(): array
     {
-        $this->assertSafeDemoRuntime();
+        return $this->cleanupDisposableGallery('demo');
+    }
 
+    /** @return array<string, int|string> */
+    public function cleanupDisposableGallery(string $environment): array
+    {
+        $this->assertIsolatedRuntime($environment);
         $agencyId = trim((string) config('face_recognition.sandbox.agency_id', ''));
         $galleryId = trim((string) config('face_recognition.sandbox.gallery_id', ''));
-
-        $revokedCount = GalleryGrant::query()
-            ->where('agency_id', $agencyId)
-            ->where('gallery_id', $galleryId)
-            ->whereNull('revoked_at')
-            ->update(['revoked_at' => CarbonImmutable::now('UTC')]);
-
-        $providerName = $this->provider->providerName();
-        $namespace = $this->collectionManager->defaultNamespace($providerName);
-        $collection = $this->collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace);
-
-        $collectionStatus = 'none';
-        if ($collection instanceof FaceCollection) {
-            $result = $this->collectionManager->deleteCollectionWithHeadroom(
-                $collection,
-                DeletionMode::Compliance,
-            );
-            $collectionStatus = $result->status;
+        $collection = FaceCollection::query()->where('agency_id', $agencyId)->where('gallery_id', $galleryId)
+            ->where('provider', $this->provider->providerName())
+            ->where('provider_account_namespace', config('face_recognition.sandbox.account_namespace'))
+            ->where('external_collection_id', config('face_recognition.sandbox.disposable_collection'))->sole();
+        app(BoundedSandboxGuard::class)->assertDisposableCollectionOwnershipBeforeCleanup($collection);
+        $revoked = GalleryGrant::query()->where('agency_id', $agencyId)->where('gallery_id', $galleryId)
+            ->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        $selfies = TemporarySelfie::query()->where('agency_id', $agencyId)->where('gallery_id', $galleryId);
+        (clone $selfies)->whereIn('status', ['staged', 'consumed'])->update(['status' => 'purged', 'physical_cleanup_status' => 'deletion_requested']);
+        foreach ((clone $selfies)->distinct()->pluck('subject_id') as $subject) {
+            $this->cleanup->purgeSubjectSelfies($agencyId, $galleryId, $subject);
         }
-
-        $cleanupSummary = $this->cleanup->runScheduledCleanup();
 
         return [
             'agency_id' => $agencyId,
             'gallery_id' => $galleryId,
-            'grants_revoked' => $revokedCount,
-            'collection_status' => $collectionStatus,
-            'selfies_cleaned' => $cleanupSummary['selfies']['verified'],
+            'grants_revoked' => $revoked,
+            'collection_status' => $this->collectionManager->reconcileDisposableDeletion($collection),
+            'selfies_cleaned' => $selfies->where('physical_cleanup_status', 'cleanup_verified')->count(),
         ];
     }
 
-    private function assertSafeDemoRuntime(): void
+    public function prepareSandboxQuota(): void
     {
-        if (app()->environment('production')) {
-            throw new BiometricAuthorizationException('Demo lifecycle commands cannot execute in production.');
+        $this->assertIsolatedRuntime('sandbox');
+        $policy = app(BiometricApprovalPolicy::class);
+        $policy->assertBiometricExecutionApproved(true);
+        $policy->shouldRunSingleFaceDetection();
+        $agency = config('face_recognition.sandbox.agency_id');
+        $gallery = config('face_recognition.sandbox.gallery_id');
+        if (! Agency::query()->whereKey($agency)->where('status', 'active')->exists()
+            || ! Gallery::query()->whereKey($gallery)->where('agency_id', $agency)->where('status', 'published')
+                ->where('face_recognition_enabled', true)->where('biometric_indexing_authorized', true)->exists()) {
+            throw new BiometricAuthorizationException('An authorized sandbox gallery is required.');
         }
 
-        if (app()->environment() !== 'demo' || config('database.connections.pgsql.database') !== 'pixera_demo') {
-            throw new BiometricAuthorizationException('Demo commands require --env=demo targeting the isolated pixera_demo database.');
+        $limits = [
+            'monthly_index_limit' => (int) config('face_recognition.sandbox.max_indexing_calls'),
+            'monthly_search_limit' => 2 * (int) config('face_recognition.sandbox.max_search_calls'),
+            'monthly_credit_limit' => (int) config('face_recognition.sandbox.max_credits'),
+        ];
+        $quota = AgencyFaceQuota::query()->firstOrCreate([
+            'agency_id' => $agency,
+            'provider' => $this->provider->providerName(),
+            'billing_period' => now('UTC')->format('Y-m'),
+        ], $limits);
+        foreach ($limits as $field => $limit) {
+            if ((int) $quota->{$field} !== $limit) {
+                throw new BiometricAuthorizationException('Existing quota differs from the proposal. No limits were changed.');
+            }
+        }
+    }
+
+    private function assertIsolatedRuntime(string $environment): void
+    {
+        $central = config('database.default');
+        if (! in_array($environment, ['demo', 'sandbox'], true) || ! app()->environment($environment)
+            || config('database.connections.pgsql.database') !== 'pixera_'.$environment
+            || ! is_string($central) || $central === 'tenant'
+            || DB::connection($central)->getDriverName() !== 'pgsql'
+            || DB::connection($central)->getDatabaseName() !== 'pixera_'.$environment) {
+            throw new BiometricAuthorizationException('An isolated demo or sandbox PostgreSQL database is required.');
         }
 
-        if (config('face_recognition.sandbox.enabled') !== true || config('face_recognition.enabled') !== true) {
-            throw new BiometricAuthorizationException('Demo commands require bounded sandbox mode and face recognition enabled.');
+        if (DB::tenantEnabled()) {
+            $context = app(TenantContext::class);
+            if (config('tenancy.central_connection') !== $central || ! $context->hasServiceScope()
+                || $context->agency() !== config('face_recognition.sandbox.agency_id')) {
+                throw new BiometricAuthorizationException('A matching sandbox tenant selection is required.');
+            }
+            $context->assertReady();
         }
     }
 
@@ -371,6 +398,9 @@ final class DemoGalleryLifecycleService
         $expiresAt = CarbonImmutable::now('UTC')->addHours(max(6, min(72, $expiryHours)));
 
         $gallery = Gallery::query()->find($configuredGalleryId);
+        if ($gallery !== null && $gallery->agency_id !== $agencyId) {
+            throw new BiometricAuthorizationException('Demo gallery belongs to another agency.');
+        }
         if ($gallery === null) {
             $gallery = new Gallery;
             $gallery->id = $configuredGalleryId;

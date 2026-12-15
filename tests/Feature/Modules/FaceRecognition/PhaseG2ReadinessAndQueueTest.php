@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
 use App\Modules\FaceRecognition\Contracts\ConsentLifecycle;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
@@ -559,6 +560,12 @@ test('connectivity verification command checks GET /v1/wallet read-only under he
         ->and($liveOutput)->not->toContain('synthetic-g2-sightradar-credential');
 
     $manager = app(FaceCollectionManager::class);
+    expect(fn () => $manager->deleteCollectionWithHeadroom($studio['collection'], DeletionMode::Compliance))
+        ->toThrow(BiometricAuthorizationException::class);
+    expect($called)->toHaveCount(2);
+    app(BiometricDeletionRepository::class)->requestCollectionErasure(
+        $studio['collection']->agency_id, $studio['collection']->gallery_id, $studio['collection']->id, DeletionMode::Compliance,
+    );
     $ack = $manager->deleteCollectionWithHeadroom($studio['collection'], DeletionMode::Compliance);
     $status = $manager->collectionDeletionStatusWithHeadroom($studio['collection']);
     expect($ack->workflowId)->toBe('wf-g2-1')

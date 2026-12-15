@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Services;
 
+use App\Modules\FaceRecognition\Contracts\BiometricDeletionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
@@ -11,9 +12,11 @@ use App\Modules\FaceRecognition\DTOs\DeletionWorkflowAck;
 use App\Modules\FaceRecognition\DTOs\ProviderCollectionKey;
 use App\Modules\FaceRecognition\DTOs\ProviderCollectionRef;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
+use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Exceptions\BiometricAuthorizationException;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
 use App\Modules\FaceRecognition\Models\FaceCollection;
+use App\Modules\MediaAndGalleries\Models\Gallery;
 
 /**
  * Manages isolated per-agency, per-gallery, generation-scoped recognition collections
@@ -35,7 +38,7 @@ final class FaceCollectionManager
     ): string {
         $configured = null;
         if ($useSandboxTestCollection) {
-            $configured = trim((string) (config('services.sightradar.test_collection') ?: config('face_recognition.sandbox.disposable_collection', '')));
+            $configured = trim((string) config('face_recognition.sandbox.disposable_collection', ''));
             if ($configured === '') {
                 throw new BiometricAuthorizationException('Controlled SightRadar sandbox test collection is not configured.');
             }
@@ -65,8 +68,16 @@ final class FaceCollectionManager
         $effectiveSandboxCollection = $useSandboxTestCollection || $sandboxGuard->isSandboxEnforced();
 
         $providerName = $this->provider->providerName();
-        $namespace = $providerAccountNamespace ?? $this->defaultNamespace($providerName);
+        $namespace = $providerAccountNamespace
+            ?? ($effectiveSandboxCollection
+                ? trim((string) config('face_recognition.sandbox.account_namespace', ''))
+                : $this->defaultNamespace($providerName));
 
+        if ($namespace === '') {
+            throw new BiometricAuthorizationException('The provider account namespace is required for recognition collection work.');
+        }
+
+        $this->authorizeGallery($agencyId, $galleryId, $namespace);
         $existing = $this->collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace);
         $targetExternalId = $existing !== null
             ? (string) $existing->external_collection_id
@@ -77,7 +88,7 @@ final class FaceCollectionManager
                 useSandboxTestCollection: $effectiveSandboxCollection,
             );
 
-        $sandboxGuard->assertSandboxScope($agencyId, $galleryId, $targetExternalId);
+        $sandboxGuard->assertSandboxScope($agencyId, $galleryId, $targetExternalId, $namespace);
 
         $collection = $existing ?? $this->collections->createOrReuseActiveCollection(
             agencyId: $agencyId,
@@ -91,6 +102,7 @@ final class FaceCollectionManager
             throw new BiometricAuthorizationException('Target recognition collection is deleting or inactive.');
         }
 
+        $sandboxGuard->bindBeforeProvisioning($collection);
         if ($collection->provider_verified_at !== null) {
             return $collection;
         }
@@ -160,6 +172,7 @@ final class FaceCollectionManager
 
         $providerName = $this->provider->providerName();
         $namespace = $providerAccountNamespace ?? $this->defaultNamespace($providerName);
+        $this->authorizeGallery($agencyId, $galleryId, $namespace);
         $current = $this->collections->findActiveCollection($agencyId, $galleryId, $providerName, $namespace);
         $nextGeneration = $current !== null ? ((int) $current->index_generation + 1) : 1;
 
@@ -195,6 +208,40 @@ final class FaceCollectionManager
         return $replacement->fresh();
     }
 
+    public function reconcileDisposableDeletion(FaceCollection $collection): string
+    {
+        app(BoundedSandboxGuard::class)->assertDisposableCollectionOwnershipBeforeCleanup($collection);
+        $deletions = app(BiometricDeletionRepository::class);
+        $record = $deletions->requestCollectionErasure($collection->agency_id, $collection->gallery_id, $collection->id, DeletionMode::Compliance);
+        if ($record->verified_zero && $record->phase === DeletionPhase::Completed->value) {
+            return 'verified_zero';
+        }
+
+        // Only the transaction that created the durable fence can dispatch DELETE.
+        if ($record->wasRecentlyCreated) {
+            $ack = $this->deleteCollectionWithHeadroom($collection);
+            if ($ack->providerCollectionId !== $collection->external_collection_id || $ack->restorable
+                || ! in_array($ack->mode, ['compliance', 'immediate'], true)) {
+                throw new BiometricAuthorizationException('Unconfirmed compliance deletion.');
+            }
+            $record->forceFill(['external_workflow_id' => $ack->workflowId])->save();
+
+            return 'pending';
+        }
+
+        $status = $this->collectionDeletionStatusWithHeadroom($collection);
+        if ($status->providerCollectionId !== $collection->external_collection_id
+            || ($record->external_workflow_id !== null && $record->external_workflow_id !== $status->workflowId)) {
+            throw new BiometricAuthorizationException('Unrelated deletion status.');
+        }
+        if ($status->phase !== DeletionPhase::Completed || ! $status->verifiedZero) {
+            return 'pending';
+        }
+        $deletions->markVerifiedZero($collection->agency_id, $record->id, $status);
+
+        return 'verified_zero';
+    }
+
     public function deleteCollectionWithHeadroom(
         FaceCollection $collection,
         DeletionMode $mode = DeletionMode::Compliance,
@@ -226,6 +273,7 @@ final class FaceCollectionManager
 
     public function collectionDeletionStatusWithHeadroom(FaceCollection $collection): DeletionStatusResult
     {
+        app(BoundedSandboxGuard::class)->assertDisposableCollectionOwnershipBeforeCleanup($collection);
         $governor = $this->governor ?? app(FaceProviderConcurrencyGovernor::class);
         $permit = $governor->acquirePermit(
             (string) $collection->provider,
@@ -249,7 +297,18 @@ final class FaceCollectionManager
         }
     }
 
-    public function defaultNamespace(string $providerName): string
+    private function authorizeGallery(string $agencyId, string $galleryId, string $namespace): void
+    {
+        if ($namespace !== $this->defaultNamespace($this->provider->providerName())
+            || ! Gallery::query()->where('agency_id', $agencyId)->whereKey($galleryId)
+                ->where('face_recognition_enabled', true)->where('biometric_indexing_authorized', true)
+                ->where('face_indexing_paused', false)->whereIn('status', ['draft', 'published'])
+                ->where(fn ($expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists()) {
+            throw new BiometricAuthorizationException('Gallery indexing authorization required.');
+        }
+    }
+
+    public static function defaultNamespace(string $providerName): string
     {
         if ($providerName === 'fake') {
             return 'fake-default';

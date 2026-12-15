@@ -432,7 +432,7 @@ test('SMTP exceptions become safe failed status rather than delivery or proof', 
 
 test('registration sends verification before login and recovery replaces the password without changing tenant authority', function () {
     lifecycleGuest();
-    $input = ['full_name' => 'Synthetic New Owner', 'agency_name' => 'Synthetic New Studio', 'email' => 'new-owner@example.test',
+    $input = ['full_name' => 'Synthetic New Owner', 'agency_name' => 'Synthetic New Studio', 'email' => 'new-owner@example.test', 'phone' => '+1 202 555 0144',
         'password' => 'synthetic-original-password', 'password_confirmation' => 'synthetic-original-password'];
     $this->postJson('/api/v1/auth/register', $input)->assertCreated();
     $user = User::where('email', $input['email'])->firstOrFail();

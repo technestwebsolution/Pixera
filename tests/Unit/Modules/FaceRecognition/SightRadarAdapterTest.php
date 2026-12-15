@@ -237,6 +237,99 @@ test('sightradar search parses matches with score, handles no_face and low_quali
     }
 });
 
+test('sightradar detection uses documented multipart endpoint and validates count fields', function () {
+    $path = createTempImageFile();
+    try {
+        $selfie = new PrivateSelfieInput('agency-1', 'gallery-1', 'subj-1', $path, 'image/jpeg', filesize($path));
+        $http = new HttpFactory;
+        $http->preventStrayRequests();
+        $http->fake([
+            'https://api.sightradar.com/v1/detect' => $http->sequence()
+                ->push([
+                    'detected_face_count' => 1,
+                    'gated_face_count' => 1,
+                    'faces' => [['face_index' => 0]],
+                ], 200, ['X-Credits-Remaining' => '99814'])
+                ->push([
+                    'detected_face_count' => 2,
+                    'gated_face_count' => 2,
+                    'faces' => [['face_index' => 0], ['face_index' => 1]],
+                ], 200)
+                ->push([
+                    'detected_face_count' => 1,
+                    'gated_face_count' => 0,
+                    'faces' => [['face_index' => 0]],
+                ], 200)
+                ->push([
+                    'detected_face_count' => 2,
+                    'gated_face_count' => 3,
+                    'faces' => [],
+                ], 200),
+        ]);
+        $adapter = new SightRadarAdapter($http, 'https://api.sightradar.com', 'frs_secret');
+
+        $oneFace = $adapter->detectFaces($selfie, 'idem-detect-1');
+        $multiFace = $adapter->detectFaces($selfie, 'idem-detect-2');
+        $lowQuality = $adapter->detectFaces($selfie, 'idem-detect-3');
+
+        expect($oneFace->detectedFaceCount)->toBe(1)
+            ->and($oneFace->gatedFaceCount)->toBe(1)
+            ->and($oneFace->creditsRemaining)->toBe(99814)
+            ->and($multiFace->detectedFaceCount)->toBe(2)
+            ->and($lowQuality->gatedFaceCount)->toBe(0);
+
+        try {
+            $adapter->detectFaces($selfie, 'idem-detect-invalid');
+            expect(false)->toBeTrue();
+        } catch (FaceProviderException $exception) {
+            expect($exception->category)->toBe('malformed_response');
+        }
+
+        $http->assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && $request->url() === 'https://api.sightradar.com/v1/detect'
+            && $request->isMultipart()
+            && $request->hasHeader('Idempotency-Key', 'idem-detect-1'));
+    } finally {
+        @unlink($path);
+    }
+});
+
+test('sightradar search does not interpret undocumented multi-face reason as validated detection', function () {
+    $path = createTempImageFile();
+    try {
+        $selfie = new PrivateSelfieInput('agency-1', 'gallery-1', 'subj-1', $path, 'image/jpeg', filesize($path));
+        $http = new HttpFactory;
+        $http->preventStrayRequests();
+        $http->fake([
+            'https://api.sightradar.com/v1/collections/col_1/search' => $http->response([
+                'collection_id' => 'col_1',
+                'matches' => [],
+                'reason' => 'multi_face',
+            ], 200),
+        ]);
+        $adapter = new SightRadarAdapter($http, 'https://api.sightradar.com', 'frs_secret');
+        $result = $adapter->searchBySelfie(new ProviderCollectionRef('sightradar', 'col_1', 'active'), $selfie, 0.45, 20, 'idem-search-unknown-reason');
+
+        expect($result->reason)->toBe(FaceSearchReason::NoMatch);
+    } finally {
+        @unlink($path);
+    }
+});
+
+test('photo removal rejects ambiguous and reversible compliance acknowledgements', function (array $reply) {
+    $http = new HttpFactory;
+    $http->preventStrayRequests();
+    $http->fake(['*' => $http->response($reply + ['collection_id' => 'col_1', 'photo_id' => 'ph_1'])]);
+    $adapter = new SightRadarAdapter($http, 'https://api.sightradar.com', 'frs_secret');
+
+    expect(fn () => $adapter->deletePhoto(new ProviderCollectionRef('sightradar', 'col_1', 'active'), 'ph_1'))
+        ->toThrow(FaceProviderException::class);
+})->with([
+    [['deleted' => 'false']],
+    [['deleted' => false, 'found' => true]],
+    [['deleted' => true, 'restorable' => true]],
+]);
+
 test('sightradar deletion modes use exact photo and collection endpoints without combining flags', function () {
     $http = new HttpFactory;
     $http->preventStrayRequests();

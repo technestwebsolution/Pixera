@@ -38,7 +38,7 @@ beforeEach(function (): void {
     app(ProjectLifecycle::class)->transition($this->actor, $this->event, ['status' => 'confirmed', 'expected_revision' => 1]);
 });
 it('records and reverses expenses without rewriting history or duplicating retries', function () {
-    $input = ['request_key' => (string) Str::uuid(), 'amount' => '10.50', 'currency' => 'INR', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic transport', 'expense_date' => '2026-12-09'];
+    $input = ['request_key' => (string) Str::uuid(), 'amount' => '10.50', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic transport', 'expense_date' => '2026-12-09'];
     $id = $this->postJson('/api/v1/cashbook/expenses', $input)->assertCreated()->assertJsonPath('data.signed_minor', -1050)->json('data.id');
     $this->postJson('/api/v1/cashbook/expenses', $input)->assertCreated()->assertJsonPath('data.id', $id);
     $this->postJson('/api/v1/cashbook/expenses', array_replace($input, ['amount' => '11.00']))->assertConflict();
@@ -50,14 +50,16 @@ it('records and reverses expenses without rewriting history or duplicating retri
 
 it('uses the payment ledger once and separates currencies and method filters', function () {
     $this->postJson('/api/v1/payments', ['client_id' => $this->client, 'event_id' => $this->event, 'amount' => '25.00', 'payment_date' => '2026-12-09', 'method' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
-    $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'currency' => 'USD', 'method' => 'card', 'category' => 'office', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertCreated();
+    $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'currency' => 'USD', 'method' => 'card', 'category' => 'office', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertUnprocessable();
+    $legacy = $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'method' => 'card', 'category' => 'office', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertCreated()->json('data.id');
+    DB::table('finance_expenses')->where('id', $legacy)->update(['currency' => 'USD']);
     $data = $this->getJson('/api/v1/cashbook')->assertOk()->assertJsonPath('data.records.total', 2)->json('data');
     expect(array_column($data['summary'], 'currency'))->toBe(['INR', 'USD']);
     $this->getJson('/api/v1/cashbook?method=cash')->assertOk()->assertJsonPath('data.records.total', 1)->assertJsonPath('data.records.data.0.source', 'payment');
     $this->getJson('/api/v1/cashbook?from=2026-12-10')->assertOk()->assertJsonPath('data.records.total', 0);
 });
 it('rejects foreign Events invalid amounts future dates and stale agency context', function () {
-    $input = ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'currency' => 'INR', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'];
+    $input = ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'];
     $this->postJson('/api/v1/cashbook/expenses', $input + ['event_id' => (string) Str::uuid()])->assertNotFound();
     $this->postJson('/api/v1/cashbook/expenses', array_replace($input, ['amount' => '0']))->assertUnprocessable();
     $this->postJson('/api/v1/cashbook/expenses', array_replace($input, ['expense_date' => '2030-01-01']))->assertUnprocessable();
@@ -66,13 +68,13 @@ it('rejects foreign Events invalid amounts future dates and stale agency context
 });
 it('requires fresh recording permission and gates disabled Cash Book reads', function () {
     DB::table('agency_role_permissions')->where('agency_id', $this->actor->agencyReference)->where('permission_key', 'cashbook.record')->delete();
-    $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'currency' => 'INR', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertForbidden();
+    $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertForbidden();
     config(['cashbook.enabled' => false]);
     $this->getJson('/api/v1/cashbook')->assertNotFound();
 });
 it('stores private receipt evidence idempotently and denies changed evidence', function () {
     Storage::fake('local');
-    $id = $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'currency' => 'INR', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertCreated()->json('data.id');
+    $id = $this->postJson('/api/v1/cashbook/expenses', ['request_key' => (string) Str::uuid(), 'amount' => '10.00', 'method' => 'cash', 'category' => 'travel', 'payee' => 'Synthetic vendor', 'expense_date' => '2026-12-09'])->assertCreated()->json('data.id');
     $file = UploadedFile::fake()->image('synthetic.png');
     $this->postJson('/api/v1/cashbook/expenses/'.$id.'/document', ['file' => $file])->assertOk();
     $this->postJson('/api/v1/cashbook/expenses/'.$id.'/document', ['file' => $file])->assertOk();

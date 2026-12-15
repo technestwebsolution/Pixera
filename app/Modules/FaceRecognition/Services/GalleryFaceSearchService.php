@@ -215,8 +215,10 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
         $claimGeneration = (int) $claim->claimGeneration;
         $providerName = $this->provider->providerName();
         $namespace = (string) $collection->provider_account_namespace;
-        $creditsPerSearch = max(0, (int) config('face_recognition.search.direct_search_credits', 93));
+        $creditsPerSearch = max(93, (int) config('face_recognition.search.direct_search_credits', 93));
         $microUsdPerSearch = max(0, (int) config('face_recognition.search.direct_search_micro_usd', 930));
+        $creditsPerDetection = max(93, (int) config('face_recognition.search.selfie_detection_credits', 93));
+        $microUsdPerDetection = max(0, (int) config('face_recognition.search.selfie_detection_micro_usd', 930));
         $pricingVersion = (string) config('face_recognition.search.pricing_version', 'sightradar-v1-2026-12');
         $threshold = app(BiometricApprovalPolicy::class)->resolveSearchThreshold();
         $thresholdVersion = (string) config('face_recognition.search.threshold_config_version', 'bench-pending-v1');
@@ -233,29 +235,53 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
         ]));
 
         $usageLog = null;
+        $detectionUsageLog = null;
         $permit = null;
         $dispatchedToProvider = false;
         $providerSucceededHttp = false;
+        $detectionConfirmed = false;
+        $runSingleFaceDetection = false;
         $timing['image_prep_bytes'] = $selfieInput->byteSize;
 
         try {
+            $runSingleFaceDetection = app(BiometricApprovalPolicy::class)->shouldRunSingleFaceDetection();
             $sandboxGuard = app(BoundedSandboxGuard::class);
-            $sandboxGuard->assertSandboxScope($context->agencyId, $context->galleryId, (string) $collection->external_collection_id);
+            $sandboxGuard->assertSandboxScope(
+                $context->agencyId,
+                $context->galleryId,
+                (string) $collection->external_collection_id,
+                (string) $collection->provider_account_namespace,
+            );
             $selfiePath = $selfieInput->localFilePath();
             $selfieChecksum = is_file($selfiePath) ? (hash_file('sha256', $selfiePath) ?: '') : '';
             $sandboxGuard->assertSyntheticImageAllowed($selfieChecksum, $selfieInput->sourceContentChecksum);
 
-            $usageLog = $this->usage->reserveOperationUsage(
-                agencyId: $context->agencyId,
-                galleryId: $context->galleryId,
-                provider: $providerName,
-                providerAccountNamespace: $namespace,
-                operationType: 'search_selfie',
-                idempotencyKey: $providerIdempotencyKey,
-                estimatedCredits: $creditsPerSearch,
-                estimatedMicroUsd: $microUsdPerSearch,
-                pricingVersion: $pricingVersion,
-            );
+            if ($runSingleFaceDetection) {
+                $detectionUsageLog = $this->usage->reserveOperationUsage(
+                    agencyId: $context->agencyId,
+                    galleryId: $context->galleryId,
+                    provider: $providerName,
+                    providerAccountNamespace: $namespace,
+                    operationType: 'search_selfie',
+                    idempotencyKey: $providerIdempotencyKey.'-detect',
+                    estimatedCredits: $creditsPerDetection,
+                    estimatedMicroUsd: $microUsdPerDetection,
+                    pricingVersion: $pricingVersion,
+                );
+                $usageLog = $detectionUsageLog;
+            } else {
+                $usageLog = $this->usage->reserveOperationUsage(
+                    agencyId: $context->agencyId,
+                    galleryId: $context->galleryId,
+                    provider: $providerName,
+                    providerAccountNamespace: $namespace,
+                    operationType: 'search_selfie',
+                    idempotencyKey: $providerIdempotencyKey,
+                    estimatedCredits: $creditsPerSearch,
+                    estimatedMicroUsd: $microUsdPerSearch,
+                    pricingVersion: $pricingVersion,
+                );
+            }
 
             $this->searches->transitionExecutionPhase(
                 context: $context,
@@ -282,7 +308,7 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
             $timing['capacity_wait_ms'] = round((hrtime(true) - $tWaitStart) / 1_000_000, 2);
 
             // Revalidate consent, gallery expiry, grant lifecycle, collection generation, and selfie expiry immediately before dispatching HTTP.
-            $this->assertEligibleForSearch($context, (int) $collection->index_generation);
+            $this->assertEligibleForSearch($context, (int) $collection->index_generation, requireSearchableFaces: false);
             if ($temporarySelfieId !== null) {
                 $stagedSelfie = TemporarySelfie::query()
                     ->where('agency_id', $context->agencyId)
@@ -295,13 +321,184 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
                 }
             }
 
+            if ($sandboxGuard->isSandboxEnforced()) {
+                $sandboxGuard->assertDisposableCollectionOwnershipBeforeCleanup($collection);
+            }
             $sandboxGuard->reserveRunBudget(
                 operationKind: 'search',
-                credits: $creditsPerSearch,
+                credits: $creditsPerSearch + ($runSingleFaceDetection ? $creditsPerDetection : 0),
                 agencyId: $context->agencyId,
                 galleryId: $context->galleryId,
                 externalCollectionId: (string) $collection->external_collection_id,
+                providerAccountNamespace: (string) $collection->provider_account_namespace,
             );
+
+            if ($runSingleFaceDetection) {
+                $this->usage->markOperationDispatched($context->agencyId, (string) $detectionUsageLog->id);
+                $this->searches->transitionExecutionPhase(
+                    context: $context,
+                    searchSessionId: (string) $session->id,
+                    claimToken: $claimToken,
+                    claimGeneration: $claimGeneration,
+                    executionPhase: 'provider_dispatched',
+                    usageStatus: 'reserved',
+                );
+                $dispatchedToProvider = true;
+                $tDetectionStart = hrtime(true);
+                $detectionResult = $this->provider->detectFaces(
+                    selfie: $selfieInput,
+                    idempotencyKey: $providerIdempotencyKey.'-detect',
+                );
+                $providerSucceededHttp = true;
+                $timing['provider_detection_ms'] = round((hrtime(true) - $tDetectionStart) / 1_000_000, 2);
+                if ($detectionResult->httpTelemetry !== []) {
+                    $timing['provider_detection_http'] = $detectionResult->httpTelemetry;
+                }
+
+                try {
+                    $this->usage->confirmReservedUsage(
+                        agencyId: $context->agencyId,
+                        usageLogId: (string) $detectionUsageLog->id,
+                        confirmedCredits: $creditsPerDetection,
+                        confirmedMicroUsd: $microUsdPerDetection,
+                        providerCreditsRemaining: $detectionResult->creditsRemaining,
+                        httpStatusBand: '2xx',
+                    );
+                    $detectionConfirmed = true;
+                    $usageLog = null;
+                    $dispatchedToProvider = false;
+                    $providerSucceededHttp = false;
+                } catch (Throwable) {
+                    try {
+                        $this->usage->markPostProviderPersistenceFailed($context->agencyId, (string) $detectionUsageLog->id, '2xx');
+                    } catch (Throwable) {
+                    }
+                    try {
+                        $this->searches->updateSessionFailureState(
+                            context: $context,
+                            searchSessionId: (string) $session->id,
+                            status: FaceSearchStatus::Failed,
+                            reason: FaceSearchReason::AmbiguousOutcome,
+                            usageStatus: 'ambiguous',
+                            timingMetrics: $timing,
+                            claimToken: $claimToken,
+                            claimGeneration: $claimGeneration,
+                            executionPhase: 'detection_success_persistence_failed',
+                        );
+                    } catch (Throwable) {
+                    }
+
+                    throw new SearchReconciliationRequiredException(
+                        'Face detection completed, but local usage persistence requires verification.',
+                        (string) $session->id,
+                        FaceSearchStatus::Failed->value,
+                    );
+                }
+
+                $detectionFailure = match (true) {
+                    $detectionResult->detectedFaceCount === 0 => [FaceSearchStatus::NoFace, FaceSearchReason::NoFace],
+                    $detectionResult->detectedFaceCount > 1 => [FaceSearchStatus::MultiFace, FaceSearchReason::MultiFace],
+                    $detectionResult->gatedFaceCount !== 1 => [FaceSearchStatus::LowQualitySelfie, FaceSearchReason::LowQualitySelfie],
+                    default => null,
+                };
+
+                if ($detectionFailure !== null) {
+                    [$failureStatus, $failureReason] = $detectionFailure;
+                    $timing['total_ms'] = round((hrtime(true) - $totalStartNs) / 1_000_000, 2);
+                    try {
+                        $this->assertEligibleForSearch($context, (int) $collection->index_generation, requireSearchableFaces: false);
+                        $saved = $this->searches->updateSessionFailureState(
+                            context: $context,
+                            searchSessionId: (string) $session->id,
+                            status: $failureStatus,
+                            reason: $failureReason,
+                            usageStatus: 'confirmed',
+                            timingMetrics: $timing,
+                            claimToken: $claimToken,
+                            claimGeneration: $claimGeneration,
+                            executionPhase: 'completed',
+                        );
+
+                        return $this->emptyStatusPage($saved, $context, (int) $collection->index_generation, $defaultPerPage, $timing);
+                    } catch (BiometricAuthorizationException|MediaAccessException $fenced) {
+                        throw $fenced;
+                    } catch (Throwable) {
+                        try {
+                            $this->usage->markPostProviderPersistenceFailed($context->agencyId, (string) $detectionUsageLog->id, '2xx');
+                        } catch (Throwable) {
+                        }
+                        try {
+                            $this->searches->updateSessionFailureState(
+                                context: $context,
+                                searchSessionId: (string) $session->id,
+                                status: FaceSearchStatus::Failed,
+                                reason: FaceSearchReason::AmbiguousOutcome,
+                                usageStatus: 'ambiguous',
+                                timingMetrics: $timing,
+                                claimToken: $claimToken,
+                                claimGeneration: $claimGeneration,
+                                executionPhase: 'detection_result_persistence_failed',
+                            );
+                        } catch (Throwable) {
+                        }
+
+                        throw new SearchReconciliationRequiredException(
+                            'Face detection completed, but local result persistence requires verification.',
+                            (string) $session->id,
+                            FaceSearchStatus::Failed->value,
+                        );
+                    }
+                }
+
+                $this->assertEligibleForSearch($context, (int) $collection->index_generation, requireSearchableFaces: false);
+                if ($temporarySelfieId !== null) {
+                    $stagedSelfie = TemporarySelfie::query()
+                        ->where('agency_id', $context->agencyId)
+                        ->where('id', $temporarySelfieId)
+                        ->where('status', 'staged')
+                        ->first();
+
+                    if ($stagedSelfie === null || $stagedSelfie->expires_at->lessThanOrEqualTo(now())) {
+                        throw new BiometricAuthorizationException('Temporary selfie expired before provider search.');
+                    }
+                }
+
+                $this->searches->transitionExecutionPhase(
+                    context: $context,
+                    searchSessionId: (string) $session->id,
+                    claimToken: $claimToken,
+                    claimGeneration: $claimGeneration,
+                    executionPhase: 'reserved_not_transmitted',
+                    usageStatus: 'confirmed',
+                );
+                $usageLog = $this->usage->reserveOperationUsage(
+                    agencyId: $context->agencyId,
+                    galleryId: $context->galleryId,
+                    provider: $providerName,
+                    providerAccountNamespace: $namespace,
+                    operationType: 'search_selfie',
+                    idempotencyKey: $providerIdempotencyKey,
+                    estimatedCredits: $creditsPerSearch,
+                    estimatedMicroUsd: $microUsdPerSearch,
+                    pricingVersion: $pricingVersion,
+                );
+                $dispatchedToProvider = false;
+                $providerSucceededHttp = false;
+            }
+
+            $this->assertEligibleForSearch($context, (int) $collection->index_generation, requireSearchableFaces: false);
+            if ($temporarySelfieId !== null) {
+                $stagedSelfie = TemporarySelfie::query()
+                    ->where('agency_id', $context->agencyId)
+                    ->where('id', $temporarySelfieId)
+                    ->where('status', 'staged')
+                    ->first();
+
+                if ($stagedSelfie === null || $stagedSelfie->expires_at->lessThanOrEqualTo(now())) {
+                    throw new BiometricAuthorizationException('Temporary selfie expired or was purged prior to provider search.');
+                }
+            }
+
             $this->usage->markOperationDispatched($context->agencyId, (string) $usageLog->id);
             $this->searches->transitionExecutionPhase(
                 context: $context,
@@ -351,7 +548,7 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
 
                 // Revalidate consent, gallery expiry, grant lifecycle, and collection generation before publishing results!
                 try {
-                    $this->assertEligibleForSearch($context, (int) $collection->index_generation);
+                    $this->assertEligibleForSearch($context, (int) $collection->index_generation, requireSearchableFaces: false);
                 } catch (BiometricAuthorizationException|MediaAccessException $fenced) {
                     $timing['total_ms'] = round((hrtime(true) - $totalStartNs) / 1_000_000, 2);
                     $this->searches->updateSessionFailureState(
@@ -564,11 +761,41 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
                         searchSessionId: (string) $session->id,
                         status: FaceSearchStatus::Cancelled,
                         reason: FaceSearchReason::NoMatch,
-                        usageStatus: 'released',
+                        usageStatus: $detectionConfirmed ? 'confirmed' : 'released',
                         timingMetrics: $timing,
                         claimToken: $claimToken,
                         claimGeneration: $claimGeneration,
                         executionPhase: 'cancelled',
+                    );
+                } catch (BiometricAuthorizationException) {
+                }
+            } elseif ($detectionConfirmed && $usageLog === null) {
+                try {
+                    $this->searches->updateSessionFailureState(
+                        context: $context,
+                        searchSessionId: (string) $session->id,
+                        status: FaceSearchStatus::Cancelled,
+                        reason: FaceSearchReason::NoMatch,
+                        usageStatus: 'confirmed',
+                        timingMetrics: $timing,
+                        claimToken: $claimToken,
+                        claimGeneration: $claimGeneration,
+                        executionPhase: 'cancelled_after_detection',
+                    );
+                } catch (BiometricAuthorizationException) {
+                }
+            } elseif ($usageLog === null) {
+                try {
+                    $this->searches->updateSessionFailureState(
+                        context: $context,
+                        searchSessionId: (string) $session->id,
+                        status: FaceSearchStatus::Cancelled,
+                        reason: FaceSearchReason::NoMatch,
+                        usageStatus: 'not_reserved',
+                        timingMetrics: $timing,
+                        claimToken: $claimToken,
+                        claimGeneration: $claimGeneration,
+                        executionPhase: 'cancelled_before_reservation',
                     );
                 } catch (BiometricAuthorizationException) {
                 }
@@ -589,11 +816,41 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
                         searchSessionId: (string) $session->id,
                         status: FaceSearchStatus::Failed,
                         reason: FaceSearchReason::NoMatch,
-                        usageStatus: 'released',
+                        usageStatus: $detectionConfirmed ? 'confirmed' : 'released',
                         timingMetrics: $timing,
                         claimToken: $claimToken,
                         claimGeneration: $claimGeneration,
                         executionPhase: 'confirmed_uncharged_failure',
+                    );
+                } catch (BiometricAuthorizationException) {
+                }
+            } elseif ($detectionConfirmed && $usageLog === null) {
+                try {
+                    $this->searches->updateSessionFailureState(
+                        context: $context,
+                        searchSessionId: (string) $session->id,
+                        status: FaceSearchStatus::Failed,
+                        reason: FaceSearchReason::NoMatch,
+                        usageStatus: 'confirmed',
+                        timingMetrics: $timing,
+                        claimToken: $claimToken,
+                        claimGeneration: $claimGeneration,
+                        executionPhase: 'failed_after_detection',
+                    );
+                } catch (BiometricAuthorizationException) {
+                }
+            } elseif ($usageLog === null) {
+                try {
+                    $this->searches->updateSessionFailureState(
+                        context: $context,
+                        searchSessionId: (string) $session->id,
+                        status: FaceSearchStatus::Failed,
+                        reason: FaceSearchReason::NoMatch,
+                        usageStatus: 'not_reserved',
+                        timingMetrics: $timing,
+                        claimToken: $claimToken,
+                        claimGeneration: $claimGeneration,
+                        executionPhase: 'failed_before_reservation',
                     );
                 } catch (BiometricAuthorizationException) {
                 }
@@ -622,8 +879,11 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
         return $digest;
     }
 
-    private function assertEligibleForSearch(GalleryAccessContext $context, ?int $expectedIndexGeneration = null): FaceCollection
-    {
+    private function assertEligibleForSearch(
+        GalleryAccessContext $context,
+        ?int $expectedIndexGeneration = null,
+        bool $requireSearchableFaces = true,
+    ): FaceCollection {
         if ($context->accessMode !== GalleryAccessMode::Personalized) {
             throw new BiometricAuthorizationException('Personalized gallery mode is required for selfie search.');
         }
@@ -635,12 +895,15 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
         }
 
         app(BiometricApprovalPolicy::class)->assertBiometricExecutionApproved(false);
+        app(BiometricApprovalPolicy::class)->shouldRunSingleFaceDetection();
         $this->consents->assertActiveConsent($context);
 
         $providerName = $this->provider->providerName();
-        $namespace = $providerName === 'fake'
-            ? 'fake-default'
-            : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default');
+        $namespace = config('face_recognition.execution.mode') === 'bounded-sandbox'
+            ? trim((string) config('face_recognition.sandbox.account_namespace', ''))
+            : ($providerName === 'fake'
+                ? 'fake-default'
+                : (trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default'));
 
         $collection = $this->collections->findActiveCollection(
             $context->agencyId,
@@ -655,6 +918,13 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
 
         if ($expectedIndexGeneration !== null && (int) $collection->index_generation !== $expectedIndexGeneration) {
             throw new BiometricAuthorizationException('Recognition collection index generation was superseded during search.');
+        }
+
+        if ($requireSearchableFaces) {
+            $counts = $this->indexing->galleryStateCounts($context->agencyId, $context->galleryId, (int) $collection->index_generation);
+            if ($counts['indexed'] < 1 || $counts['reconciliation_required'] > 0) {
+                throw new BiometricAuthorizationException('No searchable face index is currently available for this gallery.');
+            }
         }
 
         return $collection;

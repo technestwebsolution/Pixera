@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Contracts;
 
+use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
 use App\Modules\FaceRecognition\Enums\DeletionMode;
 use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Models\BiometricDeletionRecord;
@@ -26,7 +27,7 @@ interface BiometricDeletionRepository
     public function markVerifiedZero(
         string $agencyId,
         string $deletionId,
-        ?string $externalWorkflowId = null,
+        DeletionStatusResult $evidence,
     ): BiometricDeletionRecord;
 
     public function transitionPhase(

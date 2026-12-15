@@ -36,6 +36,22 @@ final class TemporarySelfieCleanupService implements BiometricTempCleanup
         }
     }
 
+    public function purgeGrantSelfies(string $agencyId, string $galleryId, string $subjectId, string $grantId): void
+    {
+        $selfies = TemporarySelfie::query()
+            ->where('agency_id', $agencyId)
+            ->where('gallery_id', $galleryId)
+            ->where('subject_id', $subjectId)
+            ->where('grant_id', $grantId)
+            ->where('status', 'purged')
+            ->whereIn('physical_cleanup_status', ['not_requested', 'deletion_requested', 'cleanup_pending', 'cleanup_failed'])
+            ->get();
+
+        foreach ($selfies as $selfie) {
+            $this->purgeTemporarySelfie($selfie);
+        }
+    }
+
     public function purgeTemporarySelfie(TemporarySelfie $selfie): bool
     {
         $selfie->forceFill([

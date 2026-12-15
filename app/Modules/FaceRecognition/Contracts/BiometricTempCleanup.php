@@ -12,6 +12,8 @@ interface BiometricTempCleanup
 {
     public function purgeSubjectSelfies(string $agencyId, string $galleryId, string $subjectId): void;
 
+    public function purgeGrantSelfies(string $agencyId, string $galleryId, string $subjectId, string $grantId): void;
+
     /**
      * @return array{attempted: int, verified: int, failed: int}
      */

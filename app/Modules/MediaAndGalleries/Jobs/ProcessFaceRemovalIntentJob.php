@@ -91,7 +91,9 @@ final class ProcessFaceRemovalIntentJob implements ShouldQueue
         $reason = (string) ($payload['reason'] ?? 'asset_removed');
         $markExcluded = str_contains($reason, 'excluded') || str_contains($reason, 'erasure');
 
-        if ($galleryId === '' || $assetId === '' || $assetVersion <= 0) {
+        if ($galleryId === '' || $assetId === '' || $assetVersion <= 0
+            || ($payload['agency_id'] ?? null) !== $this->agencyId
+            || $assetId !== $claimed->target_id || $assetVersion !== $claimed->asset_version) {
             $connections->failWorkIntentFenced($this->agencyId, (string) $claimed->id, $claimNonce, $claimGen, 'malformed_face_remove_intent');
 
             return;

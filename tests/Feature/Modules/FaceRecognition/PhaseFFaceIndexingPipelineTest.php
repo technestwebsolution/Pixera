@@ -716,6 +716,13 @@ test('biometric exclusion, version replacement v1->v2, and connection revocation
     $v1State = FaceAssetIndexState::where('gallery_asset_id', $asset->id)->where('asset_version', 1)->firstOrFail();
     expect($v1State->status)->toBe(AssetIndexStatus::Indexed->value);
 
+    $service = app(FaceIndexingService::class);
+    expect($service->removeObsoleteOrExcludedAssetVersion(
+        $studio['agencyId'], (string) $studio['gallery']->id, $asset->id, 1, 'biometric_excluded', true,
+    ))->toBeTrue()
+        ->and($v1State->fresh()->status)->toBe(AssetIndexStatus::Indexed->value)
+        ->and($deletedRemotePhotoIds)->toBeEmpty();
+
     // Replace v1 with v2 -> queues removal of v1 + indexing of v2 without deleting original Drive asset record
     $disk = (string) config('media.storage.private_disk', 'local');
     $v2Bytes = phaseFSyntheticJpegBytes(900, 700);
@@ -767,6 +774,106 @@ test('biometric exclusion, version replacement v1->v2, and connection revocation
     );
     expect($i3->fresh()->status)->toBe('failed')
         ->and($i3->fresh()->last_error_code)->toBe('connection_superseded');
+});
+
+test('disabled runtime defers existing gallery assets and a later indexing request processes only eligible versions', function () {
+    Bus::fake([ProcessFaceIndexIntentJob::class]);
+    $studio = phaseFSeedStudioGalleryFixture('deferred-index@example.test', biometricAuthorized: true);
+    config(['face_recognition.enabled' => false]);
+
+    $eligible = phaseFRegisterSyntheticGalleryAsset($studio['agencyId'], $studio['gallery'], $studio['connection'], 'eligible.jpg', phaseFSyntheticJpegBytes(600, 480));
+    $hidden = phaseFRegisterSyntheticGalleryAsset($studio['agencyId'], $studio['gallery'], $studio['connection'], 'hidden.jpg', phaseFSyntheticJpegBytes(600, 480));
+    $excluded = phaseFRegisterSyntheticGalleryAsset($studio['agencyId'], $studio['gallery'], $studio['connection'], 'excluded.jpg', phaseFSyntheticJpegBytes(600, 480));
+    $hidden->forceFill(['publication_status' => 'hidden', 'last_intentional_publication_status' => 'hidden'])->save();
+    $excluded->forceFill(['biometric_excluded' => true])->save();
+    $deferred = app(FaceIndexingIntentPreparer::class)->prepareForAsset(
+        $studio['agencyId'],
+        $studio['gallery'],
+        $eligible,
+        1,
+        reason: 'asset_registered',
+    );
+    expect($deferred)->not->toBeNull()
+        ->and(app(FaceIndexingIntentPreparer::class)->prepareForAsset($studio['agencyId'], $studio['gallery'], $hidden, 1))->toBeNull()
+        ->and(app(FaceIndexingIntentPreparer::class)->prepareForAsset($studio['agencyId'], $studio['gallery'], $excluded, 1))->toBeNull();
+
+    $deferredIntents = StorageSyncWorkIntent::query()
+        ->where('agency_id', $studio['agencyId'])
+        ->where('intent_type', 'face_index_prepare')
+        ->where('payload->requires_index_request', true)
+        ->get();
+    expect($deferredIntents)->toHaveCount(1);
+    Bus::assertNotDispatched(ProcessFaceIndexIntentJob::class);
+
+    config([
+        'face_recognition.enabled' => true,
+        'face_recognition.execution.mode' => 'fake-provider',
+        'face_recognition.execution.test_http_fake_adapter' => true,
+    ]);
+    app()->forgetInstance(FaceRecognitionProvider::class);
+    app()->forgetInstance(SightRadarAdapter::class);
+    app()->forgetInstance(FaceCollectionManager::class);
+    app()->forgetInstance(FaceIndexingService::class);
+    (new FaceRecognitionServiceProvider(app()))->register();
+
+    $indexedPhotoIds = [];
+    Http::fake(function (HttpClientRequest $request) use (&$indexedPhotoIds) {
+        if ($request->method() === 'GET' && preg_match('#/v1/collections/([^/]+)$#', $request->url(), $matches)) {
+            return Http::response(['detail' => 'not found'], 404);
+        }
+        if ($request->method() === 'POST' && str_ends_with($request->url(), '/v1/collections')) {
+            $payload = json_decode($request->body(), true);
+
+            return Http::response(['collection_id' => $payload['collection_id'], 'status' => 'active'], 201);
+        }
+        if ($request->method() === 'POST' && str_contains($request->url(), '/index')) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            preg_match('#/v1/collections/([^/]+)/index#', $request->url(), $collectionMatches);
+            $photoId = (string) ($query['photoId'] ?? '');
+            $indexedPhotoIds[] = $photoId;
+
+            return Http::response([
+                'collection_id' => rawurldecode((string) ($collectionMatches[1] ?? '')),
+                'photo_id' => $photoId,
+                'indexed' => 1,
+                'detected_face_count' => 1,
+                'rejected_face_count' => 0,
+                'faces' => [['face_index' => 0, 'point_id' => 'pt-deferred', 'det_score' => 0.99]],
+                'model_version' => 'synthetic-test',
+            ], 200);
+        }
+
+        return Http::response([], 500);
+    });
+
+    $this->startSession();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), (string) session()->getId());
+    $this->actingAs($studio['owner'], 'web')
+        ->putJson('/api/v1/auth/agency-context', ['agency_id' => $studio['agencyId']])
+        ->assertOk();
+
+    $this->actingAs($studio['owner'], 'web')
+        ->withHeaders(['X-Pixera-Agency' => $studio['agencyId']])
+        ->postJson('/api/v1/galleries/'.$studio['gallery']->id.'/face-indexing/request')
+        ->assertAccepted()
+        ->assertJsonPath('data.queued', 1);
+
+    $jobs = Bus::dispatched(ProcessFaceIndexIntentJob::class);
+    expect($jobs)->toHaveCount(1);
+    foreach ($jobs as $job) {
+        $job->handle(
+            app(EloquentStorageConnectionRepository::class),
+            app(BiometricExclusionPolicy::class),
+            app(FaceImagePreparationService::class),
+            app(FaceIndexingService::class),
+        );
+    }
+
+    expect($indexedPhotoIds)->toHaveCount(1)
+        ->and($indexedPhotoIds[0])->toStartWith('px_ph_')
+        ->and(FaceAssetIndexState::query()->where('agency_id', $studio['agencyId'])->where('gallery_asset_id', $eligible->id)->value('status'))->toBe(AssetIndexStatus::Indexed->value)
+        ->and(FaceAssetIndexState::query()->where('agency_id', $studio['agencyId'])->where('gallery_asset_id', $hidden->id)->exists())->toBeFalse()
+        ->and(FaceAssetIndexState::query()->where('agency_id', $studio['agencyId'])->where('gallery_asset_id', $excluded->id)->exists())->toBeFalse();
 });
 
 test('biometric authorization gate blocks unauthorized indexing without activating SightRadar calls', function () {
@@ -850,6 +957,42 @@ test('studio dashboard and signed webhook endpoints enforce tenant isolation, pa
         'sightradar-default',
         'px_col_webhook_test_g1',
     );
+    $collection->forceFill(['provider_verified_at' => now()])->save();
+    $verified = false;
+    Http::fake(function (HttpClientRequest $request) use (&$verified) {
+        expect($request->method())->toBe('GET')
+            ->and($request->url())->toBe('https://api.sightradar.test/v1/collections/px_col_webhook_test_g1/deletion');
+
+        return Http::response([
+            'collection_id' => 'px_col_webhook_test_g1',
+            'workflow_id' => 'wf-sr-99',
+            'collection_status' => 'deleted',
+            'phase' => 'completed',
+            'verified_zero' => $verified,
+            'attempts' => 1,
+        ]);
+    });
+    $send = function (string $event, string $workflow = 'wf-sr-99', bool $valid = true) {
+        $body = json_encode([
+            'event_id' => $event,
+            'event_type' => 'collection.deletion.completed',
+            'collection_id' => 'px_col_webhook_test_g1',
+            'workflow_id' => $workflow,
+        ], JSON_THROW_ON_ERROR);
+        $ts = (string) time();
+        $sig = hash_hmac('sha256', $ts.'.'.$body, (string) config('services.sightradar.webhook_secret'));
+
+        return $this->call('POST', '/api/v1/webhooks/sightradar', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_SIGHTRADAR_TIMESTAMP' => $ts,
+            'HTTP_X_SIGHTRADAR_SIGNATURE' => $valid ? $sig : 'invalid-signature',
+        ], $body);
+    };
+    $send('invalid', valid: false)->assertStatus(401);
+    $send('unsolicited')->assertStatus(202);
+    expect($collection->fresh()->status)->toBe('active')
+        ->and(FaceWebhookEvent::where('idempotency_key', 'unsolicited')->firstOrFail()->status)->toBe('ignored');
+
     $deletion = app(BiometricDeletionRepository::class)->requestCollectionErasure(
         $studio['agencyId'],
         (string) $studio['gallery']->id,
@@ -857,54 +1000,22 @@ test('studio dashboard and signed webhook endpoints enforce tenant isolation, pa
         DeletionMode::Compliance,
     );
 
-    $webhookBody = json_encode([
-        'event_id' => 'evt-sr-del-1',
-        'event_type' => 'collection.deletion.completed',
-        'collection_id' => 'px_col_webhook_test_g1',
-        'workflow_id' => 'wf-sr-99',
-    ], JSON_THROW_ON_ERROR);
-    $ts = (string) time();
-    $syntheticHmacMaterial = (string) config('services.sightradar.webhook_secret');
-    $sig = hash_hmac('sha256', $ts.'.'.$webhookBody, $syntheticHmacMaterial);
+    $deletion->forceFill(['external_workflow_id' => 'wf-sr-99'])->save();
+    $send('mismatch', 'foreign')->assertStatus(202);
+    Http::assertNothingSent();
+    $send('unconfirmed')->assertStatus(202);
+    Http::assertSentCount(1);
+    expect($collection->fresh()->status)->toBe('deleting')
+        ->and($deletion->fresh()->verified_zero)->toBeFalse();
 
-    $this->post('/api/v1/webhooks/sightradar', [], [
-        'CONTENT_TYPE' => 'application/json',
-        'HTTP_X_SIGHTRADAR_TIMESTAMP' => $ts,
-        'HTTP_X_SIGHTRADAR_SIGNATURE' => 'invalid-signature',
-    ])->assertStatus(401);
-
-    $this->call(
-        'POST',
-        '/api/v1/webhooks/sightradar',
-        [],
-        [],
-        [],
-        [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_X_SIGHTRADAR_TIMESTAMP' => $ts,
-            'HTTP_X_SIGHTRADAR_SIGNATURE' => $sig,
-        ],
-        $webhookBody,
-    )->assertStatus(202)->assertJsonPath('status', 'accepted');
-
+    $verified = true;
+    $send('evt-sr-del-1')->assertStatus(202)->assertJsonPath('status', 'accepted');
     expect($collection->fresh()->status)->toBe('deleted')
         ->and($deletion->fresh()->verified_zero)->toBeTrue()
         ->and(FaceWebhookEvent::where('idempotency_key', 'evt-sr-del-1')->firstOrFail()->status)->toBe('processed');
 
-    // Duplicate replay ignored cleanly
-    $this->call(
-        'POST',
-        '/api/v1/webhooks/sightradar',
-        [],
-        [],
-        [],
-        [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_X_SIGHTRADAR_TIMESTAMP' => $ts,
-            'HTTP_X_SIGHTRADAR_SIGNATURE' => $sig,
-        ],
-        $webhookBody,
-    )->assertStatus(202)->assertJsonPath('status', 'duplicate_ignored');
+    $send('evt-sr-del-1')->assertStatus(202)->assertJsonPath('status', 'duplicate_ignored');
+    Http::assertSentCount(2);
 });
 
 test('distributed concurrency governor enforces indexing slot limit and recovers expired leases cleanly', function () {

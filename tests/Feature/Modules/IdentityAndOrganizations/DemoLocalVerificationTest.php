@@ -31,6 +31,7 @@ test('demo local verification capture only runs in demo environment with explici
     // Non-demo ('testing') environment must NOT bypass simulated proof restriction.
     $this->postJson('/api/v1/auth/register', [
         'full_name' => 'Synthetic Testing Owner',
+        'phone' => '+1 202 555 0144',
         'agency_name' => 'Synthetic Testing Studio',
         'email' => 'testing-gate@example.test',
         'password' => $password,
@@ -46,6 +47,7 @@ test('demo local verification capture only runs in demo environment with explici
 
         $this->withHeaders($csrfHeaders)->postJson('/api/v1/auth/register', [
             'full_name' => 'Synthetic Demo Owner',
+            'phone' => '+1 202 555 0144',
             'agency_name' => 'Synthetic Demo Registration Studio',
             'email' => 'demo-register@example.test',
             'password' => $password,
@@ -118,6 +120,7 @@ test('local verification capture activates only in local environment on loopback
 
         $this->withHeaders($csrfHeaders)->postJson('/api/v1/auth/register', [
             'full_name' => 'Synthetic Local Owner',
+            'phone' => '+1 202 555 0144',
             'agency_name' => 'Synthetic Local Studio',
             'email' => 'local-register@example.test',
             'password' => $password,

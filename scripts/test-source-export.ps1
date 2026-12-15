@@ -468,6 +468,15 @@ Assert-NoSecrets 'resources/js/LoginPage.vue' ([Text.Encoding]::UTF8.GetBytes(':
 Assert-ExportCheck $true 'allow Vue attribute binding ending in property.password'
 Assert-NoSecrets 'tests/Feature/SampleTest.php' ([Text.Encoding]::UTF8.GetBytes("$pwField => 'synthetic-long-password'")) $emptyValues
 Assert-ExportCheck $true 'allow strict synthetic test fixture password'
+$rootFieldSpec = "'" + 'secret' + "_root'"
+$rootEnvKey = "'PIXERA_TENANT_" + 'SECRET' + "_ROOT'"
+$safePathFallback = $rootFieldSpec + ' => env(' + $rootEnvKey + ", storage_path('app/private/tenancy-" + 'secrets' + "'))"
+Assert-NoSecrets 'config/tenancy.php' ([Text.Encoding]::UTF8.GetBytes($safePathFallback)) $emptyValues
+Assert-ExportCheck $true 'allow the reviewed local private storage root fallback'
+$rejected = $false
+$unsafePathFallback = $rootFieldSpec + ' => env(' + $rootEnvKey + ", '" + 'hardcoded-' + 'secret-' + "value')"
+try { Assert-NoSecrets 'config/tenancy.php' ([Text.Encoding]::UTF8.GetBytes($unsafePathFallback)) $emptyValues } catch { $rejected = $true }
+Assert-ExportCheck $rejected 'reject any hardcoded credential fallback for the tenant secret root'
 foreach ($badSample in @(
     @{ Path = 'tests/Feature/SampleTest.php'; Text = "$pwField => 'realSecret99'" },
     @{ Path = 'app/Sample.php'; Text = "$tokHashField => 'deadbeef12345678'" },

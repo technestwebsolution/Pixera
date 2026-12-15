@@ -672,6 +672,7 @@ test('enforces durable physical file deletion and failure-safe recovery for purg
         'status' => 'published',
         'full_gallery_enabled' => true,
         'face_recognition_enabled' => true,
+        'biometric_indexing_authorized' => true,
         'published_at' => now(),
     ]);
     $subject = GallerySubject::query()->create(['agency_id' => $this->agencyId, 'gallery_id' => $gallery->id, 'subject_type' => 'guest', 'lifecycle_generation' => 1, 'status' => 'active']);
@@ -707,6 +708,7 @@ test('enforces durable physical file deletion and failure-safe recovery for purg
         'gallery_id' => $gallery->id,
         'subject_id' => $subject2->id,
         'consent_id' => $consent2->id,
+        'grant_id' => $context2->authorizationId,
         'disk' => 'local',
         'storage_path' => '../escape-selfie.jpg',
         'mime_type' => 'image/jpeg',
@@ -866,6 +868,7 @@ test('enforces OAuth session binding without burning initiator state, cross-doma
         'status' => 'published',
         'full_gallery_enabled' => true,
         'face_recognition_enabled' => true,
+        'biometric_indexing_authorized' => true,
         'published_at' => now(),
     ]);
 
