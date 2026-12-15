@@ -271,7 +271,7 @@ jobs:
           set -euo pipefail
           test -n "$DEV_ENV" && test -s vite-build.tar.gz
           target="pixera-dev@$DEV_HOST"
-          opts=(-i "$HOME/.ssh/pixera-dev" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          opts=(-i "$HOME/.ssh/pixera-dev" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
           remote_dir=".pixera-incoming-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           ssh "${opts[@]}" "$target" "umask 077; mkdir '$remote_dir'"
           printf '%s\n' "$DEV_ENV" | tr -d '\r' | ssh "${opts[@]}" "$target" "umask 077; cat > '$remote_dir/env'"
