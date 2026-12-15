@@ -507,8 +507,8 @@ jobs:
           tar -C "$stage" -cf - env build.tar.gz deploy.sh | ssh -T \
             -i "$stage/ssh-key" -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$stage/known-hosts" \
-            -o ConnectTimeout=30 -o ConnectionAttempts=3 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -o ConnectTimeout=60 -o ConnectionAttempts=5 \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
             "pixera-dev@$DEV_HOST" "$remote_command"
       - name: Verify public HTTPS health and frontend
         run: |
