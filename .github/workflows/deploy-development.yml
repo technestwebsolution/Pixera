@@ -195,7 +195,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: pixera-dev-vite
-      - name: Bind tested assets to exact commit and workflow attempt
+      - name: Encrypt development ENV for Hostinger
+        shell: bash
+        env:
+          DEV_ENV: ${{ secrets.DEV_ENV_FILE }}
+          ENV_CERT: ${{ secrets.DEV_ENV_ENCRYPTION_CERT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$DEV_ENV" && -n "$ENV_CERT" ]] || { echo 'Missing development ENV or encryption certificate.' >&2; exit 1; }
+          cert=$(mktemp)
+          trap 'rm -f -- "$cert"' EXIT
+          printf '%s\n' "$ENV_CERT" | tr -d '\r' > "$cert"
+          openssl x509 -in "$cert" -noout -checkend 0 >/dev/null
+          printf '%s' "$DEV_ENV" | openssl cms -encrypt -binary -aes-256-gcm \
+            -outform DER -out dev-env.cms -recip "$cert" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256
+          unset DEV_ENV ENV_CERT
+          test -s dev-env.cms
+      - name: Bind tested assets and encrypted ENV to exact commit and workflow attempt
         shell: bash
         run: |
           set -euo pipefail
@@ -211,6 +229,7 @@ jobs:
               'run_id': os.environ['GITHUB_RUN_ID'],
               'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
               'asset_sha256': hashlib.file_digest(asset.open('rb'), 'sha256').hexdigest(),
+              'env_cipher_sha256': hashlib.file_digest(Path('dev-env.cms').open('rb'), 'sha256').hexdigest(),
           }
           Path('release.json').write_text(json.dumps(metadata) + '\n')
           PYTHON
@@ -220,8 +239,9 @@ jobs:
           path: |
             vite-build.tar.gz
             release.json
+            dev-env.cms
           if-no-files-found: error
           retention-days: 7
       - name: Publish summary (not a live deployment confirmation)
         run: |
-          printf '## Tested development release published\n- Commit: %s\n- Hostinger will pull this release after the workflow succeeds.\n- Live deployment status is recorded on the VPS, not by this job.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '## Tested development release published\n- Commit: %s\n- Hostinger will pull this release and encrypted development ENV after the workflow succeeds.\n- Live deployment status is recorded on the VPS, not by this job.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
