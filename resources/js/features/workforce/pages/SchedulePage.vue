@@ -79,7 +79,7 @@ function onLeave(person, date) { return person.leave.some(period => period.from 
             <UiButton variant="secondary" :disabled="page >= data.roster.last_page" @click="page++">Next people</UiButton>
         </div>
         <ul class="workforce-legend"  aria-label="Assignment status legend">
-            <li><UiStatusBadge tone="success">Confirmed</UiStatusBadge></li><li><UiStatusBadge tone="warning">Freelancer asked</UiStatusBadge></li>
+            <li><UiStatusBadge tone="success">Confirmed</UiStatusBadge></li>
             <li><UiStatusBadge>On leave</UiStatusBadge></li><li><UiStatusBadge>Open slot</UiStatusBadge></li>
         </ul>
     </UiCard>

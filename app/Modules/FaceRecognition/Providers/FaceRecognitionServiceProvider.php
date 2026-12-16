@@ -84,7 +84,11 @@ final class FaceRecognitionServiceProvider extends ServiceProvider
             }
 
             if ($allowLocalFake && (! $enabled || $provider === 'fake')) {
-                return new FakeFaceRecognitionAdapter;
+                return new FakeFaceRecognitionAdapter(
+                    $enabled && $config->get('face_recognition.execution.mode') === 'fake-provider'
+                        ? $app->make(FaceCollectionRepository::class)
+                        : null,
+                );
             }
 
             if ((! $enabled && ! $cleanupOnly) || $provider === '' || $provider === 'fake') {

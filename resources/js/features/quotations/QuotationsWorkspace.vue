@@ -88,9 +88,6 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             Proposals, document revisions and reusable quotation templates.
         </p>
         <div class="admin-actions">
-            <UiButton v-if="!isList||isTemplates" variant="secondary" @click="go('/quotations')">
-                Back to Quotations
-            </UiButton>
             <UiButton v-if="!isTemplates&&can('view')" variant="secondary" @click="go('/quotations/templates')">
                 Templates
             </UiButton>

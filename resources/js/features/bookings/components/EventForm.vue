@@ -19,7 +19,7 @@ defineEmits(['submit', 'dirty', 'new-client']);
             <TextInput id="event-type" v-model="draft.event_type" label="Event type" maxlength="150"/><TextInput id="event-title" v-model="draft.title" label="Event title" placeholder="e.g. Aarav & Diya wedding" required maxlength="200" :disabled="busy" :error="fields.title?.[0]" />
         </UiCard>
         <UiCard>
-            <UiSectionHeader title="Client" description="Select an existing client from this studio. Creating an event does not create a login identity." />
+            <UiSectionHeader title="Client" />
             <slot name="client" /><UiButton v-if="canCreateClient" variant="secondary" @click="$emit('new-client')">New client</UiButton>
         </UiCard>
         <UiCard>

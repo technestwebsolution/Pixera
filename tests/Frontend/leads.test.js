@@ -22,8 +22,9 @@ test('Leads routes preserve the workspace and initial view loads at most two req
         ['/leads/12345678-1234-1234-1234-123456789abc',['12345678-1234-1234-1234-123456789abc']],
     ]){
         const calls=[];
-        await renderToString(createSSRApp(Page,{page,agency:{id:'fixture'},capabilities:['leads.view'],
+        const html = await renderToString(createSSRApp(Page,{page,agency:{id:'fixture'},capabilities:['leads.view','leads.create'],
             api:{leadsRequest:async endpoint=>{calls.push(endpoint);return {data:null};}}}));
+        assert.equal(html.replace(/<!--.*?-->/g, '').includes('>New lead</button>'), !page.includes('12345678'), page);
         assert.deepEqual(calls.map(path=>path.split('?')[0]),expected,page);
     }
 });
@@ -69,6 +70,11 @@ test('the lead form marks phone as required and explains empty lead sources',asy
     assert.match(html,/No active lead sources/);
     assert.match(html,/id="lead-name"/);
     assert.match(html,/id="lead-follow"/);
+    assert.doesNotMatch(html, /id="lead-follow-time"/);
+    const timed = await renderToString(createSSRApp(Form, {
+        options: {follow_up_time_enabled: true}, canFollow: true,
+    }));
+    assert.match(timed, /id="lead-follow-time"/);
 });
 
 test('mounted Leads state debounces search and preserves errors, duplicate review and failed stage state', async () => {

@@ -5,6 +5,7 @@ import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { createServer } from 'vite';
 import vue from '@vitejs/plugin-vue';
+import { createWorkspaceHistory, parentPage } from '../../resources/js/composables/workspaceHistory.js';
 
 let server;
 
@@ -45,6 +46,47 @@ test('the mobile navigation trigger is a keyboard-accessible button linked to th
     const html = await render('layouts/DashboardLayout.vue', { agencyName: 'Test studio' });
     assert.match(html, /<button[^>]+aria-label="Open navigation"[^>]+aria-expanded="false"[^>]+aria-controls="studio-sidebar"/);
     assert.match(html, /<aside id="studio-sidebar"/);
+});
+
+test('the workspace offers one Back button even when the page owns its heading', async () => {
+    for (const currentPath of ['/clients', '/dashboard', '/galleries/abc']) {
+        const html = await render('layouts/DashboardLayout.vue', {
+            currentPath, hidePageHeading: currentPath.startsWith('/galleries'), canGoBack: true,
+        });
+        const labels = [...html.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)]
+            .map(match => match[1].replace(/<[^>]+>/g, '').trim());
+        assert.equal(labels.filter(label => label === 'Back').length, 1, currentPath);
+    }
+});
+
+test('direct links return to an authorized parent or dashboard', () => {
+    const capabilities = ['dashboard.view', 'clients.view', 'projects.view', 'quotations.view', 'attendance.view'];
+    assert.equal(parentPage('/clients/abc?section=activity', capabilities), '/clients');
+    assert.equal(parentPage('/events/abc/crew', capabilities), '/events');
+    assert.equal(parentPage('/quotations/templates/new', capabilities), '/quotations/templates');
+    assert.equal(parentPage('/crew/attendance/month', capabilities), '/crew/attendance');
+    assert.equal(parentPage('/crew/attendance', capabilities), '/dashboard');
+    assert.equal(parentPage('/dashboard', capabilities), undefined);
+});
+
+test('Back ignores sign-in, cross-studio history and repeated search changes', () => {
+    const location = new URL('https://studio.test/login');
+    const entries = [];
+    const history = {
+        pushState(state, _, path) { this.state = state; entries.push(path); location.href = new URL(path, location); },
+        replaceState(state, _, path) { this.state = state; entries[entries.length - 1] = path; location.href = new URL(path, location); },
+        back() { entries.pop(); location.href = new URL(entries.at(-1), location); },
+    };
+    const navigation = createWorkspaceHistory({ location, history, scrollTo() {} });
+    navigation.record('/clients', 'one');
+    assert.equal(navigation.hasPrevious('one'), false);
+    navigation.record('/clients?search=studio', 'one');
+    navigation.record('/leads', 'one');
+    assert.equal(navigation.hasPrevious('two'), false);
+    navigation.back('one', '/dashboard', () => assert.fail('Expected previous workspace page'));
+    assert.deepEqual(entries, ['/clients?search=studio']);
+    navigation.back('two', '/dashboard', path => navigation.record(path, 'two'));
+    assert.deepEqual(entries, ['/dashboard']);
 });
 
 test('shared buttons expose supported variants and loading or disabled semantics', async () => {

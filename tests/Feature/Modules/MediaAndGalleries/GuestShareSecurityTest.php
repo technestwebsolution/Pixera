@@ -3,15 +3,18 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\Contracts\ProviderUsageRepository;
 use App\Modules\FaceRecognition\DTOs\FaceMatchCandidate;
 use App\Modules\FaceRecognition\DTOs\ProviderCollectionKey;
 use App\Modules\FaceRecognition\DTOs\ProviderPhotoInput;
+use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
 use App\Modules\FaceRecognition\Models\BiometricDeletionRecord;
 use App\Modules\FaceRecognition\Models\FaceAssetIndexState;
 use App\Modules\FaceRecognition\Models\FaceCollection;
 use App\Modules\FaceRecognition\Models\FaceProviderReference;
+use App\Modules\FaceRecognition\Services\GalleryFaceSearchService;
 use App\Modules\FaceRecognition\Services\Providers\FakeFaceRecognitionAdapter;
 use App\Modules\IdentityAndOrganizations\Actions\RegisterAgency;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
@@ -283,7 +286,31 @@ test('share links reject expired, revoked, rotated, cross-gallery, and download-
         ->assertForbidden();
 });
 
-test('share session enforces consent before personalized selfie search and supports consent withdrawal', function () {
+test('a fresh local fake worker only reuses the verified active collection generation', function () {
+    $key = new ProviderCollectionKey($this->agencyId, $this->galleryId, 1);
+    $ref = (new FakeFaceRecognitionAdapter)->ensureCollection($key);
+    $collections = app(FaceCollectionRepository::class);
+    $collection = $collections->createOrReuseActiveCollection(
+        $this->agencyId, $this->galleryId, 'fake', 'fake-default', $ref->externalCollectionId,
+    );
+    $worker = new FakeFaceRecognitionAdapter($collections);
+    $path = Storage::disk('local')->path("private-media/agencies/{$this->agencyId}/galleries/{$this->galleryId}/photo-1.jpg");
+    $photo = new ProviderPhotoInput(
+        $this->agencyId, $this->galleryId, (string) $this->asset->id, 1, $ref->externalCollectionId,
+        1, $path, 'image/jpeg', filesize($path),
+    );
+
+    expect(fn () => $worker->indexPhoto($ref, $photo, 'unverified'))->toThrow(FaceProviderException::class);
+    $collection->forceFill(['provider_verified_at' => now()])->save();
+    expect($worker->indexPhoto($ref, $photo, 'verified')->providerPhotoId)->toBe($photo->providerPhotoId);
+
+    $collection->forceFill(['index_generation' => 2])->save();
+    expect(fn () => $worker->indexPhoto($ref, $photo, 'stale'))->toThrow(FaceProviderException::class);
+    expect($worker->usageAndBalance()->totalCreditsUsed)->toBe(93);
+    Http::assertNothingSent();
+});
+
+test('share session enforces consent before personalized selfie search and supports consent withdrawal', function (bool $freshLocalProvider) {
     /** @var FakeFaceRecognitionAdapter $fakeAdapter */
     $fakeAdapter = app(FaceRecognitionProvider::class);
     $collectionRef = $fakeAdapter->ensureCollection(new ProviderCollectionKey(
@@ -326,6 +353,7 @@ test('share session enforces consent before personalized selfie search and suppo
         'status' => 'active',
         'deletion_phase' => 'not_deleting',
         'indexed_photo_count' => 1,
+        'provider_verified_at' => now(),
     ]);
     $state = FaceAssetIndexState::query()->create([
         'agency_id' => $this->agencyId,
@@ -375,6 +403,19 @@ test('share session enforces consent before personalized selfie search and suppo
         ),
     ]);
 
+    if ($freshLocalProvider) {
+        // The guest HTTP request starts without the indexing worker's in-memory collections or seeded matches.
+        config(['face_recognition.allow_local_fake' => true]);
+        $this->app->forgetInstance(GalleryFaceSearchService::class);
+        $this->app->forgetInstance(FaceRecognitionProvider::class);
+        $this->app->detectEnvironment(fn (): string => 'local');
+        try {
+            expect(app(FaceRecognitionProvider::class))->not->toBe($fakeAdapter);
+        } finally {
+            $this->app->detectEnvironment(fn (): string => 'testing');
+        }
+    }
+
     $this->flushSession();
     $this->app['auth']->forgetGuards();
 
@@ -410,8 +451,13 @@ test('share session enforces consent before personalized selfie search and suppo
     expect($search->status())->toBe(200, (string) $search->getContent());
 
     $sessionId = (string) $search->json('meta.search_session_id');
-    expect($sessionId)->not->toBe('')
-        ->and($search->json('data.0.asset_id'))->toBe((string) $this->asset->id);
+    expect($sessionId)->not->toBe('');
+    if ($freshLocalProvider) {
+        $search->assertJsonPath('meta.status', 'no_match')->assertJsonPath('data', []);
+        Http::assertNothingSent();
+    } else {
+        $search->assertJsonPath('data.0.asset_id', (string) $this->asset->id);
+    }
 
     $this->getJson("/api/v1/guest-shares/{$shareRef}/selfie-searches/{$sessionId}")
         ->assertOk();
@@ -423,7 +469,7 @@ test('share session enforces consent before personalized selfie search and suppo
 
     $this->getJson("/api/v1/guest-shares/{$shareRef}/selfie-searches/{$sessionId}")
         ->assertForbidden();
-});
+})->with(['seeded provider' => [false], 'fresh local fake provider' => [true]]);
 
 test('guest erasure after withdrawal leaves only an expiring same-session receipt and fences gallery access', function () {
     $issued = $this->withHeaders(['X-Pixera-Agency' => $this->agencyId])

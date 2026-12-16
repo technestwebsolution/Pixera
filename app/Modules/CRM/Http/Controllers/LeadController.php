@@ -24,7 +24,8 @@ final class LeadController
             'duplicates' => $this->records->duplicates($actor, $input),
             'summary' => $this->records->summary($actor),
             'show', 'activities' => $this->detail($actor, $request->route('lead'), $request),
-            'options' => app(LeadDirectory::class)->options($actor, (int) ($input['lookup_page'] ?? 1)),
+            'options' => app(LeadDirectory::class)->options($actor, (int) ($input['lookup_page'] ?? 1))
+                + ['follow_up_time_enabled' => $this->records->supportsFollowUpTime()],
             'followUps' => $this->records->followUps($actor, $input),
             'board' => $this->board($actor, $input, $request),
             default => $this->page($this->records->rows($actor, $input), $request),

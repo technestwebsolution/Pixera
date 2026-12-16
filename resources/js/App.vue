@@ -1,6 +1,7 @@
 <script setup>
 import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue';
 import LoginPage from './features/auth/pages/LoginPage.vue';
+import { createWorkspaceHistory, parentPage } from './composables/workspaceHistory.js';
 import RegisterPage from './features/auth/pages/RegisterPage.vue';
 import TenantAvailability from './components/layout/TenantAvailability.vue';
 import { computed, ref, reactive, watch } from 'vue';
@@ -81,10 +82,17 @@ if (driveReturnPath && (driveReturn.has('drive_status') || driveReturn.has('driv
     const query = driveReturn.toString();
     window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
 }
+const workspaceHistory = createWorkspaceHistory(window);
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
-    onNavigate: path => { if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path); window.scrollTo(0, 0); } });
+    onNavigate: path => workspaceHistory.record(path, dashboard.value?.agency?.id) });
 const { page, user, dashboard, checking, busy, notice, error, logoutFailed,
     authenticated, logout, navigate, registered } = session;
+const fallback = computed(() => parentPage(page.value, dashboard.value?.capabilities || []));
+function back() {
+    if (dirty.value && !window.confirm('Discard unsaved changes?')) return;
+    dirty.value = false;
+    workspaceHistory.back(dashboard.value?.agency.id, fallback.value, navigate);
+}
 const eventsPath = computed(() => /^\/(?:events|projects)(?:\/|\?|$)/.test(page.value));
 const quotationsPath = computed(() => /^\/quotations(?:\/|\?|$)/.test(page.value));
 const clientsPath = computed(() => /^\/clients(?:\/|\?|$)/.test(page.value));
@@ -145,6 +153,8 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             :user-label="dashboard.user.name"
             :capabilities="dashboard.capabilities || []"
             :current-path="page"
+            :can-go-back="!!fallback || workspaceHistory.hasPrevious(dashboard.agency.id)"
+            @back="back"
             :title="pageTitle"
             :hide-page-heading="Boolean(activeGalleryId) && (!dashboard.tenant || dashboard.tenant.status === 'ready')"
             :interactive="true"

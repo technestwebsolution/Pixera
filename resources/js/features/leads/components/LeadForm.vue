@@ -13,10 +13,10 @@ const original = JSON.stringify(form);
 const dirty = computed(() => JSON.stringify(form) !== original);
 watch(dirty, value => emit('dirty', value));
 function submit() {
-    const input = Object.fromEntries(keys.filter(key => key !== 'follow_up_date' || !props.initial?.id)
-        .map(key => [key, form[key] || null]));
+    const input = Object.fromEntries(keys.map(key => [key, form[key] || null]));
     if (!props.editableAssignment) delete input.assigned_membership_id;
     if (!props.canFollow || props.initial?.id) delete input.follow_up_date;
+    if (!input.follow_up_date || !props.options?.follow_up_time_enabled) delete input.follow_up_time;
     emit('submit', input);
 }
 </script>
@@ -45,7 +45,8 @@ function submit() {
             <h3 v-if="(!initial?.id && canFollow) || editableAssignment">Follow-up and assignment</h3>
             <div v-if="!initial?.id && canFollow" class="admin-grid">
                 <TextInput id="lead-follow" label="Next follow-up date" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
-                <TextInput id="lead-follow-time" label="Follow-up time" type="time" v-model="form.follow_up_time" :error="fields?.follow_up_time?.[0]" />
+                <TextInput v-if="options?.follow_up_time_enabled" id="lead-follow-time" label="Follow-up time" type="time"
+                    v-model="form.follow_up_time" :disabled="!form.follow_up_date" :error="fields?.follow_up_time?.[0]" />
             </div>
             <UiSelect v-if="editableAssignment" id="lead-member" label="Assigned member" v-model="form.assigned_membership_id" :error="fields?.assigned_membership_id?.[0]">
                 <option value="">Unassigned</option>

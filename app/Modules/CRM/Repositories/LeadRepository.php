@@ -21,6 +21,11 @@ final class LeadRepository implements LeadReads
         return CarbonImmutable::now($this->directory->profile($actor)['timezone'] ?? 'UTC')->toDateString();
     }
 
+    public function supportsFollowUpTime(): bool
+    {
+        return ! config('tenancy.enabled') || config('tenancy.schema_version') >= 6;
+    }
+
     public function query(MemberContext $actor): Builder
     {
         return DB::table('crm_leads as l')->where('l.agency_id', $actor->agencyReference);
@@ -34,7 +39,8 @@ final class LeadRepository implements LeadReads
             'l.id', 'l.name', 'l.phone', 'l.email', 'l.event_name', 'l.event_date', 'l.value_minor', 'l.currency',
             'l.source_id', 'l.source_name', 'l.assigned_membership_id', 'l.assigned_name', 'l.stage',
             'l.archived_at', 'l.revision', 'l.created_at', 'l.updated_at',
-            'f.due_date as follow_date', 'f.due_time as follow_time', 'f.id as follow_id',
+            'f.due_date as follow_date', 'f.id as follow_id',
+            ...($this->supportsFollowUpTime() ? ['f.due_time as follow_time'] : []),
         ]);
         if (config('clients.enabled')) {
             $query->addSelect('l.client_id');
@@ -67,6 +73,27 @@ final class LeadRepository implements LeadReads
         }
 
         return $query;
+    }
+
+    public function clientOptions(MemberContext $actor, array $filters): array
+    {
+        $query = $this->query($actor)->whereNull('l.archived_at')->whereNull('l.client_id');
+        if (isset($filters['lead_id'])) {
+            $query->where('l.id', $filters['lead_id']);
+        }
+        if (isset($filters['search'])) {
+            $search = '%'.mb_strtolower(trim($filters['search'])).'%';
+            $query->where(function (Builder $group) use ($search): void {
+                $group->whereRaw('LOWER(l.name) LIKE ?', [$search])
+                    ->orWhere('l.phone', 'like', $search)
+                    ->orWhereRaw('LOWER(l.email) LIKE ?', [$search]);
+            });
+        }
+
+        $page = $query->orderByDesc('l.created_at')->orderBy('l.id')
+            ->paginate(15, ['id', 'name', 'phone', 'email', 'notes', 'revision'], 'page', $filters['page'] ?? 1);
+
+        return array_intersect_key($page->toArray(), array_flip(['data', 'total', 'current_page', 'last_page', 'per_page']));
     }
 
     public function rows(MemberContext $actor, array $filters): array
@@ -144,7 +171,10 @@ final class LeadRepository implements LeadReads
             'activities' => DB::table('crm_lead_activities')->where('agency_id', $actor->agencyReference)->where('lead_id', $id)
                 ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, ['id', 'actor_name', 'event', 'message', 'created_at'])->toArray(),
             'follow_ups' => DB::table('crm_lead_follow_ups')->where('agency_id', $actor->agencyReference)->where('lead_id', $id)
-                ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, ['id', 'due_date', 'due_time', 'status', 'completion_note', 'created_at', 'finished_at'], 'follow_page')->toArray()];
+                ->orderByDesc('created_at')->orderByDesc('id')->paginate(25, [
+                    'id', 'due_date', ...($this->supportsFollowUpTime() ? ['due_time'] : []),
+                    'status', 'completion_note', 'created_at', 'finished_at',
+                ], 'follow_page')->toArray()];
     }
 
     public function followUps(MemberContext $actor, array $filters): array
@@ -160,7 +190,9 @@ final class LeadRepository implements LeadReads
         }
 
         return $query->orderBy('f.due_date')->orderBy('f.id')->paginate(20, [
-            'l.id', 'l.name', 'l.stage', 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date', 'f.due_time as follow_time', 'f.status', 'f.completion_note',
+            'l.id', 'l.name', 'l.stage', 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date',
+            ...($this->supportsFollowUpTime() ? ['f.due_time as follow_time'] : []),
+            'f.status', 'f.completion_note',
         ])->toArray();
     }
 }

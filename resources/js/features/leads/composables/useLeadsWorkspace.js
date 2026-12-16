@@ -88,7 +88,7 @@ async function saveForm(input, reviewed = false) {
 }
 function openAction(operation, lead, followId = null, stage = '') {
     conversion.value = {}; action.value = operation; actionLead.value = lead; actionFollow.value = followId;
-    actionStage.value = stage || lead.stage; actionReason.value = ''; actionDate.value = lead.follow_date || ''; actionTime.value = lead.follow_time || '';
+    actionStage.value = stage || lead.stage; actionReason.value = ''; actionDate.value = lead.follow_date || ''; actionTime.value = lead.follow_time?.slice(0, 5) || '';
     fields.value = {}; error.value = '';
 }
 async function commitAction() {

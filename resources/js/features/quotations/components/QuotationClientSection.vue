@@ -1,12 +1,10 @@
 <script setup>
 import {ref} from 'vue';
 import ClientPicker from '../../clients/components/ClientPicker.vue';
-import ClientForm from '../../clients/components/ClientForm.vue';
-import UiDrawer from '../../../components/ui/UiDrawer.vue';
+import NewClientDrawer from '../../clients/components/NewClientDrawer.vue';
+import { canCreateClient } from '../../clients/clientConversion.js';
 import UiButton from '../../../components/ui/UiButton.vue';
-import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
-import {leadRequestKey} from '../../leads/format.js';
 const props=defineProps({
         definition:Object,
         api:Object,
@@ -19,41 +17,13 @@ const props=defineProps({
         quoteErrors:{type:Object,default:()=>({})}
     });
 const emit=defineEmits(['client','dirty']);
-const choice=ref({client_id:props.clientId||''}),drawer=ref(false),busy=ref(false),error=ref(''),fields=ref({}),dirty=ref(false);
-let key;
-function open(){
-    key=leadRequestKey();
-    drawer.value=true;
-    dirty.value=false;
-}
-function close(){
-    if(busy.value||(dirty.value&&!window.confirm('Discard unsaved client changes?')))return;
-    drawer.value=false;
-}
-async function save(input){
-    if(busy.value)return;
-    busy.value=true;
-    try{
-        const query=new URLSearchParams(Object.fromEntries(['phone','email'].filter(k=>input[k]).map(k=>[k,k==='email'?input[k].toLowerCase():input[k].replace(/[ ().-]/g,'')])));
-        const matches=await props.api.clientsRequest('duplicates?'+query,'GET',undefined,props.agency);
-        const reviewed=!matches.data.length||window.confirm('Matching clients exist: '+matches.data.map(r=>r.name).join(', ')+'. Confirm a separate client?');
-        if(!reviewed)return;
-        const response=await props.api.clientsRequest('','POST',{
-                ...input,
-                request_key:key,
-                duplicate_reviewed:!!matches.data.length
-            },props.agency);
-        choice.value={client_id:response.data.id};
-        emit('client',response.data.id);
-        drawer.value=false;
-    }
-    catch(e){
-        error.value=e.message;
-        fields.value=e.fields||{};
-    }
-    finally{
-        busy.value=false;
-    }
+const choice = ref({ client_id: props.clientId || '' });
+const drawer = ref(false);
+function created(client) {
+    choice.value = { client_id: client.id };
+    emit('client', client.id);
+    emit('dirty', true);
+    drawer.value = false;
 }
 </script>
 <template>
@@ -67,7 +37,7 @@ async function save(input){
         {{contact.phone}}
         {{contact.email}}
     </p>
-    <UiButton v-if="capabilities.includes('clients.view')&&capabilities.includes('clients.create')" variant="secondary" @click="open">
+    <UiButton v-if="canCreateClient(capabilities)" variant="secondary" @click="drawer=true">
         Create new client
     </UiButton>
     <p v-if="!capabilities.includes('clients.view')" class="workforce-muted">Client selection requires Clients view permission. An authorized Lead can be used through its Create quotation action.</p><p v-if="leadId">
@@ -82,18 +52,8 @@ async function save(input){
     </div>
     <TextInput id="quote-validity" :error="quoteErrors['definition.valid_until']?.[0]" label="Valid until" v-model="definition.valid_until" type="date"/>
     <TextInput id="quote-location" :error="quoteErrors['definition.location']?.[0]" label="Event location" v-model="definition.location" maxlength="250"/>
-    <UiDrawer :open="drawer" title="New client" :busy="busy" @close="close">
-        <UiRequestState :error="error"/>
-        <ClientForm :initial="clientSuggestion" v-if="drawer" :fields="fields" :busy="busy" @dirty="dirty=$event;emit('dirty',true)" @submit="save"/>
-        <template #footer>
-            <UiButton variant="secondary" @click="close">
-                Cancel
-            </UiButton>
-            <UiButton form="client-form" type="submit" :loading="busy">
-                Save client
-            </UiButton>
-        </template>
-    </UiDrawer>
+    <NewClientDrawer v-if="drawer" :api="api" :agency="agency" :lead-id="leadId" :suggestion="clientSuggestion"
+        @close="drawer=false" @created="created" />
 </div>
 </template>
 

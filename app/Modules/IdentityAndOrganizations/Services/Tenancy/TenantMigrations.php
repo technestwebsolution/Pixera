@@ -56,7 +56,13 @@ final class TenantMigrations
 
     private function upgrade(PDO $connection, object $tenant): void
     {
-        foreach ([2 => ['0002_payments.php', TableOwnership::PAYMENTS], 3 => ['0003_cashbook.php', TableOwnership::CASHBOOK], 4 => ['0004_tasks.php', TableOwnership::TASKS], 5 => ['0005_gallery_media.php', TableOwnership::MEDIA]] as $version => [$file, $tables]) {
+        foreach ([
+            2 => ['0002_payments.php', TableOwnership::PAYMENTS],
+            3 => ['0003_cashbook.php', TableOwnership::CASHBOOK],
+            4 => ['0004_tasks.php', TableOwnership::TASKS],
+            5 => ['0005_gallery_media.php', TableOwnership::MEDIA],
+            6 => ['0006_lead_follow_up_time.php', []],
+        ] as $version => [$file, $tables]) {
             if (config('tenancy.schema_version') < $version) {
                 break;
             }

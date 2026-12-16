@@ -791,11 +791,11 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
                         searchSessionId: (string) $session->id,
                         status: FaceSearchStatus::Cancelled,
                         reason: FaceSearchReason::NoMatch,
-                        usageStatus: 'not_reserved',
+                        usageStatus: 'not_charged',
                         timingMetrics: $timing,
                         claimToken: $claimToken,
                         claimGeneration: $claimGeneration,
-                        executionPhase: 'cancelled_before_reservation',
+                        executionPhase: 'cancelled',
                     );
                 } catch (BiometricAuthorizationException) {
                 }
@@ -846,11 +846,11 @@ final class GalleryFaceSearchService implements GalleryFaceSearch
                         searchSessionId: (string) $session->id,
                         status: FaceSearchStatus::Failed,
                         reason: FaceSearchReason::NoMatch,
-                        usageStatus: 'not_reserved',
+                        usageStatus: 'not_charged',
                         timingMetrics: $timing,
                         claimToken: $claimToken,
                         claimGeneration: $claimGeneration,
-                        executionPhase: 'failed_before_reservation',
+                        executionPhase: 'confirmed_uncharged_failure',
                     );
                 } catch (BiometricAuthorizationException) {
                 }

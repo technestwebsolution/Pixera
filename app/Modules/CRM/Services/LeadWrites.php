@@ -89,7 +89,7 @@ final class LeadWrites
             $this->activity($actor, $id, 'created');
             if (! empty($input['follow_up_date'])) {
                 $this->authorize($actor, 'leads.follow-ups.manage');
-                $this->newFollowUp($actor, $id, $input['follow_up_date'], $input['follow_up_time'] ?? null);
+                $this->newFollowUp($actor, $id, $input['follow_up_date'], $input['follow_up_time'] ?? null, 'follow_up_time');
             }
 
             return $id;
@@ -151,10 +151,23 @@ final class LeadWrites
             'outcome_at' => in_array($input['stage'], ['won', 'lost'], true) ? now('UTC') : null];
     }
 
-    private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null): void
+    /** @return array{due_time?: string|null} */
+    private function followUpTime(?string $time, string $field = 'due_time'): array
+    {
+        if ($this->records->supportsFollowUpTime()) {
+            return ['due_time' => $time];
+        }
+        if ($time !== null) {
+            throw ValidationException::withMessages([$field => 'This studio currently supports date-only follow-ups.']);
+        }
+
+        return [];
+    }
+
+    private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null, string $field = 'due_time'): void
     {
         DB::table('crm_lead_follow_ups')->insert(['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference,
-            'lead_id' => $id, 'due_date' => $date, 'due_time' => $time, 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
+            'lead_id' => $id, 'due_date' => $date, ...$this->followUpTime($time, $field), 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
         $this->activity($actor, $id, 'follow_up_scheduled');
     }
 
@@ -168,7 +181,7 @@ final class LeadWrites
             return;
         }
         abort_unless((clone $query)->where('id', $followId)->exists(), 404);
-        $changes = $operation === 'reschedule' ? ['due_date' => $input['due_date'], 'due_time' => $input['due_time'] ?? null]
+        $changes = $operation === 'reschedule' ? ['due_date' => $input['due_date'], ...$this->followUpTime($input['due_time'] ?? null)]
             : ['status' => $operation === 'complete' ? 'completed' : 'cancelled', 'completion_note' => $input['completion_note'] ?? null, 'finished_at' => now('UTC')];
         $query->where('id', $followId)->update($changes + ['updated_at' => now('UTC')]);
     }

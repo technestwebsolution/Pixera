@@ -121,7 +121,7 @@ test('Events navigation uses the canonical route only with the current capabilit
 });
 
  test('existing Events and Clients actions activate only with flags and fresh capabilities', () => {
- const capabilities = ['projects.view','projects.create','clients.view','clients.create'];
+ const capabilities = ['projects.view','projects.create','clients.view','clients.create','leads.view','leads.change-stage'];
  const actions = quickActions(capabilities, {bookingsEnabled:true, clientsEnabled:true});
  assert.deepEqual(actions.filter(action => action.available).map(action => action.path), ['/events?new=1','/clients?new=1']);
  assert.equal(onboardingSteps(true, capabilities, true)[1].path, '/events?new=1');

@@ -285,18 +285,32 @@ it('imports legacy rows with unchanged identifiers relationships and source reco
 });
 
 it('serves tenant API data without leaking registry secrets and denies stale-generation writes', function () {
-    [$actor, $tenant] = tenantTestAgency();
+    config(['tenancy.schema_version' => 4]);
+    [$actor] = tenantTestAgency();
+    [$other] = tenantTestAgency();
+    $context = app(TenantContext::class);
+    $context->select($other);
+    $foreign = app(LeadWrites::class)->create($other, ['name' => 'Other studio lead', 'phone' => '+15551234568', 'request_key' => (string) Str::uuid()]);
+    $context->clear();
     $this->withoutVite();
     $this->actingAs(User::findOrFail($actor->principalReference), 'web');
     $this->putJson('/api/v1/auth/agency-context', ['agency_id' => $actor->agencyReference])->assertOk();
     $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.workspace.tenant.status', 'ready')
         ->assertJsonMissingPath('data.workspace.tenant.database_name')->assertJsonMissingPath('data.workspace.tenant.secret_reference');
     $this->withHeaders(['X-Pixera-Agency' => $actor->agencyReference, 'X-Pixera-Tenant-Generation' => '0']);
-    $this->postJson('/api/v1/clients', ['name' => 'Synthetic stale request', 'request_key' => (string) Str::uuid()])->assertConflict();
+    $this->postJson('/api/v1/clients', ['lead_id' => (string) Str::uuid(), 'expected_revision' => 1, 'name' => 'Synthetic stale request', 'request_key' => (string) Str::uuid()])->assertConflict();
     $this->withHeader('X-Pixera-Tenant-Generation', '1');
-    $id = $this->postJson('/api/v1/clients', ['name' => 'Synthetic API client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+    $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', ['lead_id' => $foreign, 'expected_revision' => 1, 'name' => 'Foreign lead', 'request_key' => (string) Str::uuid()])->assertNotFound();
+    $input = ['name' => 'Synthetic API lead', 'phone' => '+15551234567', 'request_key' => (string) Str::uuid(), 'follow_up_date' => '2030-01-01'];
+    $this->postJson('/api/v1/leads', $input + ['follow_up_time' => '09:30'])->assertUnprocessable()->assertJsonValidationErrors('follow_up_time');
+    $lead = $this->postJson('/api/v1/leads', $input)->assertCreated()->assertJsonPath('data.lead.follow_date', '2030-01-01')->json('data.lead');
+    $this->getJson('/api/v1/leads/board')->assertOk();
+    $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonPath('data.data.0.id', $lead['id']);
+    $id = $this->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic API client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
     $this->getJson('/api/v1/clients/'.$id)->assertOk()->assertJsonPath('data.name', 'Synthetic API client');
-    $this->postJson('/api/v1/clients', ['name' => 'Synthetic forged connection', 'request_key' => (string) Str::uuid(), 'database_name' => 'pixera'])->assertUnprocessable();
+    $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic forged connection', 'request_key' => (string) Str::uuid(), 'database_name' => 'pixera'])->assertUnprocessable();
 });
 
 it('prevents simultaneous confirmed crew assignments from bypassing overlap checks', function () {
@@ -497,6 +511,7 @@ it('retains a retryable durable provisioning operation when queue publication fa
 });
 
 it('mounts canonical Events and serves real tenant Dashboard counts with the compatible API', function () {
+    config(['tenancy.schema_version' => 6]);
     [$actor] = tenantTestAgency();
     $this->withoutVite();
     $this->actingAs(User::findOrFail($actor->principalReference), 'web');
@@ -513,7 +528,9 @@ it('mounts canonical Events and serves real tenant Dashboard counts with the com
         ->assertJsonPath('data.revenue', null)->assertJsonPath('data.pending', null);
     $this->getJson('/api/v1/clients/summary')->assertOk()->assertJsonPath('data.total', 0);
 
-    $client = $this->postJson('/api/v1/clients', ['name' => 'Synthetic Dashboard client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+    $lead = $this->postJson('/api/v1/leads', ['name' => 'Synthetic Dashboard lead', 'phone' => '+15551234567', 'follow_up_date' => '2030-01-01', 'follow_up_time' => '09:30', 'request_key' => (string) Str::uuid()])
+        ->assertCreated()->assertJsonPath('data.lead.follow_time', '09:30:00')->json('data.lead');
+    $client = $this->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic Dashboard client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
     $this->travelTo(CarbonImmutable::parse('2030-01-15T12:00:00Z'));
     $event = $this->postJson('/api/v1/projects', ['title' => 'Synthetic Dashboard Event', 'client_id' => $client, 'request_key' => (string) Str::uuid(), 'shoots' => [
         ['title' => 'Synthetic morning shoot', 'starts_at' => '2030-01-15T09:00:00Z', 'ends_at' => '2030-01-15T10:00:00Z', 'timezone' => 'UTC'],

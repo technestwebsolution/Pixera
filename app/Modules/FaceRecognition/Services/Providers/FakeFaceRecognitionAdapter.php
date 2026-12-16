@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\FaceRecognition\Services\Providers;
 
+use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceRecognitionProvider;
 use App\Modules\FaceRecognition\DTOs\DeletionAck;
 use App\Modules\FaceRecognition\DTOs\DeletionStatusResult;
@@ -22,7 +23,7 @@ use App\Modules\FaceRecognition\Enums\DeletionPhase;
 use App\Modules\FaceRecognition\Enums\FaceSearchReason;
 use App\Modules\FaceRecognition\Exceptions\FaceProviderException;
 
-/** Deterministic in-memory provider fake for automated tests and authorized local demos; performs zero network I/O. */
+/** Deterministic test and local demo provider. Never contacts an external recognition service. */
 final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
 {
     /** @var array<string, ProviderCollectionRef> */
@@ -56,6 +57,8 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
     private int $operations = 0;
 
     public ?FaceProviderException $forcedFailure = null;
+
+    public function __construct(private readonly ?FaceCollectionRepository $localCollections = null) {}
 
     /** @param  list<FaceMatchCandidate>  $matches */
     public function seedSelfieOutcome(string $collectionId, string $subjectId, array $matches, FaceSearchReason $reason = FaceSearchReason::Matched): void
@@ -108,12 +111,31 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
         return $this->collections[$key->externalCollectionId] ?? null;
     }
 
+    /** A local HTTP request and its queue worker do not share the in-memory fake. */
+    private function assertCollectionAvailable(ProviderCollectionRef $collection, string $agencyId, string $galleryId): void
+    {
+        if (isset($this->collections[$collection->externalCollectionId])) {
+            return;
+        }
+
+        if ($this->localCollections === null || $collection->provider !== 'fake'
+            || $collection->providerAccountNamespace !== 'fake-default'
+            || $collection->agencyId !== $agencyId || $collection->galleryId !== $galleryId) {
+            throw FaceProviderException::notFound('Collection does not exist.');
+        }
+
+        $active = $this->localCollections->findActiveCollection($agencyId, $galleryId, 'fake', 'fake-default');
+        if ($active === null || $active->status !== 'active' || $active->deletion_phase !== 'not_deleting'
+            || $active->provider_verified_at === null || $active->external_collection_id !== $collection->externalCollectionId
+            || (int) $active->index_generation !== $collection->indexGeneration) {
+            throw FaceProviderException::notFound('Collection does not exist.');
+        }
+    }
+
     public function indexPhoto(ProviderCollectionRef $collection, ProviderPhotoInput $photo, string $idempotencyKey): IndexPhotoResult
     {
         $this->throwIfForcedFailure();
-        if (! isset($this->collections[$collection->externalCollectionId])) {
-            throw FaceProviderException::notFound('Collection does not exist.');
-        }
+        $this->assertCollectionAvailable($collection, $photo->agencyId, $photo->galleryId);
 
         $fingerprint = $collection->externalCollectionId.'|'.$photo->providerPhotoId;
         if (isset($this->idempotentIndexCalls[$idempotencyKey])) {
@@ -152,9 +174,7 @@ final class FakeFaceRecognitionAdapter implements FaceRecognitionProvider
         string $idempotencyKey,
     ): FaceSearchProviderResult {
         $this->throwIfForcedFailure();
-        if (! isset($this->collections[$collection->externalCollectionId])) {
-            throw FaceProviderException::notFound('Collection does not exist.');
-        }
+        $this->assertCollectionAvailable($collection, $selfie->agencyId, $selfie->galleryId);
         $this->chargeCredits(93);
 
         $key = $collection->externalCollectionId.'|'.$selfie->subjectId;

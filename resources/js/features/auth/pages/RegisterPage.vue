@@ -57,7 +57,7 @@ async function submit() {
                     <p v-if="message" class="error-callout" role="alert">{{ message }}</p>
                     <UiButton type="submit" :loading="busy" class="sign-in-button">{{ busy ? 'Creating your account…' : 'Create account' }}<AppIcon name="arrow" /></UiButton>
                 </form>
-                <p class="auth-navigation">Already have an account? <a href="/login" @click.prevent="emit('navigate', '/login')">Sign in</a></p>
+                <p class="auth-navigation"><a href="/login" @click.prevent="emit('navigate', '/login')">Back to sign in</a></p>
             </div>
         </section>
     </main>

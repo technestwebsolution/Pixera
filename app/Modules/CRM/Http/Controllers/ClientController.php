@@ -3,6 +3,7 @@
 namespace App\Modules\CRM\Http\Controllers;
 
 use App\Modules\CRM\Contracts\ClientReads;
+use App\Modules\CRM\Contracts\LeadReads;
 use App\Modules\CRM\Http\Requests\ClientRequest;
 use App\Modules\CRM\Http\Resources\ClientResource;
 use App\Modules\CRM\Services\ClientWrites;
@@ -53,20 +54,30 @@ final class ClientController
         return $this->records->leads($actor, $id, $input['page'] ?? 1);
     }
 
-    public function write(ClientRequest $request): JsonResponse
+    public function leadOptions(ClientRequest $request, LeadReads $leads): JsonResponse
+    {
+        $actor = $request->attributes->get(MemberContext::class);
+        abort_unless(config('leads.enabled'), 404);
+        $this->writes->authorize($actor, 'clients.create');
+        $this->writes->authorize($actor, 'leads.view');
+        $this->writes->authorize($actor, 'leads.change-stage');
+
+        return response()->json(['data' => $leads->clientOptions($actor, $request->validated())]);
+    }
+
+    public function write(ClientRequest $request, ConvertLeadToClient $conversion): JsonResponse
     {
         $actor = $request->attributes->get(MemberContext::class);
         $operation = $request->route('operation');
         $input = $request->validated();
         if ($operation === 'convert') {
-            $row = app(ConvertLeadToClient::class)->execute($actor, $request->route('lead'), $input);
+            $row = $conversion->execute($actor, $request->route('lead'), $input);
+        } elseif ($operation === 'create') {
+            $row = $conversion->create($actor, $input);
         } else {
             $id = $request->route('client');
-            if ($operation === 'create') {
-                $id = $this->writes->create($actor, $input);
-            } else {
-                $this->writes->mutate($actor, $id, $operation, $input);
-            }$row = $this->records->find($actor, $id);
+            $this->writes->mutate($actor, $id, $operation, $input);
+            $row = $this->records->find($actor, $id);
         }
 
         return response()->json(['data' => (new ClientResource($row))->resolve($request)], $operation === 'create' ? 201 : 200);

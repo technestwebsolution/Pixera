@@ -10,7 +10,11 @@ interface LeadReads
 {
     public function today(MemberContext $actor): string;
 
+    public function supportsFollowUpTime(): bool;
+
     public function rows(MemberContext $actor, array $filters): array;
+
+    public function clientOptions(MemberContext $actor, array $filters): array;
 
     public function board(MemberContext $actor, array $filters): array;
 

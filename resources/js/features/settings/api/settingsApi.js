@@ -19,14 +19,6 @@ export function createSettingsApi(identityApi, { enabled = false, agency } = {})
         saveNotifications: (input, scope) => request('notifications', 'PATCH', input, 'json', scope),
         watermark: scope => request('watermark', 'GET', undefined, 'json', scope),
         saveWatermark: (input, scope) => request('watermark', 'PATCH', input, 'json', scope),
-        uploadCover: (file, revision) => {
-            const form = new FormData();
-            form.append('cover', file);
-            form.append('expected_revision', String(revision));
-            return request('studio/cover', 'POST', form);
-        },
-        removeCover: revision => request('studio/cover', 'DELETE', { expected_revision: revision }),
-        cover: () => request('studio/cover', 'GET', undefined, 'blob'),
         list: (category, filters) => request(listPath(category, filters)),
         saveItem: (category, input, id = null) => {
             if (!masterListCategories.includes(category)) throw new IdentityApiError(400, 'Unsupported list category.');

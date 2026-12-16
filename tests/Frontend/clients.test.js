@@ -5,8 +5,25 @@ import {createSSRApp,createRenderer,reactive,nextTick} from 'vue';import {render
 import {visibleStudioNavigation,isStudioRouteActive} from '../../resources/js/components/layout/studioNavigation.js';
 import {useIdentitySession} from '../../resources/js/composables/useIdentitySession.js';
 import {createIdentityApi} from '../../resources/js/services/identityApi.js';
+import { canCreateClient, clientContact, clientInput } from '../../resources/js/features/clients/clientConversion.js';
 let server;before(async()=>{server=await createServer({configFile:false,plugins:[vue()],appType:'custom',server:{middlewareMode:true,hmr:false,ws:false,watch:{ignored:['**/*']}},logLevel:'error'});});after(async()=>server?.close());
 const id='12345678-1234-4234-8234-123456789abc';
+test('client creation requires an eligible lead and preserves its revision through contact edits', () => {
+    const lead = { id, revision: 7, name: 'Synthetic', phone: '+15551234567', notes: 'Enquiry', stage: 'new' };
+    const draft = clientContact(lead);
+    assert.deepEqual(draft, {name: 'Synthetic', phone: '+15551234567', email: '', city: '', notes: 'Enquiry'});
+    draft.name = ' Edited ';
+    assert.equal(clientInput(draft, null, null), null);
+    assert.equal(clientInput(draft, null, {id}), null);
+    const contact = { name: 'Edited', phone: '+15551234567', email: null, city: null, notes: 'Enquiry' };
+    assert.deepEqual(clientInput(draft, null, lead), { ...contact, lead_id: id, expected_revision: 7 });
+    assert.deepEqual(clientInput(draft, {id}, null), contact);
+});
+test('lead conversion is only available with both client and lead permissions', () => {
+    const permissions = ['clients.view', 'clients.create', 'leads.view', 'leads.change-stage'];
+    assert.equal(canCreateClient(permissions), true);
+    for (const missing of permissions) assert.equal(canCreateClient(permissions.filter(p => p !== missing)), false);
+});
 test('Clients sidebar and session navigation preserve their actual mounted workspace',async()=>{
  const item=visibleStudioNavigation(['clients.view']).flatMap(g=>g.items).find(x=>x.label==='Clients');assert.equal(item.path,'/clients');assert.equal(isStudioRouteActive(item,'/clients/'+id),true);assert.equal(isStudioRouteActive(item,'/leads'),false);
  let calls=0;const s=useIdentitySession({enabled:true,initialPath:'/clients',api:{me:async()=>{calls++;return {data:{user:{id:1},context:{agency_id:'fixture'},workspace:{agency:{id:'fixture'},capabilities:['clients.view'],onboarding:{}}}};}}});await s.restore();s.navigate('/clients/'+id+'?section=activity');assert.equal(s.page.value,'/clients/'+id+'?section=activity');assert.equal(calls,1);
@@ -29,10 +46,10 @@ test('profile sections preserve explicit unavailable integrations',async()=>{
 function mount(props){let state;const previous=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){},confirm:()=>false};const renderer=createRenderer({createElement:()=>({}),createText:()=>({}),createComment:()=>({}),insert(){},remove(){},setText(){},setElementText(){},parentNode:()=>null,nextSibling:()=>null,patchProp(){}});return import('../../resources/js/features/clients/composables/useClientsWorkspace.js').then(({useClientsWorkspace})=>{const events=[];const app=renderer.createApp({setup(){state=useClientsWorkspace(props,(...args)=>events.push(args));return()=>null;}});app.mount({});return{state,events,dispose(){app.unmount();globalThis.window=previous;}};});}
 const settle=()=>new Promise(r=>setTimeout(r,0));
 test('mounted Clients state preserves failed form, duplicate review and successful updates',async()=>{
- let fail=true;const writes=[];const props=reactive({page:'/clients',agency:{id:'fixture'},capabilities:['clients.view','clients.create'],api:{clientsRequest:async(path,method,body)=>{
+ let fail=true;const writes=[];const props=reactive({page:'/clients',agency:{id:'fixture'},capabilities:['clients.view','clients.create','leads.view','leads.change-stage'],api:{clientsRequest:async(path,method,body)=>{
  if(method==='POST'){writes.push(body);if(fail)throw Object.assign(new Error('Invalid'),{fields:{name:['Invalid name']}});return {data:{id}};}
  if(path.startsWith('duplicates'))return {data:[{id,name:'Matching'}]};return{data:path==='summary'?{total:1,active:1,archived:0}:{data:[],total:0}};
- }}});const {state:s,events,dispose}=await mount(props);try{await settle();await s.openForm();assert.equal(s.drawer.value,true);s.changed(true);s.closeForm();assert.equal(s.drawer.value,true);await s.save({name:'New'});assert.equal(s.matches.value.length,1);assert.equal(writes.length,0);await s.save({name:'New'},true);assert.equal(s.drawer.value,true);assert.equal(s.fields.value.name[0],'Invalid name');fail=false;await s.save({name:'New'},true);assert.equal(s.drawer.value,false);assert.equal(writes[0].request_key,writes[1].request_key);assert.equal(events.at(-1)[0],'dirty');}finally{dispose();}
+ }}});const {state:s,events,dispose}=await mount(props);try{await settle();await s.openForm();assert.equal(s.drawer.value,true);s.changed(true);s.closeForm();assert.equal(s.drawer.value,true);await s.save({name:'New',phone:'+15551234567',lead_id:id,expected_revision:2});assert.equal(s.matches.value.length,1);assert.equal(writes.length,0);await s.save({name:'New',phone:'+15551234567',lead_id:id,expected_revision:2},true);assert.equal(s.drawer.value,true);assert.equal(s.fields.value.name[0],'Invalid name');fail=false;await s.save({name:'New',phone:'+15551234567',lead_id:id,expected_revision:2},true);assert.equal(s.drawer.value,false);assert.equal(writes[0].request_key,writes[1].request_key);assert.equal(writes[1].lead_id,id);assert.equal(writes[1].expected_revision,2);assert.equal(events.at(-1)[0],'dirty');}finally{dispose();}
 });
 test('stale client profile responses never replace the selected profile',async()=>{
  let release;const props=reactive({page:'/clients/'+id,agency:{id:'fixture'},capabilities:['clients.view'],api:{clientsRequest:async path=>path===id?new Promise(r=>release=r):{data:{id:'other',name:'Selected'}}}});const{state:s,dispose}=await mount(props);try{props.page='/clients/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';await nextTick();await settle();release({data:{id,name:'Stale'}});await settle();assert.equal(s.client.value.name,'Selected');}finally{dispose();}
@@ -47,7 +64,7 @@ test('Clients transport preserves agency binding and CSRF',async()=>{
 
 test('Dashboard Add Client opens its authorized form without forwarding UI query parameters to the API', async () => {
  const calls=[];
- const props=reactive({page:'/clients?new=1&search=Synthetic&status=active',agency:{id:'fixture'},capabilities:['clients.view','clients.create'],api:{clientsRequest:async(path,method)=>{calls.push([path,method]);return {data:{data:[],total:0}};}}});
+ const props=reactive({page:'/clients?new=1&search=Synthetic&status=active',agency:{id:'fixture'},capabilities:['clients.view','clients.create','leads.view','leads.change-stage'],api:{clientsRequest:async(path,method)=>{calls.push([path,method]);return {data:{data:[],total:0}};}}});
  const {state,events,dispose}=await mount(props);
  try {
   await settle();

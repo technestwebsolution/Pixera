@@ -20,7 +20,7 @@ defineProps({definition:Object});
         </option>
     </UiSelect>
     <p class="workforce-muted">
-        Private studio logo and cover are snapshotted when issued. Edit the originals through Studio Settings.
+        The studio logo is saved with the quotation when issued. Manage your logo in Studio Settings.
     </p>
 </div>
 </template>

@@ -15,10 +15,11 @@ const props = defineProps({
     currentPath: { type: String, default: '/dashboard' },
     title: { type: String, default: 'Dashboard' },
     hidePageHeading: Boolean,
+    canGoBack: Boolean,
     interactive: Boolean,
     working: Boolean,
 });
-const emit = defineEmits(['logout', 'navigate']);
+const emit = defineEmits(['logout', 'navigate', 'back']);
 const mobileOpen = ref(false);
 const sidebar = ref(null);
 const menuButton = ref(null);
@@ -89,7 +90,12 @@ onBeforeUnmount(() => {
                 </UiButton>
                 <span>{{agencyName}}</span>
             </header>
-            <UiPageHeader v-if="currentPath !== '/dashboard' && !hidePageHeading" :eyebrow="agencyName" :title="title" />
+            <div v-if="currentPath !== '/dashboard' && !hidePageHeading || canGoBack" class="studio-page-heading studio-route-heading">
+                <UiButton variant="outline" class="studio-back" :disabled="working || !canGoBack" @click="emit('back')">
+                    <AppIcon name="back" />Back
+                </UiButton>
+                <UiPageHeader v-if="currentPath !== '/dashboard' && !hidePageHeading" :eyebrow="agencyName" :title="title" />
+            </div>
             <main id="studio-main-content" class="studio-content">
                 <slot/>
             </main>

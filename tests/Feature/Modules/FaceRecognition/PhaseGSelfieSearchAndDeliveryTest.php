@@ -661,6 +661,34 @@ test('separate documented detection charges once and rejects no-face, low-qualit
         ->and(FaceProviderUsageLog::where('agency_id', $fixture['agencyId'])->where('operation_type', 'search_selfie')->where('idempotency_key', 'like', '%-detect')->where('usage_state', 'ambiguous')->count())->toBe(2);
 });
 
+test('an exhausted selfie quota returns 403 and closes the claim without charging or dispatching', function () {
+    phaseGEnableSightRadarMode();
+    $fixture = phaseGSeedIndexedGallery(assetCount: 1);
+    $context = app(GalleryAccess::class)->authorizeByCapabilityToken(
+        $fixture['agencyId'], (string) $fixture['gallery']->id, $fixture['capability'], GalleryAccessMode::Personalized,
+    );
+    app(ConsentLifecycle::class)->grantConsent($context, 'v1.0-draft');
+    $quota = AgencyFaceQuota::query()->where('agency_id', $fixture['agencyId'])->firstOrFail();
+    $quota->update(['monthly_search_used' => $quota->monthly_search_limit]);
+    Http::fake();
+
+    $this->withHeaders(['X-Pixera-Gallery-Token' => $fixture['capability']])
+        ->post('/api/v1/gallery-access/'.$fixture['gallery']->id.'/selfie-searches', [
+            'agency_id' => $fixture['agencyId'],
+            'idempotency_key' => 'exhausted-quota',
+            'selfie' => UploadedFile::fake()->createWithContent('selfie.jpg', phaseGSyntheticJpegBytes()),
+        ])->assertForbidden()->assertJsonPath('message', 'Agency monthly face-search quota exceeded.');
+
+    $session = FaceSearchSession::query()->where('agency_id', $fixture['agencyId'])->sole();
+    expect($session->status)->toBe('cancelled')
+        ->and($session->execution_phase)->toBe('cancelled')
+        ->and($session->usage_status)->toBe('not_charged')
+        ->and($session->execution_claim_token)->toBeNull()
+        ->and($session->execution_lease_expires_at)->toBeNull()
+        ->and($quota->fresh()->monthly_credit_used)->toBe($quota->monthly_credit_used);
+    Http::assertNothingSent();
+});
+
 test('selfie search is blocked before usage reservation when no searchable face indexes exist', function () {
     phaseGEnableSightRadarMode();
     $fixture = phaseGSeedIndexedGallery(assetCount: 1);

@@ -29,7 +29,7 @@ const { conversion, data, summary, loading, error, fields, saving, options, draw
 <template>
     <div class="leads-workspace">
         <header class="workforce-toolbar"><p>Manage enquiries, pipeline stages and follow-ups.</p>
-            <UiButton v-if="can('create')" @click="openForm()">New lead</UiButton>
+            <UiButton v-if="!detail && !(drawer && editing) && can('create')" @click="openForm()">New lead</UiButton>
         </header>
         <nav class="workforce-tabs" aria-label="Leads navigation">
             <UiPageLink href="/leads" :active="!follows && !detail" @navigate="emit('navigate', $event)">Pipeline</UiPageLink>
@@ -93,7 +93,10 @@ const { conversion, data, summary, loading, error, fields, saving, options, draw
             <form id="lead-action-form" class="settings-form" @submit.prevent="commitAction">
                 <UiSelect v-if="action === 'stage'" id="lead-next-stage" label="Stage" v-model="actionStage"><option v-for="stage in stages" :key="stage" :value="stage">{{ label(stage) }}</option></UiSelect>
                 <ClientPicker v-if="action === 'stage' && actionStage === 'won' && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
-                <div v-if="['schedule','reschedule'].includes(action)" class="admin-grid"><TextInput id="follow-date" label="Follow-up date" type="date" v-model="actionDate" required /><TextInput id="follow-time" label="Follow-up time" type="time" v-model="actionTime" /></div>
+                <div v-if="['schedule','reschedule'].includes(action)" class="admin-grid">
+                    <TextInput id="follow-date" label="Follow-up date" type="date" v-model="actionDate" required />
+                    <TextInput v-if="Object.hasOwn(actionLead, 'follow_time')" id="follow-time" label="Follow-up time" type="time" v-model="actionTime" />
+                </div>
                 <ClientPicker v-if="action === 'convert' && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
                 <UiTextarea v-if="['stage','note','complete','cancel'].includes(action)" id="lead-action-message" :label="action === 'note' ? 'Note' : 'Reason / completion notes'" v-model="actionReason"
                     :required="action === 'note' || (action === 'stage' && (actionStage === 'lost' || ['won','lost'].includes(actionLead?.stage)))" :maxlength="action === 'note' ? 10000 : 2000" />

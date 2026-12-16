@@ -1,5 +1,4 @@
 <script setup>
-import BookingLookup from './BookingLookup.vue';
 import {shootOccupiesDay} from '../bookingPresentation.js';
 import {ref,computed,watch,onBeforeUnmount} from 'vue';
 import TextInput from '../../../components/ui/TextInput.vue';
@@ -9,7 +8,7 @@ import UiCard from '../../../components/ui/UiCard.vue';
 import UiPageLink from '../../../components/ui/UiPageLink.vue';
 import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
-const props=defineProps({api:Object,agency:Object,canManageCrew:Boolean,canCreate:Boolean});defineEmits(['navigate']);
+const props=defineProps({api:Object,agency:Object,canCreate:Boolean});defineEmits(['navigate']);
 const date=ref(new Intl.DateTimeFormat('en-CA',{timeZone:props.agency.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:props.agency.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const mode=ref('month'),data=ref(null),error=ref(''),loading=ref(false);let generation=0,controller;

@@ -1,3 +1,4 @@
+import { canCreateClient } from '../clients/clientConversion.js';
 export const summaryMetrics = [
     { key: 'shoots', title: 'Total Shoots', icon: 'camera' },
     { key: 'clients', title: 'Total Clients', icon: 'people' },
@@ -67,7 +68,7 @@ export function quickActions(capabilities = [], { bookingsEnabled = false, clien
     return [
         { label: 'Add Shoot', icon: 'camera', path: '/events?new=1', permission: 'projects.create', enabled: bookingsEnabled && capabilities.includes('projects.view') },
         { label: 'Upload Photos', icon: 'upload' },
-        { label: 'Add Client', icon: 'people', path: '/clients?new=1', permission: 'clients.create', enabled: clientsEnabled && capabilities.includes('clients.view') },
+        { label: 'Add Client', icon: 'people', path: '/clients?new=1', permission: 'clients.create', enabled: clientsEnabled && canCreateClient(capabilities) },
         { label: 'Invite Member', icon: 'mail', path: '/employees/invitations', permission: 'employees.invite' },
         { label: 'Roles & Permissions', icon: 'shield', path: '/roles', permission: 'roles.view' },
         { label: 'Studio Settings', icon: 'settings', path: '/settings/agency', permission: 'agency.settings.view' },

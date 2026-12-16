@@ -1,5 +1,7 @@
 <script setup>
 import {computed,ref,reactive,onMounted,onBeforeUnmount,watch,nextTick} from 'vue';
+import AppIcon from '../../components/ui/AppIcon.vue';
+import { createWorkspaceHistory } from '../../composables/workspaceHistory.js';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiCard from '../../components/ui/UiCard.vue';
 import TextInput from '../../components/ui/TextInput.vue';
@@ -10,7 +12,10 @@ import {createPlatformApi,platformNavigation,platformMetricLabels} from './platf
 import {usePlatformConsole} from './usePlatformConsole.js';
 const enabled=document.getElementById('app').dataset.platformEnabled==='true';
 const api=createPlatformApi({enabled});
-const state=usePlatformConsole({api,enabled,initialPath:window.location.pathname,onNavigate:path=>{if(window.location.pathname!==path)window.history.pushState(null,'',path);}});
+const platformHistory = createWorkspaceHistory(window, path => path.startsWith('/platform/') && path !== '/platform/login');
+const state = usePlatformConsole({ api, enabled, initialPath: window.location.pathname,
+    onNavigate: next => platformHistory.record(next, next === '/platform/login' ? null : 'platform'),
+});
 const {path,identity,data,members,busy,checking,error,notice,fields,logoutPending}=state;
 const filters=reactive({search:'',status:'',sort:'created_at',direction:'desc',event:'',actor_user_id:'',agency_id:'',from:'',to:''});
 const draft=reactive({}),dirty=ref(false),menu=ref(false),confirmation=ref(null),reason=ref(''),dialog=ref(null);
@@ -23,6 +28,14 @@ const meta=computed(()=>data.value?.meta||data.value||{});
 const navigation=computed(()=>platformNavigation.filter(([, ,cap])=>can(cap)));
 watch(data,()=>{Object.keys(draft).forEach(k=>delete draft[k]);if(settings.value)for(const [key,value] of Object.entries(payload.value||{}))draft[key]=value??'';else if(target.value)for(const k of ['name','contact_email','phone','address_line_1','address_line_2','city','region','postal_code','country','timezone','currency'])draft[k]=payload.value?.[k]??'';dirty.value=false;});
 function leave(){return !dirty.value||window.confirm('Discard unsaved changes?');}
+const parent = computed(() => target.value ? '/platform/agencies' : navigation.value.find(([url]) => url === '/platform/dashboard' && path.value !== url)?.[0]);
+function back() {
+    if (!leave()) return;
+    dirty.value = false;
+    menu.value = false;
+    confirmation.value = null;
+    platformHistory.back('platform', parent.value, next => state.load(next));
+}
 function navigate(next){if(!leave())return;dirty.value=false;menu.value=false;confirmation.value=null;state.load(next);}
 function filterInput(page=1){const input=path.value==='/platform/audit'?{event:filters.event,actor_user_id:filters.actor_user_id,agency_id:filters.agency_id,from:filters.from,to:filters.to}:{search:filters.search,status:filters.status,sort:filters.sort,direction:filters.direction};return {...input,page};}
 function search(page=1){state.load(path.value,filterInput(page));}
@@ -49,7 +62,7 @@ onBeforeUnmount(()=>{state.dispose();window.removeEventListener('popstate',pop);
 <main v-else-if="checking" class="session-loading" role="status"><LoadingIndicator/>Checking platform authority…</main>
 <PlatformLoginPage v-else-if="!enabled||!identity||path==='/platform/login'" :enabled="enabled" :busy="busy" :error="error" @submit="state.login"/>
 <div v-else class="dashboard platform-console"><aside class="sidebar" :class="{'sidebar-open':menu}"><div class="sidebar-brand"><PixeraBrand light/></div><p class="nav-label">PLATFORM</p><nav aria-label="Platform navigation"><UiButton v-for="[url,label] in navigation" :key="url" variant="ghost" class="nav-item" :aria-current="path.startsWith(url)?'page':undefined" @click="navigate(url)">{{label}}</UiButton></nav><UiButton variant="secondary" @click="menu=false">Close navigation</UiButton></aside>
-<div class="dashboard-main"><header class="dashboard-header"><div><UiButton variant="secondary" class="mobile-menu" :aria-expanded="menu" @click="menu=!menu">Menu</UiButton><h1>Platform Administration</h1></div><div class="header-context"><span>{{identity.user.name}}</span><UiButton :loading="busy" @click="leave()&&state.logout()">Sign out</UiButton></div></header><main class="dashboard-content">
+<div class="dashboard-main"><header class="dashboard-header"><div><UiButton variant="secondary" class="mobile-menu" :aria-expanded="menu" @click="menu=!menu">Menu</UiButton><UiButton v-if="parent || platformHistory.hasPrevious('platform')" variant="outline" class="studio-back" :disabled="busy" @click="back"><AppIcon name="back" />Back</UiButton><h1>Platform Administration</h1></div><div class="header-context"><span>{{identity.user.name}}</span><UiButton :loading="busy" @click="leave()&&state.logout()">Sign out</UiButton></div></header><main class="dashboard-content">
 <p v-if="error" role="alert" class="error-callout">{{error}}</p><p v-if="notice" role="status" class="success-callout">{{notice}}</p><div v-if="Object.keys(fields).length" role="alert"><p v-for="(messages,key) in fields" :key="key">{{key}}: {{messages.join(' ')}}</p></div>
 <template v-if="path==='/platform/dashboard'&&payload"><div class="platform-metrics"><UiCard v-for="(value,key) in payload.metrics" :key="key"><p class="muted">{{platformMetricLabels[key]}}</p><h2>{{value}}</h2></UiCard></div><UiCard><h2>Recent agency registrations</h2><p v-if="!payload.recent_agencies.length">No agencies registered yet.</p><p v-for="agency in payload.recent_agencies" :key="agency.id">{{agency.name}} · {{agency.status}} · {{agency.created_at}}</p><h2 v-if="payload.recent_activity?.length">Recent platform activity</h2><p v-for="event in payload.recent_activity||[]" :key="event.event+event.created_at">{{event.event}} · {{event.created_at}}</p><UiButton v-if="can('platform.agencies.view')" @click="navigate('/platform/agencies')">Manage agencies</UiButton></UiCard></template>
 <UiCard v-else-if="settings&&payload"><h2>Platform settings</h2><p class="muted">Default timezone and currency apply only to future agencies.</p><form @submit.prevent="save" @input="dirty=true"><TextInput v-for="key in ['display_name','support_email','support_phone','default_timezone','default_currency']" :id="'platform-'+key" :key="key" v-model="draft[key]" :label="key.replaceAll('_',' ')" :error="fields[key]?.[0]"/><UiButton v-if="can('platform.settings.update')" type="submit" :loading="busy">Save settings</UiButton><UiButton variant="secondary" :disabled="busy" @click="state.load(path)">Reset</UiButton></form></UiCard>

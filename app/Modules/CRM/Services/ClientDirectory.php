@@ -8,7 +8,7 @@ use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 
 final class ClientDirectory implements ClientCatalog
 {
-    public function __construct(private ClientRepository $records, private ClientWrites $writes) {}
+    public function __construct(private ClientRepository $records, private ClientWrites $writes, private ConvertLeadToClient $conversion) {}
 
     public function snapshots(MemberContext $actor, array $ids): array
     {
@@ -36,7 +36,7 @@ final class ClientDirectory implements ClientCatalog
 
     public function create(MemberContext $actor, array $validatedInput): string
     {
-        return $this->writes->create($actor, $validatedInput);
+        return $this->conversion->create($actor, $validatedInput)->id;
     }
 
     public function resolve(MemberContext $actor, string $id, bool $allowArchived = false): array

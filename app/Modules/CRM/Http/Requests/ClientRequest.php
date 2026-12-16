@@ -29,7 +29,17 @@ final class ClientRequest extends AdministrationRequest
         $fields = ['name' => ['required', 'string', 'max:150'], 'phone' => ['nullable', 'string', 'max:32', 'regex:/\A\+?[0-9]{6,15}\z/'], 'email' => ['nullable', 'email:rfc', 'max:254'], 'city' => ['nullable', 'string', 'max:120'], 'notes' => ['nullable', 'string', 'max:5000']];
 
         return match ($this->route('operation')) {
-            'create' => $fields + ['request_key' => ['required', 'uuid'], 'duplicate_reviewed' => ['sometimes', 'boolean']],
+            'lead-options' => [
+                'lead_id' => ['sometimes', 'uuid'],
+                'search' => ['sometimes', 'nullable', 'string', 'max:160'],
+                'page' => ['sometimes', 'integer', 'between:1,10000'],
+            ],
+            'create' => $fields + [
+                'lead_id' => ['required', 'uuid'],
+                'expected_revision' => ['required', 'integer', 'min:1'],
+                'request_key' => ['required', 'uuid'],
+                'duplicate_reviewed' => ['sometimes', 'boolean'],
+            ],
             'update' => array_map(fn ($r) => ['sometimes', ...$r], $fields) + ['expected_revision' => ['required', 'integer', 'min:1'], 'duplicate_reviewed' => ['sometimes', 'boolean']],
             'archive','restore' => ['expected_revision' => ['required', 'integer', 'min:1']],
             'convert' => ['expected_revision' => ['required', 'integer', 'min:1'], 'client_id' => ['nullable', 'uuid'], 'create_new' => ['sometimes', 'boolean'], 'duplicate_reviewed' => ['sometimes', 'boolean']],

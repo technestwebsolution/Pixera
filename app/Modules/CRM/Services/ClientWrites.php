@@ -62,13 +62,18 @@ final class ClientWrites
         }
     }
 
+    public function requestHash(array $input): string
+    {
+        ksort($input);
+
+        return hash('sha256', json_encode($input));
+    }
+
     public function create(MemberContext $actor, array $input): string
     {
         return $this->run($actor, 'clients.create', function () use ($actor, $input) {
             Validator::make($input, ['name' => ['required', 'string', 'max:150'], 'phone' => ['nullable', 'string', 'regex:/\A\+?[0-9]{6,15}\z/'], 'email' => ['nullable', 'email:rfc', 'max:254'], 'city' => ['nullable', 'string', 'max:120'], 'notes' => ['nullable', 'string', 'max:5000'], 'request_key' => ['required', 'uuid']])->validate();
-            $ordered = $input;
-            ksort($ordered);
-            $hash = hash('sha256', json_encode($ordered));
+            $hash = $this->requestHash($input);
             $old = $this->records->query($actor)->where('request_key', $input['request_key'])->first();
             if ($old) {
                 abort_unless(hash_equals($old->request_hash, $hash), 409);

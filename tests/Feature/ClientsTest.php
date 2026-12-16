@@ -32,13 +32,15 @@ beforeEach(function (): void {
     $this->actingAs($this->clientUser, 'web')->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->clientAgency])->assertOk();
     $this->withHeader('X-Pixera-Agency', $this->clientAgency);
 });
-function clientInput(array $changes = []): array
+function clientInput($test, array $changes = []): array
 {
-    return $changes + ['name' => 'Synthetic Client', 'phone' => '+44 (7700) 900123', 'email' => 'CLIENT@example.test', 'city' => 'Synthetic City', 'notes' => 'Synthetic note', 'request_key' => (string) Str::uuid()];
+    $lead = conversionLead($test);
+
+    return $changes + ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic Client', 'phone' => '+44 (7700) 900123', 'email' => 'CLIENT@example.test', 'city' => 'Synthetic City', 'notes' => 'Synthetic note', 'request_key' => (string) Str::uuid()];
 }
 function saveClient($test, array $changes = []): array
 {
-    return $test->postJson('/api/v1/clients', clientInput($changes))->assertCreated()->json('data');
+    return $test->postJson('/api/v1/clients', clientInput($test, $changes))->assertCreated()->json('data');
 }
 function conversionLead($test): array
 {
@@ -46,7 +48,7 @@ function conversionLead($test): array
 }
 
 test('clients persist normalized contacts without creating identities and repeated requests are safe', function () {
-    $input = clientInput();
+    $input = clientInput($this);
     $client = $this->postJson('/api/v1/clients', $input)->assertCreated()->json('data');
     expect($client['phone'])->toBe('+447700900123')->and($client['email'])->toBe('client@example.test');
     $this->postJson('/api/v1/clients', $input)->assertCreated()->assertJsonPath('data.id', $client['id']);
@@ -55,13 +57,37 @@ test('clients persist normalized contacts without creating identities and repeat
     $this->assertDatabaseCount('users', 1);
     $this->assertDatabaseCount('agency_memberships', 1);
     $this->assertDatabaseCount('crm_clients', 1);
+    $this->assertDatabaseHas('crm_leads', ['id' => $input['lead_id'], 'stage' => 'won', 'client_id' => $client['id']]);
+    $this->assertDatabaseCount('crm_client_activities', 2);
+    $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', array_replace($input, ['request_key' => (string) Str::uuid()]))->assertConflict();
 });
+test('new clients require an available lead and its current revision', function () {
+    $this->postJson('/api/v1/clients', ['name' => 'No lead', 'request_key' => (string) Str::uuid()])
+        ->assertUnprocessable()->assertJsonValidationErrors(['lead_id', 'expected_revision']);
+    $input = clientInput($this);
+    $this->getJson('/api/v1/clients/lead-options?search=synthetic')->assertOk()
+        ->assertJsonPath('data.data.0.id', $input['lead_id'])->assertJsonMissingPath('data.data.0.agency_id');
+    $this->getJson('/api/v1/clients/lead-options?search=unmatched')->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', array_replace($input, ['expected_revision' => 2]))->assertConflict();
+    $this->postJson('/api/v1/leads/'.$input['lead_id'].'/archive', ['expected_revision' => 1])->assertOk();
+    $this->getJson('/api/v1/clients/lead-options?lead_id='.$input['lead_id'])->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', array_replace($input, ['expected_revision' => 2]))->assertConflict();
+    $this->assertDatabaseCount('crm_clients', 0);
+});
+test('client conversion and options return 403 after permission revocation', function (string $permission) {
+    $input = clientInput($this);
+    DB::table('agency_role_permissions')->where('agency_id', $this->clientAgency)->where('permission_key', $permission)->delete();
+    $this->getJson('/api/v1/clients/lead-options')->assertForbidden();
+    $this->postJson('/api/v1/clients', $input)->assertForbidden();
+    $this->assertDatabaseCount('crm_clients', 0);
+})->with(['leads.view', 'leads.change-stage', 'clients.create']);
 test('optional fields remain null', function () {
     $client = saveClient($this, ['phone' => null, 'email' => null, 'city' => null, 'notes' => null]);
     expect($client['phone'])->toBeNull()->and($client['notes'])->toBeNull();
 });
 test('invalid clients cannot persist protected or malformed fields', function (array $input) {
-    $this->postJson('/api/v1/clients', array_replace(clientInput(), $input))->assertUnprocessable();
+    $this->postJson('/api/v1/clients', array_replace(clientInput($this), $input))->assertUnprocessable();
     $this->assertDatabaseCount('crm_clients', 0);
 })->with([
     [['name' => '']], [['name' => str_repeat('x', 151)]], [['phone' => 'mail@example.test']], [['email' => 'bad']], [['city' => str_repeat('x', 121)]], [['notes' => str_repeat('x', 5001)]], [['agency_id' => 'foreign']], [['archived_at' => '2026-01-01']], [['revision' => 99]], [['created_by' => 1]],
@@ -80,10 +106,10 @@ test('directory pagination sorting and aggregates use actual records', function 
 });
 test('duplicates require review and contacts matching different clients cannot be combined', function () {
     $one = saveClient($this);
-    $this->postJson('/api/v1/clients', clientInput())->assertUnprocessable()->assertJsonValidationErrors('duplicate_reviewed');
+    $this->postJson('/api/v1/clients', clientInput($this))->assertUnprocessable()->assertJsonValidationErrors('duplicate_reviewed');
     $this->getJson('/api/v1/clients/duplicates?email=client@example.test')->assertJsonCount(1, 'data');
     saveClient($this, ['phone' => '+15551234567', 'email' => 'another@example.test']);
-    $this->postJson('/api/v1/clients', clientInput(['phone' => '+15551234567', 'duplicate_reviewed' => true]))->assertUnprocessable();
+    $this->postJson('/api/v1/clients', clientInput($this, ['phone' => '+15551234567', 'duplicate_reviewed' => true]))->assertUnprocessable();
     saveClient($this, ['duplicate_reviewed' => true]);
     $this->assertDatabaseCount('crm_clients', 3);
 });
@@ -97,8 +123,8 @@ test('revision checks lifecycle and private activity preserve history', function
     $this->getJson('/api/v1/clients?status=archived')->assertJsonPath('data.total', 1);
     $this->patchJson($url, ['expected_revision' => 3, 'city' => 'Bad'])->assertConflict();
     $this->postJson($url.'/restore', ['expected_revision' => 3])->assertOk();
-    $this->getJson($url.'/activity')->assertOk()->assertJsonPath('data.total', 4);
-    expect(DB::table('identity_audit_events')->where('event', 'like', 'client.%')->count())->toBe(4);
+    $this->getJson($url.'/activity')->assertOk()->assertJsonPath('data.total', 5);
+    expect(DB::table('identity_audit_events')->where('event', 'like', 'client.%')->count())->toBe(5);
 });
 test('client reads and writes reject stale selected agency context', function () {
     $c = saveClient($this);
@@ -107,6 +133,7 @@ test('client reads and writes reject stale selected agency context', function ()
     $this->patchJson('/api/v1/clients/'.$c['id'], ['expected_revision' => 1, 'name' => 'Bad'])->assertConflict();
 });
 test('foreign client ids and duplicate contacts never cross agency boundaries', function () {
+    $foreign = clientInput($this);
     $c = saveClient($this);
     (new RegisterAgency)->execute(['full_name' => 'Other', 'agency_name' => 'Other', 'email' => 'other-client@example.test', 'password' => 'synthetic-client-password']);
     $other = User::where('email', 'other-client@example.test')->firstOrFail();
@@ -115,6 +142,8 @@ test('foreign client ids and duplicate contacts never cross agency boundaries', 
     $this->deleteJson('/api/v1/auth/session')->assertOk();
     $this->actingAs($other, 'web')->putJson('/api/v1/auth/agency-context', ['agency_id' => $m->agency_id])->assertOk();
     $this->withHeader('X-Pixera-Agency', $m->agency_id);
+    $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonCount(0, 'data.data');
+    $this->postJson('/api/v1/clients', $foreign)->assertNotFound();
     $this->getJson('/api/v1/clients/'.$c['id'])->assertNotFound();
     $this->patchJson('/api/v1/clients/'.$c['id'], ['expected_revision' => 1, 'city' => 'Bad'])->assertNotFound();
     $this->getJson('/api/v1/clients/duplicates?email=client@example.test')->assertJsonCount(0, 'data');
@@ -178,7 +207,7 @@ test('audit failure rolls client persistence back', function () {
         }
     });
     try {
-        $this->postJson('/api/v1/clients', clientInput())->assertServerError();
+        $this->postJson('/api/v1/clients', clientInput($this))->assertServerError();
         $this->assertDatabaseCount('crm_clients', 0);
         $this->assertDatabaseCount('crm_client_activities', 0);
     } finally {

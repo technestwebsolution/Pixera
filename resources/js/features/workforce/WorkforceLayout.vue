@@ -31,7 +31,7 @@ const other = computed(() => {
     <div class="workforce-shell">
         <header class="workforce-heading">
             <p>{{ attendance ? 'Office and venue check-ins, leave and holidays.' : 'Schedule shoots and manage crew availability.' }}</p>
-            <UiButton v-if="other" variant="secondary" @click="emit('navigate', other)">{{ attendance ? 'Back to Crew' : 'Attendance' }}</UiButton>
+            <UiButton v-if="other" variant="secondary" @click="emit('navigate', other)">{{ attendance ? 'Crew schedule' : 'Attendance' }}</UiButton>
         </header>
         <nav aria-label="Workspace tabs" class="workforce-tabs">
             <UiPageLink v-for="[path, item] in tabs" :key="path" :href="path" :active="page === path"

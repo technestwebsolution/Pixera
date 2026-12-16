@@ -7,22 +7,49 @@ use App\Modules\CRM\Repositories\LeadRepository;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 final class ConvertLeadToClient
 {
     public function __construct(private ClientWrites $clients, private ClientRepository $records, private LeadRepository $leads, private LeadWrites $writes, private AgencyAudit $audit) {}
 
+    public function create(MemberContext $actor, array $input): object
+    {
+        Validator::make($input, [
+            'lead_id' => ['required', 'uuid'],
+            'expected_revision' => ['required', 'integer', 'min:1'],
+            'request_key' => ['required', 'uuid'],
+        ])->validate();
+
+        return $this->convert($actor, $input['lead_id'], ['expected_revision' => $input['expected_revision']], $input);
+    }
+
     public function execute(MemberContext $actor, string $id, array $input): object
+    {
+        return $this->convert($actor, $id, $input, null);
+    }
+
+    private function convert(MemberContext $actor, string $id, array $input, ?array $newClient): object
     {
         abort_unless(config('leads.enabled'), 404);
 
-        return $this->clients->run($actor, 'clients.view', function () use ($actor, $id, $input) {
+        $permission = $newClient === null ? 'clients.view' : 'clients.create';
+
+        return $this->clients->run($actor, $permission, function () use ($actor, $id, $input, $newClient) {
             $this->clients->authorize($actor, 'leads.view');
             $this->clients->authorize($actor, 'leads.change-stage');
-            $lead = $this->leads->query($actor)->where('id', $id)->firstOrFail();
-            abort_if($lead->archived_at !== null, 409);
+            $lead = $this->leads->query($actor)->where('id', $id)->lockForUpdate()->firstOrFail();
+            abort_if($lead->archived_at !== null, 409, 'This lead has been archived. Choose another lead.');
             if ($lead->client_id) {
+                if ($newClient !== null) {
+                    $client = $this->records->find($actor, $lead->client_id);
+                    abort_unless($client->request_key === $newClient['request_key']
+                        && hash_equals($client->request_hash, $this->clients->requestHash($newClient)),
+                        409, 'This lead already has a client. Choose another lead.');
+
+                    return $client;
+                }
                 abort_if(! empty($input['client_id']) && $input['client_id'] !== $lead->client_id, 409);
 
                 if ($lead->stage !== 'won') {
@@ -31,14 +58,16 @@ final class ConvertLeadToClient
 
                 return $this->records->find($actor, $lead->client_id);
             }
-            abort_unless((int) $lead->revision === (int) $input['expected_revision'], 409);
-            if (! empty($input['client_id'])) {
+            abort_unless((int) $lead->revision === (int) $input['expected_revision'], 409, 'This lead changed. Select it again before saving.');
+            if ($newClient !== null) {
+                $clientId = $this->clients->create($actor, $newClient);
+            } elseif (! empty($input['client_id'])) {
                 $client = $this->records->find($actor, $input['client_id']);
                 abort_if($client->archived_at !== null, 422, 'Select an active client.');
                 $clientId = $client->id;
             } else {
                 abort_unless(! empty($input['create_new']), 422, 'Select an existing client or explicitly create one.');
-                abort_unless(mb_strlen($lead->name) <= 150 && mb_strlen($lead->notes ?? '') <= 5000, 422, 'Create or select a client first: this lead exceeds client name or notes limits.');
+                abort_unless(mb_strlen($lead->name) <= 150 && mb_strlen($lead->notes ?? '') <= 5000, 422, 'Shorten the name or notes in Clients before converting this lead.');
                 $clientId = $this->clients->create($actor, ['name' => $lead->name, 'phone' => $lead->phone, 'email' => $lead->email, 'notes' => $lead->notes, 'request_key' => (string) Str::uuid(), 'duplicate_reviewed' => $input['duplicate_reviewed'] ?? false]);
             }
             $this->leads->query($actor)->where('id', $id)->update(['client_id' => $clientId]);

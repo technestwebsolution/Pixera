@@ -38,7 +38,9 @@ function quoteDefinition(array $input = []): array
 }
 function quoteClient($test): string
 {
-    return $test->postJson('/api/v1/clients', ['name' => 'Synthetic Quote Client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+    $lead = $test->postJson('/api/v1/leads', ['name' => 'Synthetic Quote lead', 'phone' => '+15551234567', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.lead');
+
+    return $test->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic Quote Client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
 }
 function newQuote($test, array $changes = []): array
 {
@@ -74,6 +76,14 @@ test('draft creation numbering idempotency and updates use authoritative totals'
     expect($second['number'])->not->toBe($one['number']);
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(['package_price' => '125']), 'expected_revision' => 1])->assertOk()->assertJsonPath('data.total_minor', 12500);
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(), 'expected_revision' => 1])->assertConflict();
+});
+test('quotation documents show totals and terms without a payment schedule', function () {
+    $definition = quoteDefinition();
+    $this->view('quotations.document', ['q' => [
+        'number' => 'Q-123', 'definition' => $definition,
+        'totals' => app(QuotationCalculator::class)->calculate($definition),
+    ]])->assertSee('Grand total')->assertSee('Terms and conditions')
+        ->assertDontSee('payment schedule')->assertDontSee('Synthetic instalment');
 });
 test('payment schedules are not required for issuance', function () {
     quotePdfReady($this);
