@@ -334,6 +334,24 @@ jobs:
           foreach ($expected as $k => $v) {
               if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe or missing ENV setting: '.$k); }
           }
+          $smtpExpected = [
+              'MAIL_MAILER'=>'smtp', 'MAIL_SCHEME'=>'smtps', 'MAIL_REQUIRE_TLS'=>'true',
+              'MAIL_URL'=>'', 'PIXERA_IDENTITY_RUNTIME_ENABLED'=>'true',
+              'PIXERA_IDENTITY_LIFECYCLE_ENABLED'=>'true', 'PIXERA_EMAIL_LINK_PROOF_APPROVED'=>'true',
+              'PIXERA_SMTP_SENDING_ENABLED'=>'true', 'PIXERA_IDENTITY_DELIVERY_MODE'=>'smtp',
+          ];
+          foreach ($smtpExpected as $k => $v) {
+              if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe or missing SMTP setting: '.$k); }
+          }
+          foreach (['MAIL_HOST', 'MAIL_PORT', 'MAIL_USERNAME', 'MAIL_PASSWORD', 'MAIL_FROM_ADDRESS'] as $k) {
+              if (!isset($env[$k]) || trim((string) $env[$k]) === '') { throw new RuntimeException('Missing SMTP setting: '.$k); }
+          }
+          if (filter_var($env['MAIL_FROM_ADDRESS'], FILTER_VALIDATE_EMAIL) === false
+              || !ctype_digit((string) $env['MAIL_PORT']) || (int) $env['MAIL_PORT'] !== 465
+              || preg_match('/[\r\n]/', (string) $env['MAIL_HOST']) === 1
+              || filter_var($env['MAIL_HOST'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+              throw new RuntimeException('Invalid SMTP endpoint or sender configuration.');
+          }
           foreach (['DB_URL','REDIS_URL','APP_CONFIG_CACHE','APP_ROUTES_CACHE','APP_EVENTS_CACHE','APP_SERVICES_CACHE','APP_PACKAGES_CACHE','DB_CACHE_CONNECTION','DB_QUEUE_CONNECTION','SESSION_CONNECTION','VIEW_COMPILED_PATH'] as $k) {
               if (!empty($env[$k]) && $env[$k] !== 'null') { throw new RuntimeException('Unexpected override: '.$k); }
           }
@@ -446,6 +464,16 @@ jobs:
               'app.maintenance.driver'=>'file', 'session.secure'=>'1',
           ];
           foreach ($checks as $k=>$v) { if ((string)config($k) !== $v) { throw new RuntimeException('Unsafe resolved setting: '.$k); } }
+          $mailChecks = [
+              'mail.default'=>'smtp', 'mail.mailers.smtp.transport'=>'smtp',
+              'mail.mailers.smtp.scheme'=>'smtps', 'mail.mailers.smtp.require_tls'=>'1',
+              'mail.mailers.smtp.url'=>'', 'identity.runtime_enabled'=>'1',
+              'identity.lifecycle_enabled'=>'1', 'identity.email_link_proof_approved'=>'1',
+              'identity.smtp_sending_enabled'=>'1', 'identity.delivery_mode'=>'smtp',
+          ];
+          foreach ($mailChecks as $k=>$v) {
+              if ((string)config($k) !== $v) { throw new RuntimeException('Unsafe resolved SMTP configuration: '.$k); }
+          }
           foreach (['redis','redis-drive-sync','redis-media','redis-cleanup','redis-face-index','redis-face-webhooks'] as $q) { if (config('queue.connections.'.$q.'.connection') !== 'default') { throw new RuntimeException('Unsafe queue Redis connection.'); } }
           if (config('database.redis.default.url') || config('database.redis.cache.url') || !config('horizon.environments.staging')) { throw new RuntimeException('Unsafe Redis or missing Horizon environment.'); }
           PHP
