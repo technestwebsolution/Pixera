@@ -341,7 +341,7 @@ jobs:
               'PIXERA_SMTP_SENDING_ENABLED'=>'true', 'PIXERA_IDENTITY_DELIVERY_MODE'=>'smtp',
           ];
           foreach ($smtpExpected as $k => $v) {
-              if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe or missing SMTP setting: '.$k); }
+              if (($env[$k] ?? ($k === 'MAIL_URL' ? '' : null)) !== $v) { throw new RuntimeException('Unsafe or missing SMTP setting: '.$k); }
           }
           foreach (['MAIL_HOST', 'MAIL_PORT', 'MAIL_USERNAME', 'MAIL_PASSWORD', 'MAIL_FROM_ADDRESS'] as $k) {
               if (!isset($env[$k]) || trim((string) $env[$k]) === '') { throw new RuntimeException('Missing SMTP setting: '.$k); }
