@@ -163,7 +163,7 @@ function handleClose() {
                 <label class="pixera-switch-row">
                     <span>
                         <strong>Authorize studio biometric indexing</strong>
-                        <small>Required before SightRadar indexes guest faces in this gallery.</small>
+                        <small>Required before Pixera AI indexes faces in this gallery.</small>
                     </span>
                     <input v-model="form.biometric_indexing_authorized" type="checkbox" />
                 </label>

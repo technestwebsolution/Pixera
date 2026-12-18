@@ -39,12 +39,12 @@ final class SightRadarWebhookController
         $maxSkew = max(30, (int) config('face_recognition.sightradar.webhook_max_skew_seconds', 300));
 
         if (! $verifier->verify($rawBody, $timestamp, $signature, $secret, maxSkewSeconds: $maxSkew)) {
-            return response()->json(['message' => 'Invalid SightRadar webhook signature.'], 401);
+            return response()->json(['message' => 'Invalid AI provider notification signature.'], 401);
         }
 
         $payload = json_decode($rawBody, true);
         if (! is_array($payload) || ! isset($payload['event_id'], $payload['event_type']) || ! is_string($payload['event_id']) || ! is_string($payload['event_type'])) {
-            return response()->json(['message' => 'Malformed SightRadar webhook payload.'], 400);
+            return response()->json(['message' => 'Malformed AI provider notification payload.'], 400);
         }
 
         $namespace = trim((string) config('face_recognition.indexing.account_namespace', 'sightradar-default')) ?: 'sightradar-default';

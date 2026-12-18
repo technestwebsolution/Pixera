@@ -104,7 +104,7 @@ async function runAction(actionFn, successFormatter, fallbackError) {
 function requestIndexing() {
     return runAction(
         props.storageApi.requestFaceIndexing,
-        data => `Queued ${Number(data.queued || 0)} photo(s) for SightRadar face indexing (${Number(data.skipped_excluded || 0)} excluded).`,
+        data => `Queued ${Number(data.queued || 0)} photo(s) for Pixera AI photo indexing (${Number(data.skipped_excluded || 0)} excluded).`,
         'Unable to queue face indexing.',
     );
 }
@@ -147,7 +147,7 @@ onUnmounted(stopPolling);
         <p v-if="notice" role="status" class="success-callout">{{ notice }}</p>
 
         <template v-if="statusData && !statusData.integration_enabled">
-            <EmptyState title="Face indexing inactive" description="Automatic SightRadar face indexing remains disabled until enabled and authorized for this gallery." />
+            <EmptyState title="AI photo indexing inactive" description="Automatic Pixera AI photo indexing remains disabled until enabled and authorized for this gallery." />
         </template>
 
         <template v-else-if="statusData && !statusData.processing_approved">

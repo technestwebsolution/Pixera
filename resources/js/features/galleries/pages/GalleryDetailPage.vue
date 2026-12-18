@@ -590,7 +590,7 @@ onBeforeUnmount(() => {
                             <label class="pixera-switch-row">
                                 <span>
                                     <strong>Authorize studio biometric indexing</strong>
-                                    <small>Grants SightRadar indexing permission for this gallery.</small>
+                                    <small>Allows Pixera AI to index faces in this gallery.</small>
                                 </span>
                                 <input v-model="settingsForm.biometric_indexing_authorized" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
