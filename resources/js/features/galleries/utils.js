@@ -59,3 +59,44 @@ export function isLocalhostOrigin(url) {
         return false;
     }
 }
+
+const sessionShareLinks = new Map();
+
+export function rememberShareLink(grantId, shareData) {
+    if (!grantId || (!shareData?.share_url && !shareData?.share_path)) return;
+    sessionShareLinks.set(grantId, shareData);
+}
+
+export function getRememberedShareData(grantId) {
+    return grantId ? sessionShareLinks.get(grantId) || null : null;
+}
+
+export function getRememberedShareUrl(grantId) {
+    const entry = getRememberedShareData(grantId);
+    if (!entry) return '';
+    return normalizeShareUrlForBrowser(entry.share_url, entry.share_path);
+}
+
+export function forgetShareLink(grantId) {
+    if (grantId) sessionShareLinks.delete(grantId);
+}
+
+export function forgetShareLinksForGrants(grants = []) {
+    for (const grant of grants) {
+        if (grant?.id && grant.status !== 'active') {
+            sessionShareLinks.delete(grant.id);
+        }
+    }
+}
+
+export async function copyShareUrlToClipboard(url) {
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        return false;
+    }
+    try {
+        await navigator.clipboard.writeText(url);
+        return true;
+    } catch {
+        return false;
+    }
+}

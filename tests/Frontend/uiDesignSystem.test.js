@@ -172,3 +172,38 @@ test('event draft form uses the approved Event title and shared field sections',
  assert.match(html, /Primary venue/);
  assert.doesNotMatch(html, /Project title/);
 });
+
+test('PixeraBrand renders the horizontal logo image with accessible text and light container on dark panels', async () => {
+    const standard = await render('components/layout/PixeraBrand.vue');
+    const onDark = await render('components/layout/PixeraBrand.vue', { light: true });
+
+    assert.match(standard, /<div class="brand">/);
+    assert.match(standard, /<img[^>]+class="brand-logo"/);
+    assert.match(standard, /<img[^>]+alt="Pixera — Your stories\. In focus\."/);
+    assert.match(standard, /<img[^>]+src="[^"]*pixera-logo-horizontal\.png"/);
+    assert.match(onDark, /<div class="brand brand-light">/);
+    assert.match(onDark, /<img[^>]+class="brand-logo"/);
+});
+
+test('ShareGalleryModal omits Link validity selector and exposes full-fit gallery image styles', async () => {
+    const modal = await render('features/galleries/components/ShareGalleryModal.vue', {
+        open: false,
+        canManage: true,
+        galleryApi: { getGallery: async () => ({ data: { grants: [] } }) },
+        gallery: { id: 'gal-1', title: 'Synthetic Gala', status: 'published', full_gallery_enabled: true },
+    });
+    const css = await readFile(new URL('../../resources/css/app.css', import.meta.url), 'utf8');
+
+    assert.doesNotMatch(modal, /Link validity/);
+    assert.doesNotMatch(modal, /share-expiry-select/);
+    for (const rule of [
+        /\.gallery-reference-photo-frame img \{[^}]*object-fit:\s*contain/,
+        /\.gallery-cover-img \{[^}]*object-fit:\s*contain/,
+        /\.guest-hero-cover \{[^}]*object-fit:\s*contain/,
+        /\.guest-thumb-img \{[^}]*object-fit:\s*contain/,
+        /\.selfie-preview-img \{[^}]*object-fit:\s*contain/,
+        /\.share-modal-thumb \{[^}]*object-fit:\s*contain/,
+    ]) {
+        assert.match(css, rule);
+    }
+});

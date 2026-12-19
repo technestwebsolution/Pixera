@@ -3,8 +3,12 @@ import { test } from 'node:test';
 import { createGalleryApi, GalleryApiError } from '../../resources/js/services/galleryApi.js';
 import {
     buildWhatsAppShareUrl,
+    forgetShareLink,
+    forgetShareLinksForGrants,
     formatIndexingStatusLabel,
     formatShareModeLabel,
+    getRememberedShareUrl,
+    rememberShareLink,
 } from '../../resources/js/features/galleries/utils.js';
 import { permissionForWorkspacePath, workspacePath } from '../../resources/js/features/administration/administration.js';
 import { visibleStudioNavigation } from '../../resources/js/components/layout/studioNavigation.js';
@@ -93,4 +97,26 @@ test('gallery sharing and status helpers produce concise photographer labels', (
     const wa = buildWhatsAppShareUrl('Kapoor Gala', 'http://127.0.0.1:8010/g/sh_synthetic#c=px');
     assert.equal(wa.startsWith('https://wa.me/?text='), true);
     assert.equal(wa.includes('Kapoor'), true);
+});
+
+test('in-memory share link cache stores active URLs and clears revoked or expired entries', () => {
+    rememberShareLink('grant-1', {
+        share_url: 'https://studio.test/g/sh_one#c=secret1',
+        share_path: '/g/sh_one',
+    });
+    rememberShareLink('grant-2', {
+        share_url: 'https://studio.test/g/sh_two#c=secret2',
+        share_path: '/g/sh_two',
+    });
+
+    assert.equal(getRememberedShareUrl('grant-1'), 'https://studio.test/g/sh_one#c=secret1');
+    forgetShareLinksForGrants([
+        { id: 'grant-1', status: 'active' },
+        { id: 'grant-2', status: 'revoked' },
+    ]);
+    assert.equal(getRememberedShareUrl('grant-1'), 'https://studio.test/g/sh_one#c=secret1');
+    assert.equal(getRememberedShareUrl('grant-2'), '');
+
+    forgetShareLink('grant-1');
+    assert.equal(getRememberedShareUrl('grant-1'), '');
 });

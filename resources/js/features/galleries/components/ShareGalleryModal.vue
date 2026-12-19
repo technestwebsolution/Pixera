@@ -7,10 +7,16 @@ import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import { renderQrPngDataUrl, renderQrSvg } from '../qrCode.js';
 import {
     buildWhatsAppShareUrl,
+    copyShareUrlToClipboard,
+    forgetShareLink,
+    forgetShareLinksForGrants,
     formatGalleryDate,
     formatShareModeLabel,
+    getRememberedShareData,
+    getRememberedShareUrl,
     isLocalhostOrigin,
     normalizeShareUrlForBrowser,
+    rememberShareLink,
 } from '../utils.js';
 
 const props = defineProps({
@@ -29,6 +35,7 @@ const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 const copied = ref(false);
+const copiedGrantId = ref('');
 const rotating = ref(false);
 const grants = ref([]);
 const activeShare = ref(null);
@@ -36,7 +43,6 @@ const activeShare = ref(null);
 const options = reactive({
     allowed_mode: 'both',
     download_allowed: true,
-    expires_in_hours: '168',
 });
 
 const modeChoices = computed(() => {
@@ -53,12 +59,6 @@ const modeChoices = computed(() => {
 watch(modeChoices, choices => {
     if (!choices.some(choice => choice.value === options.allowed_mode)) options.allowed_mode = choices[0]?.value || '';
 }, { immediate: true });
-
-const expiryChoices = [
-    { value: '48', label: '48 hours' },
-    { value: '168', label: '7 days' },
-    { value: '720', label: '30 days' },
-];
 
 const resolvedShareUrl = computed(() => {
     const grant = activeShare.value?.grant;
@@ -90,7 +90,12 @@ async function loadShareDetails() {
         const res = await props.galleryApi.getGallery(galleryId);
         if (ticket !== detailTicket || galleryId !== props.gallery?.id) return;
         grants.value = res?.data?.grants || [];
+        forgetShareLinksForGrants(grants.value);
         if (activeShare.value && !grants.value.some(grant => grant.id === activeShare.value.grant?.id && grant.status === 'active')) activeShare.value = null;
+        if (!activeShare.value) {
+            const activeWithUrl = grants.value.find(grant => grant.status === 'active' && getRememberedShareData(grant.id));
+            if (activeWithUrl) activeShare.value = getRememberedShareData(activeWithUrl.id);
+        }
         options.download_allowed = Boolean(res?.data?.download_allowed_default ?? true);
     } catch (failure) {
         if (ticket !== detailTicket) return;
@@ -149,7 +154,6 @@ async function generateOrRotateLink(rotate = false) {
             subject_label: `${props.gallery.title} guest link`,
             allowed_mode: options.allowed_mode,
             download_allowed: Boolean(options.download_allowed),
-            expires_in_hours: Number(options.expires_in_hours || 168),
         };
         const res = rotate
             ? await props.galleryApi.rotateShareLink(galleryId, payload)
@@ -166,6 +170,8 @@ async function generateOrRotateLink(rotate = false) {
             ...(issued ? [issued] : []),
             ...grants.value.map(grant => rotate && grant.status === 'active' ? { ...grant, status: 'revoked' } : grant),
         ];
+        forgetShareLinksForGrants(grants.value);
+        if (issued?.id) rememberShareLink(issued.id, activeShare.value);
         emit('updated');
     } catch (failure) {
         error.value = failure?.message || 'Unable to create share link.';
@@ -182,6 +188,7 @@ async function revokeLink(grantId) {
     notice.value = '';
     try {
         await props.galleryApi.revokeGrant(props.gallery.id, grantId);
+        forgetShareLink(grantId);
         if (activeShare.value?.grant?.id === grantId) {
             activeShare.value = null;
         }
@@ -198,11 +205,30 @@ async function revokeLink(grantId) {
 
 async function copyShareLink() {
     if (!resolvedShareUrl.value) return;
-    try {
-        await navigator.clipboard.writeText(resolvedShareUrl.value);
+    if (await copyShareUrlToClipboard(resolvedShareUrl.value)) {
         copied.value = true;
         setTimeout(() => { copied.value = false; }, 2400);
-    } catch {
+    } else {
+        error.value = 'Clipboard copy unavailable here; copy the URL directly from the box.';
+    }
+}
+
+async function copyGrantLink(grant) {
+    if (!grant?.id || grant.status !== 'active') return;
+    const url = activeShare.value?.grant?.id === grant.id
+        ? resolvedShareUrl.value
+        : getRememberedShareUrl(grant.id);
+    if (!url) {
+        error.value = 'This link’s private key is only shown in the session it was created. Use Rotate link above to generate a new copyable link.';
+        return;
+    }
+    error.value = '';
+    if (await copyShareUrlToClipboard(url)) {
+        copiedGrantId.value = grant.id;
+        setTimeout(() => {
+            if (copiedGrantId.value === grant.id) copiedGrantId.value = '';
+        }, 2400);
+    } else {
         error.value = 'Clipboard copy unavailable here; copy the URL directly from the box.';
     }
 }
@@ -295,9 +321,6 @@ function handleClose() {
                     <UiSelect id="share-mode-select" v-model="options.allowed_mode" label="Guest viewing mode">
                         <option v-for="m in modeChoices" :key="m.value" :value="m.value">{{ m.label }}</option>
                     </UiSelect>
-                    <UiSelect id="share-expiry-select" v-model="options.expires_in_hours" label="Link validity">
-                        <option v-for="e in expiryChoices" :key="e.value" :value="e.value">{{ e.label }}</option>
-                    </UiSelect>
                 </div>
 
                 <label v-if="modeChoices.length" class="checkbox-label">
@@ -383,6 +406,14 @@ function handleClose() {
                         </div>
                         <div class="admin-actions">
                             <span class="status-pill">{{ grant.status }}</span>
+                            <UiButton
+                                v-if="grant.status === 'active'"
+                                variant="secondary"
+                                :disabled="busy"
+                                @click="copyGrantLink(grant)"
+                            >
+                                {{ copiedGrantId === grant.id ? 'Copied' : 'Copy link' }}
+                            </UiButton>
                             <UiButton
                                 v-if="canManage && grant.status === 'active'"
                                 variant="secondary"

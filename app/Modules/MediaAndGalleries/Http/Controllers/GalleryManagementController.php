@@ -524,11 +524,10 @@ final class GalleryManagementController
         $requestedMode = (string) ($validated['allowed_mode'] ?? 'both');
         $normalizedMode = $requestedMode === 'personalized_only' ? 'personalized' : $requestedMode;
 
-        $expiresInHours = (int) ($validated['expires_in_hours'] ?? 48);
-        $expiresAt = CarbonImmutable::now()->addHours($expiresInHours);
-        if ($galleryModel->expires_at !== null && $expiresAt->greaterThan($galleryModel->expires_at)) {
-            $expiresAt = $galleryModel->expires_at;
-        }
+        $expiresAt = $this->resolveGrantExpiresAt(
+            $galleryModel,
+            isset($validated['expires_in_hours']) ? (int) $validated['expires_in_hours'] : null,
+        );
 
         $subject = GallerySubject::query()->create([
             'agency_id' => $agencyId,
@@ -551,7 +550,7 @@ final class GalleryManagementController
             allowedMode: $normalizedMode,
             downloadAllowed: (bool) ($validated['download_allowed'] ?? $galleryModel->download_allowed_default),
             watermarkRequired: false,
-            expiresAt: $expiresAt->toDateTimeImmutable(),
+            expiresAt: $expiresAt,
         );
         $grant->setRelation('subject', $subject);
 
@@ -587,11 +586,10 @@ final class GalleryManagementController
 
         $requestedMode = (string) ($validated['allowed_mode'] ?? 'both');
         $normalizedMode = $requestedMode === 'personalized_only' ? 'personalized' : $requestedMode;
-        $expiresInHours = (int) ($validated['expires_in_hours'] ?? 48);
-        $expiresAt = CarbonImmutable::now()->addHours($expiresInHours);
-        if ($galleryModel->expires_at !== null && $expiresAt->greaterThan($galleryModel->expires_at)) {
-            $expiresAt = $galleryModel->expires_at;
-        }
+        $expiresAt = $this->resolveGrantExpiresAt(
+            $galleryModel,
+            isset($validated['expires_in_hours']) ? (int) $validated['expires_in_hours'] : null,
+        );
 
         $rawCapability = 'px_g_'.bin2hex(random_bytes(20));
 
@@ -631,7 +629,7 @@ final class GalleryManagementController
                 allowedMode: $normalizedMode,
                 downloadAllowed: (bool) ($validated['download_allowed'] ?? $galleryModel->download_allowed_default),
                 watermarkRequired: false,
-                expiresAt: $expiresAt->toDateTimeImmutable(),
+                expiresAt: $expiresAt,
             );
             $issued->setRelation('subject', $subject);
 
@@ -851,6 +849,20 @@ final class GalleryManagementController
             'authorization_required' => 'Authorization Required',
             default => 'Waiting for Indexing',
         };
+    }
+
+    private function resolveGrantExpiresAt(Gallery $galleryModel, ?int $expiresInHours): ?\DateTimeImmutable
+    {
+        if ($expiresInHours === null) {
+            return $galleryModel->expires_at?->toDateTimeImmutable();
+        }
+
+        $expiresAt = CarbonImmutable::now()->addHours($expiresInHours);
+        if ($galleryModel->expires_at !== null && $expiresAt->greaterThan($galleryModel->expires_at)) {
+            $expiresAt = $galleryModel->expires_at;
+        }
+
+        return $expiresAt->toDateTimeImmutable();
     }
 
     /** @return array<string, mixed> */

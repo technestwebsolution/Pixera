@@ -10,6 +10,9 @@
         <meta name="pixera-storage-enabled" content="{{ config('media.google_drive.enabled') === true ? 'true' : 'false' }}">
         <meta name="pixera-face-recognition-enabled" content="{{ config('face_recognition.enabled') === true ? 'true' : 'false' }}">
         <title>Pixera — Your studio, in focus</title>
+        <link rel="icon" href="/favicon.ico" sizes="any">
+        <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>

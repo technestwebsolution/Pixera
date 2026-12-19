@@ -15,8 +15,12 @@ import GoogleDriveSettingsCard from '../../administration/components/GoogleDrive
 import LocalPhotoUpload from '../components/LocalPhotoUpload.vue';
 import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import {
+    copyShareUrlToClipboard,
+    forgetShareLink,
+    forgetShareLinksForGrants,
     formatGalleryDate,
     formatShareModeLabel,
+    getRememberedShareUrl,
 } from '../utils.js';
 
 const props = defineProps({
@@ -116,6 +120,7 @@ async function toggleSearch() {
     (searchOpen.value ? searchField.value : searchButton.value)?.focus();
 }
 
+const copiedGrantId = ref('');
 const coverUrl = computed(() => assetBlobUrls[gallery.value?.cover?.thumbnail_url] || '');
 
 const activeGrantsCount = computed(() => grants.value.filter(g => g.status === 'active').length);
@@ -195,6 +200,7 @@ async function loadDetail({ refreshSettings = !gallery.value, photosOnly = false
         if (detailRes) {
             gallery.value = detailRes.data;
             grants.value = detailRes.data?.grants || [];
+            forgetShareLinksForGrants(grants.value);
             if (refreshSettings) applySettings(detailRes.data);
         }
         if (assetsRes) {
@@ -297,6 +303,7 @@ async function handleRevokeGrant(grantId) {
     notice.value = '';
     try {
         await props.galleryApi.revokeGrant(props.galleryId, grantId);
+        forgetShareLink(grantId);
         notice.value = 'Share link revoked immediately.';
         await loadDetail();
     } catch (failure) {
@@ -304,6 +311,24 @@ async function handleRevokeGrant(grantId) {
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
         busy.value = false;
+    }
+}
+
+async function copyGrantLink(grant) {
+    if (!grant?.id || grant.status !== 'active') return;
+    const url = getRememberedShareUrl(grant.id);
+    if (!url) {
+        error.value = 'This link’s private key is only shown in the session it was created. Open Create or rotate link & QR to create a fresh copyable link.';
+        return;
+    }
+    error.value = '';
+    if (await copyShareUrlToClipboard(url)) {
+        copiedGrantId.value = grant.id;
+        setTimeout(() => {
+            if (copiedGrantId.value === grant.id) copiedGrantId.value = '';
+        }, 2400);
+    } else {
+        error.value = 'Clipboard copy unavailable here; open Share to copy the link directly.';
     }
 }
 
@@ -527,6 +552,14 @@ onBeforeUnmount(() => {
                                 </div>
                                 <div class="admin-actions">
                                     <span class="status-pill">{{ grant.status }}</span>
+                                    <UiButton
+                                        v-if="grant.status === 'active'"
+                                        variant="secondary"
+                                        :disabled="busy"
+                                        @click="copyGrantLink(grant)"
+                                    >
+                                        {{ copiedGrantId === grant.id ? 'Copied' : 'Copy link' }}
+                                    </UiButton>
                                     <UiButton
                                         v-if="canManage && grant.status === 'active'"
                                         variant="secondary"

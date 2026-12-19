@@ -325,3 +325,32 @@ test('gallery Event links use authoritative scoped Events and reject unknown ref
     $this->patchJson('/api/v1/galleries/'.$id, ['event_id' => null])->assertOk();
     expect(DB::table('galleries')->where('id', $id)->value('event_id'))->toBeNull();
 });
+
+test('share links created or rotated without expires_in_hours inherit the gallery expiry without forcing 48 hours', function () {
+    $noExpiryGallery = $this->postJson('/api/v1/galleries', ['title' => 'No expiry gallery'])
+        ->assertCreated()
+        ->json('data.id');
+
+    $issued = $this->postJson("/api/v1/galleries/{$noExpiryGallery}/grants", [
+        'allowed_mode' => 'full',
+        'download_allowed' => true,
+    ])->assertCreated();
+    expect($issued->json('data.grant.expires_at'))->toBeNull();
+
+    $rotated = $this->postJson("/api/v1/galleries/{$noExpiryGallery}/share-link/rotate", [
+        'allowed_mode' => 'full',
+        'download_allowed' => true,
+    ])->assertCreated();
+    expect($rotated->json('data.grant.expires_at'))->toBeNull();
+
+    $galleryExpires = now()->addDays(10)->startOfMinute()->toIso8601String();
+    $expiringGallery = $this->postJson('/api/v1/galleries', [
+        'title' => 'Timed gallery',
+        'expires_at' => $galleryExpires,
+    ])->assertCreated()->json('data.id');
+
+    $inherited = $this->postJson("/api/v1/galleries/{$expiringGallery}/grants", [
+        'allowed_mode' => 'full',
+    ])->assertCreated();
+    expect($inherited->json('data.grant.expires_at'))->not->toBeNull();
+});
