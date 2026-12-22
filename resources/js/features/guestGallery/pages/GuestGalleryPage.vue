@@ -22,8 +22,6 @@ const agencyId = ref(props.initialAgencyId);
 const accessToken = ref(props.initialToken);
 
 const unlocked = ref(false);
-const erasure = ref(null);
-const confirmErasure = ref(false);
 const shareUnavailable = ref('');
 const loading = ref(Boolean(props.shareReference));
 const searching = ref(false);
@@ -257,7 +255,7 @@ async function openShareGallery() {
             });
         if (epoch !== requestEpoch) return;
         if (response.data?.erasure) {
-            erasure.value = response.data.erasure;
+            shareUnavailable.value = 'This gallery link is no longer available. Please contact your photographer.';
             return;
         }
         await initializeUnlockedGallery(response.data || null, epoch);
@@ -345,11 +343,8 @@ async function loadFullGalleryPage(page = 1, append = false) {
     }
 }
 
-async function acceptBiometricConsent() {
-    const epoch = requestEpoch;
-    loading.value = true;
-    error.value = '';
-    notice.value = '';
+async function ensureSearchConsent(epoch) {
+    if (galleryContext.value?.consent_active) return true;
     try {
         if (isShareRoute.value) {
             await props.guestApi.grantShareConsent(props.shareReference, galleryContext.value?.consent_version || '');
@@ -361,86 +356,17 @@ async function acceptBiometricConsent() {
                 galleryContext.value?.consent_version || '',
             );
         }
-        if (epoch !== requestEpoch) return;
+        if (epoch !== requestEpoch) return false;
         galleryContext.value = { ...galleryContext.value, consent_active: true };
-        notice.value = 'Ready to search — upload or capture a clear selfie below.';
+        return true;
     } catch (failure) {
-        if (epoch !== requestEpoch) return;
+        if (epoch !== requestEpoch) return false;
         if (failure?.code === 'consent_version_mismatch') {
             if (isShareRoute.value) await openShareGallery();
             else await openLegacyGalleryAccess();
         }
-        error.value = failure?.message || 'Unable to confirm consent.';
-    } finally {
-        if (epoch === requestEpoch) {
-            loading.value = false;
-        }
-    }
-}
-
-async function handleWithdrawConsent() {
-    abortActiveWork();
-    const epoch = requestEpoch;
-    loading.value = true;
-    searching.value = false;
-    error.value = '';
-    notice.value = '';
-    clearSelfieSelection();
-    revokeThumbUrls('personalized:');
-    searchItems.value = [];
-    searchMeta.value = null;
-
-    try {
-        const res = isShareRoute.value
-            ? await props.guestApi.withdrawShareConsent(props.shareReference)
-            : await props.guestApi.withdrawConsent(props.galleryId, agencyId.value.trim(), accessToken.value.trim());
-        if (epoch !== requestEpoch) return;
-        galleryContext.value = { ...galleryContext.value, consent_active: false, latest_session: null };
-        const cleanupVerified = res?.data?.cleanup_verified === true;
-        notice.value = cleanupVerified
-            ? 'Consent withdrawn. Your temporary selfie has been permanently deleted.'
-            : 'Consent withdrawn. Temporary file cleanup is scheduled.';
-        if (galleryContext.value?.full_gallery_available) {
-            activeMode.value = 'full';
-            if (fullItems.value.length === 0) {
-                await loadFullGalleryPage(1, false);
-            }
-        }
-    } catch (failure) {
-        if (failure?.code !== 'aborted' && epoch === requestEpoch) {
-            error.value = failure?.message || 'Unable to withdraw consent cleanly.';
-        }
-    } finally {
-        if (epoch === requestEpoch) {
-            loading.value = false;
-        }
-    }
-}
-
-async function updateErasure() {
-    if (loading.value || (!erasure.value && !confirmErasure.value)) return;
-    abortActiveWork();
-    loading.value = true;
-    error.value = '';
-    try {
-        const response = erasure.value
-            ? await props.guestApi.getShareErasureStatus(props.shareReference)
-            : await props.guestApi.requestShareErasure(props.shareReference);
-        if (!response.data?.erasure?.access_revoked) throw new Error();
-        erasure.value = response.data.erasure;
-        unlocked.value = false;
-        galleryContext.value = null;
-        fullItems.value = [];
-        searchItems.value = [];
-        closeLightbox();
-        if (coverBlobUrl.value) URL.revokeObjectURL(coverBlobUrl.value);
-        coverBlobUrl.value = '';
-        revokeThumbUrls();
-        clearSelfieSelection();
-    } catch {
-        error.value = 'Could not confirm erasure status. Refresh this page or contact your photographer.';
-    } finally {
-        loading.value = false;
+        error.value = failure?.message || 'Unable to start selfie search.';
+        return false;
     }
 }
 
@@ -474,7 +400,7 @@ function handleSelfieFileChange(event) {
 }
 
 async function runSelfieSearch() {
-    if (!selectedFile.value || searching.value || !galleryContext.value?.consent_active) return;
+    if (!selectedFile.value || searching.value) return;
 
     const epoch = requestEpoch;
     searching.value = true;
@@ -490,6 +416,7 @@ async function runSelfieSearch() {
     const browserStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     try {
+        if (!(await ensureSearchConsent(epoch)) || !searchTracker.isCurrent(searchHandle)) return;
         const response = isShareRoute.value
             ? await props.guestApi.submitShareSelfieSearch(
                 props.shareReference,
@@ -698,17 +625,7 @@ onUnmounted(() => {
         </header>
 
         <!-- Loading / Redeeming Link -->
-        <UiCard v-if="erasure">
-            <div class="admin-form" role="status">
-                <h1>Biometric erasure requested</h1>
-                <p>Consent withdrawn. This link no longer opens photos.</p>
-                <p>{{ erasure.selfies_removed ? 'Temporary selfies removed.' : 'Temporary selfie removal pending.' }}</p>
-                <p>{{ erasure.verified ? 'Biometric erasure verified.' : 'Provider deletion remains unverified. Shared photos are preserved.' }}</p>
-                <p v-if="error" role="alert" class="error-callout">{{ error }}</p>
-                <UiButton variant="secondary" :disabled="loading" @click="updateErasure">Refresh status</UiButton>
-            </div>
-        </UiCard>
-        <UiCard v-else-if="isShareRoute && !unlocked && !shareUnavailable">
+        <UiCard v-if="isShareRoute && !unlocked && !shareUnavailable">
             <div class="guest-center-state" role="status">
                 <LoadingIndicator />
                 <p>Opening your event gallery…</p>
@@ -855,25 +772,6 @@ onUnmounted(() => {
                         </EmptyState>
                     </div>
 
-                    <div v-else-if="!galleryContext?.consent_active" class="guest-step-card">
-                        <h2>Consent to selfie search</h2>
-                        <p class="gallery-subtitle">
-                            Upload or capture a clear selfie so Pixera can privately find the photographs you appear in.
-                            Use an image with only you in frame. Multi-person selfies are rejected before matching.
-                            Pixera stores the selfie temporarily and tracks its cleanup after the search.
-                        </p>
-                        <div class="admin-actions">
-                            <UiButton :loading="loading" @click="acceptBiometricConsent">I agree &amp; continue</UiButton>
-                            <UiButton
-                                v-if="galleryContext?.full_gallery_available"
-                                variant="secondary"
-                                @click="switchMode('full')"
-                            >
-                                Browse Full Gallery instead
-                            </UiButton>
-                        </div>
-                    </div>
-
                     <div v-else class="guest-step-card">
                         <p v-if="galleryContext?.indexing_in_progress" role="status" class="gallery-meta-line">
                             Some photographs are still processing. Search results include photographs indexed so far.
@@ -949,21 +847,6 @@ onUnmounted(() => {
                             </UiButton>
                         </EmptyState>
 
-                        <div class="guest-consent-footer">
-                            <button type="button" class="link-button" :disabled="loading || searching" @click="handleWithdrawConsent">
-                                Withdraw biometric consent &amp; clear selfie history
-                            </button>
-                        </div>
-                    </div>
-                    <div v-if="isShareRoute && galleryContext?.personalized_mode_permitted" class="guest-consent-footer">
-                        <template v-if="confirmErasure">
-                            <p>This ends access through this link and removes temporary selfies. Shared photos stay in the gallery. Provider deletion requires separate verification.</p>
-                            <UiButton variant="secondary" :disabled="loading" @click="updateErasure">Confirm erasure request</UiButton>
-                            <UiButton variant="secondary" :disabled="loading" @click="confirmErasure = false">Cancel</UiButton>
-                        </template>
-                        <button v-else class="link-button" type="button" :disabled="loading" @click="confirmErasure = true">
-                            Request biometric erasure
-                        </button>
                     </div>
                 </UiCard>
             </template>

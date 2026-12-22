@@ -76,7 +76,7 @@ test('settings update preserves global authentication identity and validates pre
 });
 test('settings reject unsupported input and unsafe preferences', function (array $input, string $key) {
     $this->patchJson('/api/v1/agency/settings', $input)->assertUnprocessable()->assertJsonValidationErrors($key);
-})->with([[['timezone' => 'Mars/Olympus'], 'timezone'], [['currency' => 'ZZZ'], 'currency'], [['agency_id' => 'forged'], 'request'], [['logo_path' => 'forged'], 'request'], [['contact_email' => 'invalid'], 'contact_email']]);
+})->with([[['timezone' => 'Mars/Olympus'], 'timezone'], [['currency' => 'ZZZ'], 'currency'], [['agency_id' => 'forged'], 'request'], [['logo_path' => 'forged'], 'request'], [['contact_email' => 'invalid'], 'contact_email'], [['contact_email' => 'user@localhost'], 'contact_email'], [['contact_email' => 'user@domain'], 'contact_email'], [['contact_email' => '   '], 'contact_email']]);
 test('logos remain private and replacement removal and tenant safe paths work', function () {
     Storage::fake('local');
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1cAAAAASUVORK5CYII=');

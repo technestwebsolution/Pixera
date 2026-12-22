@@ -55,6 +55,7 @@ test('public registration atomically provisions an unverified global identity an
     expect($user->getAttributes())->not->toHaveKeys(['agency_id', 'is_admin']);
     expect($membership->status)->toBe('active');
     expect($membership->agency->status)->toBe('active');
+    expect($membership->agency->contact_email)->toBe('owner@example.test');
     expect($role->agency_id)->toBe($membership->agency_id);
     expect($role->permissions()->pluck('key')->all())->toBe(['dashboard.view']);
     expect(IdentityAuditEvent::where('actor_user_id', $user->id)->where('agency_id', $membership->agency_id)->count())->toBe(1);
@@ -85,7 +86,7 @@ test('registration rejects invalid fields without partial persistence', function
     $this->postJson('/api/v1/auth/register', studioRegistration($override))->assertUnprocessable()->assertJsonValidationErrors($field);
     expect(User::count())->toBe(0);
 })->with([
-    [['full_name' => ''], 'full_name'], [['agency_name' => []], 'agency_name'], [['email' => 'invalid'], 'email'],
+    [['full_name' => ''], 'full_name'], [['agency_name' => []], 'agency_name'], [['email' => 'invalid'], 'email'], [['email' => 'owner@localhost'], 'email'],
     [['password_confirmation' => 'different'], 'password'], [['password' => 'short', 'password_confirmation' => 'short'], 'password'],
     [['password' => str_repeat('x', 73), 'password_confirmation' => str_repeat('x', 73)], 'password'],
     [['phone' => []], 'phone'], [['email' => []], 'email'],

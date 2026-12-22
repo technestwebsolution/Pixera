@@ -41,9 +41,12 @@ export function validateEmployee(input) {
     if (!Array.isArray(input.role_ids) || !input.role_ids.length) errors.role_ids = 'Choose at least one active role.';
     return errors;
 }
+export const STRICT_EMAIL_PATTERN = /^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/;
+
 export function validateSettings(input, options) {
     const errors = {};
     if (!input.name?.trim()) errors.name = 'Enter your studio name.';
+    if (input.contact_email !== undefined && String(input.contact_email).trim() !== '' && !STRICT_EMAIL_PATTERN.test(String(input.contact_email).trim())) errors.contact_email = 'Enter a valid contact email address.';
     if (!options.timezones.includes(input.timezone)) errors.timezone = 'Choose a supported timezone.';
     if (input.currency && !options.currencies.includes(input.currency)) errors.currency = 'Choose a supported currency.';
     return errors;

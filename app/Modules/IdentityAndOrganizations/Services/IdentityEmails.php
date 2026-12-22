@@ -16,6 +16,12 @@ final class IdentityEmails
         return mb_strtolower(trim($email));
     }
 
+    /** @return list<string> */
+    public static function validationRules(): array
+    {
+        return ['string', 'max:254', 'email:rfc,strict', 'regex:/\A[^@\s]+@(?:[^@\s.]+\.)+[^@\s.]{2,}\z/'];
+    }
+
     /** @return Builder<User> */
     public static function matching(string $email): Builder
     {

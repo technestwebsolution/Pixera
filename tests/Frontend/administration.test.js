@@ -9,8 +9,9 @@ test('employee validation requires valid identity inputs and explicit role selec
 });
 test('settings only accept provided timezone and currency choices', () => {
  const options={timezones:['UTC','Asia/Kolkata'],currencies:['INR','USD']};
- assert.deepEqual(validateSettings({name:'Studio',timezone:'UTC',currency:''},options),{});
- assert.deepEqual(Object.keys(validateSettings({name:'',timezone:'Mars',currency:'ZZZ'},options)),['name','timezone','currency']);
+ assert.deepEqual(validateSettings({name:'Studio',contact_email:'studio@pixera.in',timezone:'UTC',currency:''},options),{});
+ assert.deepEqual(Object.keys(validateSettings({name:'',contact_email:'user@localhost',timezone:'Mars',currency:'ZZZ'},options)),['name','contact_email','timezone','currency']);
+ assert.deepEqual(Object.keys(validateSettings({name:'Studio',contact_email:'invalid',timezone:'UTC',currency:''},options)),['contact_email']);
 });
 test('permission group changes preserve unrelated permissions and avoid duplicates', () => {
  assert.deepEqual(toggleGroup(['dashboard.view'],['roles.view','roles.create']),['dashboard.view','roles.view','roles.create']);

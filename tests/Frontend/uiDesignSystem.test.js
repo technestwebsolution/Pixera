@@ -207,3 +207,20 @@ test('ShareGalleryModal omits Link validity selector and exposes full-fit galler
         assert.match(css, rule);
     }
 });
+
+test('SettingsPanel disables contact email by default with an Edit toggle and GuestGalleryPage omits biometric consent UI', async () => {
+    const settingsHtml = await render('features/administration/components/SettingsPanel.vue', {
+        canEdit: true,
+        busy: false,
+        errors: {},
+        options: { timezones: ['UTC'], currencies: ['INR'] },
+        data: { name: 'InviteGrams', contact_email: 'studio@example.test', phone: '7984854849', timezone: 'UTC' },
+    });
+    const guestSource = await readFile(new URL('../../resources/js/features/guestGallery/pages/GuestGalleryPage.vue', import.meta.url), 'utf8');
+
+    const emailInput = settingsHtml.match(/<input[^>]*id="settings-contact_email"[^>]*>/)?.[0] || '';
+    assert.match(emailInput, /\bdisabled\b/);
+    assert.match(emailInput, /value="studio@example\.test"/);
+    assert.match(settingsHtml, /<button[^>]*aria-label="Edit contact email"[^>]*>Edit<\/button>/);
+    assert.doesNotMatch(guestSource, /Consent to selfie search|Withdraw biometric consent|Request biometric erasure|Biometric erasure/i);
+});

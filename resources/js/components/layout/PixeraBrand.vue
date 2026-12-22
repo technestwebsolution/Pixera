@@ -10,8 +10,8 @@ defineProps({ light: Boolean });
             :src="pixeraLogo"
             alt="Pixera — Your stories. In focus."
             class="brand-logo"
-            width="600"
-            height="200"
+            width="1043"
+            height="256"
         />
     </div>
 </template>

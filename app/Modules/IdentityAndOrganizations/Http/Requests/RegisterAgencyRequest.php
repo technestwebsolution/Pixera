@@ -21,7 +21,7 @@ class RegisterAgencyRequest extends FormRequest
         return [
             'full_name' => ['required', 'string', 'max:160'],
             'agency_name' => ['required', 'string', 'max:160'],
-            'email' => ['required', 'string', 'email:rfc', 'max:254', 'unique:users,email', function ($attribute, $value, $fail): void {
+            'email' => ['required', ...IdentityEmails::validationRules(), 'unique:users,email', function ($attribute, $value, $fail): void {
                 if (is_string($value) && IdentityEmails::matching($value)->exists()) {
                     $fail('Registration could not be completed with these details.');
                 }
