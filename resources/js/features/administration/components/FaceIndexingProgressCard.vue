@@ -155,7 +155,7 @@ onUnmounted(stopPolling);
         </template>
 
         <template v-else-if="statusData && (!statusData.face_recognition_enabled || !statusData.biometric_indexing_authorized)">
-            <EmptyState title="Authorization required" description="Enable Find My Photos and authorize biometric indexing in this gallery’s settings before requesting indexing." />
+            <EmptyState title="Authorization required" description="Enable AI selfie search (Find My Photos) in this gallery’s settings before requesting indexing." />
         </template>
 
         <template v-else-if="statusData">

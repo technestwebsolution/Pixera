@@ -67,7 +67,6 @@ const settingsForm = reactive({
     event_date: '',
     full_gallery_enabled: true,
     face_recognition_enabled: true,
-    biometric_indexing_authorized: false,
     download_allowed_default: true,
     expires_at: '',
 });
@@ -177,7 +176,6 @@ function applySettings(data) {
     settingsForm.event_date = data?.event_date || '';
     settingsForm.full_gallery_enabled = Boolean(data?.full_gallery_enabled);
     settingsForm.face_recognition_enabled = Boolean(data?.face_recognition_enabled);
-    settingsForm.biometric_indexing_authorized = Boolean(data?.biometric_indexing_authorized);
     settingsForm.download_allowed_default = Boolean(data?.download_allowed_default);
     settingsForm.expires_at = toDatetimeLocal(data?.expires_at);
 }
@@ -243,7 +241,7 @@ async function saveSettings() {
             event_date: settingsForm.event_date || null,
             full_gallery_enabled: Boolean(settingsForm.full_gallery_enabled),
             face_recognition_enabled: Boolean(settingsForm.face_recognition_enabled),
-            biometric_indexing_authorized: Boolean(settingsForm.biometric_indexing_authorized),
+            biometric_indexing_authorized: Boolean(settingsForm.face_recognition_enabled),
             download_allowed_default: Boolean(settingsForm.download_allowed_default),
             expires_at: settingsForm.expires_at ? new Date(settingsForm.expires_at).toISOString() : null,
         });
@@ -619,13 +617,6 @@ onBeforeUnmount(() => {
                                     <small>Allow guests to locate their photos using a selfie scan.</small>
                                 </span>
                                 <input v-model="settingsForm.face_recognition_enabled" type="checkbox" :disabled="!canChangeSettings" />
-                            </label>
-                            <label class="pixera-switch-row">
-                                <span>
-                                    <strong>Authorize studio biometric indexing</strong>
-                                    <small>Allows Pixera AI to index faces in this gallery.</small>
-                                </span>
-                                <input v-model="settingsForm.biometric_indexing_authorized" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>

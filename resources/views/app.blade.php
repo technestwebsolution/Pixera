@@ -4,7 +4,7 @@
         <meta charset="utf-8">
         <meta name="referrer" content="no-referrer">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="theme-color" content="#000000">
+        <meta name="theme-color" content="#281e1a">
         <meta name="description" content="Pixera — a considered workspace for your photography studio.">
         <meta name="pixera-local-galleries-enabled" content="{{ config('media.local_uploads.enabled') === true ? 'true' : 'false' }}">
         <meta name="pixera-storage-enabled" content="{{ config('media.google_drive.enabled') === true ? 'true' : 'false' }}">

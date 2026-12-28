@@ -177,7 +177,7 @@ final class GalleryManagementController
             'access_policy' => 'link_only',
             'full_gallery_enabled' => (bool) ($validated['full_gallery_enabled'] ?? true),
             'face_recognition_enabled' => (bool) ($validated['face_recognition_enabled'] ?? false),
-            'biometric_indexing_authorized' => (bool) ($validated['biometric_indexing_authorized'] ?? false),
+            'biometric_indexing_authorized' => (bool) ($validated['biometric_indexing_authorized'] ?? ($validated['face_recognition_enabled'] ?? false)),
             'download_allowed_default' => (bool) ($validated['download_allowed_default'] ?? true),
             'watermark_required_default' => false,
             'lifecycle_generation' => 1,

@@ -164,6 +164,9 @@ test('central typography and responsive controls use the documented design token
     assert.match(css, /@media \(max-width: 64rem\)/);
     assert.match(css, /@media \(max-width: 42\.5rem\)/);
     assert.match(css, /min-height: var\(--control-height\)/);
+    assert.match(css, /--primary:\s*#281e1a;/);
+    assert.match(css, /--accent:\s*#c5a787;/);
+    assert.match(css, /--background:\s*#faf8f6;/);
 });
 
 test('event draft form uses the approved Event title and shared field sections', async () => {
@@ -217,10 +220,16 @@ test('SettingsPanel disables contact email by default with an Edit toggle and Gu
         data: { name: 'InviteGrams', contact_email: 'studio@example.test', phone: '7984854849', timezone: 'UTC' },
     });
     const guestSource = await readFile(new URL('../../resources/js/features/guestGallery/pages/GuestGalleryPage.vue', import.meta.url), 'utf8');
+    const createModalHtml = await render('features/galleries/components/CreateGalleryModal.vue', { open: false });
+    const galleryDetailSource = await readFile(new URL('../../resources/js/features/galleries/pages/GalleryDetailPage.vue', import.meta.url), 'utf8');
+    const indexingCardSource = await readFile(new URL('../../resources/js/features/administration/components/FaceIndexingProgressCard.vue', import.meta.url), 'utf8');
 
     const emailInput = settingsHtml.match(/<input[^>]*id="settings-contact_email"[^>]*>/)?.[0] || '';
     assert.match(emailInput, /\bdisabled\b/);
     assert.match(emailInput, /value="studio@example\.test"/);
     assert.match(settingsHtml, /<button[^>]*aria-label="Edit contact email"[^>]*>Edit<\/button>/);
     assert.doesNotMatch(guestSource, /Consent to selfie search|Withdraw biometric consent|Request biometric erasure|Biometric erasure/i);
+    assert.doesNotMatch(createModalHtml, /Authorize studio biometric indexing|biometric/i);
+    assert.doesNotMatch(galleryDetailSource, /Authorize studio biometric indexing/i);
+    assert.doesNotMatch(indexingCardSource, /authorize biometric indexing/i);
 });

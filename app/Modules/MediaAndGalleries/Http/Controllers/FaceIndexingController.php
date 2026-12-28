@@ -155,7 +155,7 @@ final class FaceIndexingController
         }
 
         if (! $galleryModel->face_recognition_enabled || ! $galleryModel->biometric_indexing_authorized) {
-            return response()->json(['message' => 'Biometric face indexing is not authorized for this gallery.', 'code' => 'biometric_unauthorized'], 403);
+            return response()->json(['message' => 'Face indexing is not authorized for this gallery.', 'code' => 'biometric_unauthorized'], 403);
         }
 
         if (! app(BiometricApprovalPolicy::class)->canDispatchForGallery($actor->agencyReference, (string) $galleryModel->id)) {

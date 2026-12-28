@@ -25,7 +25,6 @@ const form = reactive({
     expires_at: '',
     full_gallery_enabled: true,
     face_recognition_enabled: true,
-    biometric_indexing_authorized: false,
     download_allowed_default: true,
 });
 
@@ -36,7 +35,6 @@ function resetForm() {
     form.expires_at = '';
     form.full_gallery_enabled = true;
     form.face_recognition_enabled = true;
-    form.biometric_indexing_authorized = false;
     form.download_allowed_default = true;
     delete localErrors.title;
 }
@@ -73,7 +71,7 @@ function submitForm() {
         ...(form.expires_at ? { expires_at: new Date(form.expires_at).toISOString() } : {}),
         full_gallery_enabled: Boolean(form.full_gallery_enabled),
         face_recognition_enabled: Boolean(form.face_recognition_enabled),
-        biometric_indexing_authorized: Boolean(form.biometric_indexing_authorized),
+        biometric_indexing_authorized: Boolean(form.face_recognition_enabled),
         download_allowed_default: Boolean(form.download_allowed_default),
     });
 }
@@ -159,13 +157,6 @@ function handleClose() {
                         <small>Guests can save full-resolution files directly.</small>
                     </span>
                     <input v-model="form.download_allowed_default" type="checkbox" />
-                </label>
-                <label class="pixera-switch-row">
-                    <span>
-                        <strong>Authorize studio biometric indexing</strong>
-                        <small>Required before Pixera AI indexes faces in this gallery.</small>
-                    </span>
-                    <input v-model="form.biometric_indexing_authorized" type="checkbox" />
                 </label>
             </fieldset>
 

@@ -354,3 +354,13 @@ test('share links created or rotated without expires_in_hours inherit the galler
     ])->assertCreated();
     expect($inherited->json('data.grant.expires_at'))->not->toBeNull();
 });
+
+test('creating a gallery with AI selfie search enabled authorizes face indexing automatically', function () {
+    $created = $this->postJson('/api/v1/galleries', [
+        'title' => 'Auto-authorized AI Gallery',
+        'face_recognition_enabled' => true,
+    ])->assertCreated();
+
+    expect($created->json('data.face_recognition_enabled'))->toBeTrue()
+        ->and($created->json('data.biometric_indexing_authorized'))->toBeTrue();
+});
