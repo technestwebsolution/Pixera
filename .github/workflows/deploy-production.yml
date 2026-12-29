@@ -1,0 +1,623 @@
+name: Pixera Production CI/CD
+
+on:
+  push:
+    branches: [production]
+  pull_request:
+    branches: [production]
+  workflow_dispatch:
+    inputs:
+      validate_only:
+        description: Validate SSH, APP_KEY, ENV, DB and backup without deploying
+        type: boolean
+        required: true
+        default: true
+      run_migrations:
+        description: Explicitly authorize pending central production database migrations
+        type: boolean
+        required: true
+        default: false
+      resume_failed_deployment:
+        description: Resume an interrupted production deployment
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pixera-productionelopment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      APP_ENV: testing
+      APP_DEBUG: "false"
+      APP_MAINTENANCE_DRIVER: file
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      DB_URL: ""
+      DB_HOST: ""
+      DB_PORT: ""
+      DB_USERNAME: ""
+      DB_PASSWORD: ""
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BROADCAST_CONNECTION: "null"
+      BCRYPT_ROUNDS: "4"
+      PGSQL_TEST_APPROVED: "no"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reject private configuration
+        run: |
+          for file in .env .env.testing .env.testing.pgsql bootstrap/cache/config.php; do
+            test ! -e "$file" && test ! -L "$file" || exit 1
+          done
+          test -z "${APP_CONFIG_CACHE:-}"
+          test -s composer.lock
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: "8.5"
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, pdo_pgsql, pgsql, xml, zip, pcntl, redis
+          coverage: none
+          tools: composer:2.11.2
+      - name: Source security
+        shell: pwsh
+        run: ./scripts/check-source-security.ps1 -TrackedOnly
+      - name: Testing key
+        run: php -r 'echo "APP_KEY=base64:".base64_encode(random_bytes(32)).PHP_EOL;' >> "$GITHUB_ENV"
+      - run: composer validate --strict
+      - run: composer audit --locked --no-interaction
+      - run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+      - run: php artisan package:discover --ansi --no-interaction
+      - run: php vendor/bin/pest --configuration=phpunit.xml --compact
+      - run: php vendor/bin/phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G
+      - run: php vendor/bin/pint --test
+      - name: Export security tests
+        shell: pwsh
+        run: ./scripts/test-source-export.ps1
+
+  postgres-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: storix_testing
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_admin_only_password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storix_testing"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reject private configuration
+        run: |
+          for file in .env .env.testing .env.testing.pgsql bootstrap/cache/config.php; do
+            test ! -e "$file" && test ! -L "$file" || exit 1
+          done
+          test -z "${APP_CONFIG_CACHE:-}"
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: "8.5"
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, pdo_pgsql, pgsql, xml, zip, pcntl, redis
+          coverage: none
+          tools: composer:2.11.2
+      - name: Install dependencies without scripts
+        run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+      - name: Provision isolated test role (CI container ONLY)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d storix_testing <<'SQL'
+          CREATE ROLE storix_test_user LOGIN PASSWORD 'ci_test_only_password'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+          ALTER DATABASE storix_testing OWNER TO storix_test_user;
+          REVOKE CONNECT ON DATABASE postgres, template0, template1 FROM PUBLIC;
+          REVOKE CONNECT ON DATABASE storix_testing FROM PUBLIC;
+          GRANT CONNECT ON DATABASE storix_testing TO storix_test_user;
+          SQL
+      - name: Write temporary approved test configuration
+        run: |
+          umask 077
+          cat > .env.testing.pgsql <<'ENV'
+          PGSQL_TEST_APPROVED=yes
+          PGSQL_TEST_HOST=127.0.0.1
+          PGSQL_TEST_PORT=5433
+          PGSQL_TEST_DATABASE=storix_testing
+          PGSQL_TEST_USERNAME=storix_test_user
+          PGSQL_TEST_PASSWORD=ci_test_only_password
+          PGSQL_TEST_SSLMODE=disable
+          ENV
+      - name: Discover packages using isolated SQLite settings
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: array
+        run: |
+          export APP_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          printf 'APP_KEY=%s\n' "$APP_KEY" >> "$GITHUB_ENV"
+          php artisan package:discover --ansi --no-interaction
+      - name: Run guarded PostgreSQL suite
+        env:
+          PIXERA_PGSQL_WRITE_TESTS_APPROVED: yes
+        run: php vendor/bin/pest --configuration=phpunit.pgsql.xml --compact --fail-on-skipped --fail-on-empty-test-suite
+      - name: Remove CI test settings
+        if: always()
+        run: rm -f .env.testing.pgsql
+
+  frontend-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/Frontend/*.test.js
+      - run: npm audit --audit-level=high
+      - name: Build Vite assets
+        env:
+          VITE_APP_NAME: Pixera
+        run: |
+          npm run build
+          test -s public/build/manifest.json
+          tar -C public -czf vite-build.tar.gz build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixera-production-vite
+          path: vite-build.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    needs: [backend-quality, postgres-quality, frontend-quality]
+    if: github.ref == 'refs/heads/production' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://pixera.in
+    concurrency:
+      group: pixera-production-server-write
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment gate
+        id: gate
+        env:
+          DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          VALIDATE_ONLY: ${{ (github.event_name == 'workflow_dispatch' && inputs.validate_only == true) && 'true' || 'false' }}
+        run: |
+          if [ "$VALIDATE_ONLY" = true ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "mode=validate" >> "$GITHUB_OUTPUT"
+            echo "Validation only; no production deployment."
+          elif [ "$DEPLOY_ENABLED" = true ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "mode=deploy" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "mode=disabled" >> "$GITHUB_OUTPUT"
+            echo "Production deployment is disabled."
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          name: pixera-production-vite
+      - name: Deploy tested code and environment over one SSH connection
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          PRODUCTION_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV_FILE }}
+          DEPLOY_SHA: ${{ github.sha }}
+          VALIDATE_ONLY: ${{ steps.gate.outputs.mode == 'validate' && 'true' || 'false' }}
+          RUN_MIGRATIONS: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_migrations == true) && 'true' || 'false' }}
+          RESUME_FAILED_DEPLOYMENT: ${{ (github.event_name == 'workflow_dispatch' && inputs.resume_failed_deployment == true) && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$PRODUCTION_HOST" && test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS" && test -n "$PRODUCTION_ENV"
+          test -s vite-build.tar.gz
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$PRODUCTION_HOST" = "189.72.188.110" || { echo 'Unexpected production SSH host.' >&2; exit 1; }
+          stage=$(mktemp -d "$RUNNER_TEMP/pixera-ssh.XXXXXXXX")
+          trap 'rm -rf -- "$stage"' EXIT
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$stage/ssh-key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$stage/known-hosts"
+          printf '%s\n' "$PRODUCTION_ENV" | tr -d '\r' > "$stage/env"
+          unset SSH_KEY KNOWN_HOSTS PRODUCTION_ENV
+          cp vite-build.tar.gz "$stage/build.tar.gz"
+          cat > "$stage/deploy.sh" <<'PIXERA_REMOTE_SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          umask 077
+          sha="$1"
+          incoming="$2"
+          test "$incoming" = "$HOME/${incoming##*/}"
+          [[ "${incoming##*/}" =~ ^\.pixera-ssh-incoming\.[A-Za-z0-9]+$ ]]
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          export RUN_MIGRATIONS="$3"
+          case "$RUN_MIGRATIONS" in true|false) ;; *) exit 1 ;; esac
+          app=/var/www/pixera/pixera-production/current
+          test "$(whoami)" = pixera-production
+          cd "$app"
+          test "$(pwd -P)" = "$app"
+          exec 9>"$HOME/.pixera-production-deploy.lock"
+          flock -n 9
+          if crontab -l 2>/dev/null | grep -E '^[[:space:]]*[^#[:space:]].*pull-deploy\.sh' >/dev/null; then
+            echo 'Disable the old pull-deployment cron before using SSH deployment.' >&2
+            exit 1
+          fi
+          scratch=""
+          next_env=""
+          trap 'if [ -n "$scratch" ]; then rm -rf -- "$scratch"; fi; if [ -n "$next_env" ]; then rm -f -- "$next_env"; fi' EXIT
+          trap 'echo "Deployment failed. If maintenance is active, leave it active and inspect the private backup before recovery." >&2' ERR
+          test -s .env && test -s "$incoming/build.tar.gz" && test -s "$incoming/env"
+          test -w storage && test -w bootstrap/cache
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test "$(git symbolic-ref --short HEAD)" = production
+          resume="$4"
+          validate_only="$5"
+          case "$validate_only" in true|false) ;; *) exit 1 ;; esac
+          if [ "$validate_only" = true ] && [ "$resume" = true ]; then
+            echo "Validation-only cannot resume a deployment."
+            exit 1
+          fi
+
+          case "$resume" in
+            true|false) ;;
+            *) exit 1 ;;
+          esac
+
+          if [ -e storage/framework/down ]; then
+            if [ "$resume" != "true" ]; then
+              echo "Interrupted deployment detected. Manual recovery required."
+              exit 1
+            fi
+
+            if [ "$RUN_MIGRATIONS" != "true" ]; then
+              echo "Recovery requires database migrations."
+              exit 1
+            fi
+
+            echo "Resuming interrupted production deployment."
+          elif [ "$resume" = "true" ]; then
+            echo "No active maintenance mode to recover."
+            exit 1
+          fi
+          test -z "${APP_CONFIG_CACHE:-}"
+          test -f artisan && test -s composer.lock && test -d .git
+          php8.5 -r 'exit(extension_loaded("pdo_pgsql") && extension_loaded("redis") && extension_loaded("pcntl") && extension_loaded("posix") ? 0 : 1);'
+          php8.5 "$(command -v composer)" --version
+          pg_dump --version
+          pg_restore --version
+          git fetch origin refs/heads/production:refs/remotes/origin/production
+          test "$sha" = "$(git rev-parse origin/production)"
+          git merge-base --is-ancestor HEAD "$sha"
+          # Keep a minimum safety margin on both filesystems; backups are never silently removed.
+          for path in "$app" "$HOME"; do
+            available=$(df -Pk "$path" | awk 'NR==2 {print $4}')
+            [[ "$available" =~ ^[0-9]+$ && "$available" -ge 1048576 ]] || { echo 'Insufficient free disk space (minimum 1 GiB); inspect backups before retry.' >&2; exit 1; }
+          done
+          backup="/var/www/pixera/pixera-production/backups/$(date -u +%Y%m%dT%H%M%S)-${sha:0:12}-${incoming##*/}"
+          mkdir -p "$backup"
+          chmod 700 "/var/www/pixera/pixera-production/backups" "$backup"
+          git rev-parse HEAD > "$backup/previous-commit"
+          install -m 600 .env "$backup/previous.env"
+          scratch=$(mktemp -d "$HOME/.pixera-validate.XXXXXXXX")
+          git archive "$sha" | tar -x -C "$scratch"
+          cd "$scratch"
+          php8.5 "$(command -v composer)" install --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader --no-scripts --no-plugins
+          mkdir -p "$scratch/assets"
+          tar -tzf "$incoming/build.tar.gz" | awk 'BEGIN{n=0} {if ($0 !~ /^build(\/[A-Za-z0-9._@+\/-]+)?\/?$/ || $0 ~ /(^|\/)\.\.(\/|$)/) exit 1; n++} END{if (!n) exit 1}'
+          tar -tvzf "$incoming/build.tar.gz" | awk 'substr($0,1,1) !~ /^[-d]$/ {exit 1}'
+          tar --no-same-owner --no-same-permissions -xzf "$incoming/build.tar.gz" -C "$scratch/assets"
+          test -s "$scratch/assets/build/manifest.json"
+          export ENV_INPUT="$incoming/env" OLD_ENV="$backup/previous.env" BACKUP_FILE="$backup/pixera_db.dump"
+          # Validate incoming settings, existing key and real DB before touching the running app.
+          php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $read = static function (string $file): array {
+              try { return Dotenv\Dotenv::createArrayBacked(dirname($file), basename($file))->load(); }
+              catch (Throwable) { throw new RuntimeException('Invalid production ENV syntax.'); }
+          };
+          $input = getenv('ENV_INPUT');
+          // GitHub PRODUCTION_ENV_FILE is authoritative. The old ENV is only a backup and APP_KEY anchor.
+          if (!is_file(getenv('OLD_ENV')) || !is_file($input)) { throw new RuntimeException('Existing and incoming production environments are required.'); }
+          $old = $read(getenv('OLD_ENV'));
+          $env = $read($input);
+          $expected = [
+              'APP_ENV'=>'production', 'APP_DEBUG'=>'false', 'APP_URL'=>'https://pixera.in',
+              'APP_MAINTENANCE_DRIVER'=>'file', 'DB_CONNECTION'=>'pgsql', 'DB_HOST'=>'127.0.0.1',
+              'DB_PORT'=>'5432', 'DB_DATABASE'=>'pixera_db', 'DB_USERNAME'=>'pixera_user',
+              'QUEUE_CONNECTION'=>'redis', 'CACHE_STORE'=>'redis', 'SESSION_DRIVER'=>'database',
+              'SESSION_COOKIE'=>'pixera-session', 'SESSION_SECURE_COOKIE'=>'true',
+              'SESSION_DOMAIN'=>'.pixera.in', 'PGSQL_TEST_APPROVED'=>'no',
+              'REDIS_CLIENT'=>'phpredis', 'REDIS_HOST'=>'127.0.0.1', 'REDIS_PORT'=>'6379',
+              'REDIS_DB'=>'0', 'REDIS_CACHE_DB'=>'1', 'REDIS_PREFIX'=>'pixera-database-',
+              'CACHE_PREFIX'=>'pixera-cache-', 'HORIZON_PREFIX'=>'pixera_horizon:',
+              'REDIS_QUEUE_CONNECTION'=>'default', 'HORIZON_REDIS_CONNECTION'=>'default',
+              'REDIS_CACHE_CONNECTION'=>'cache', 'REDIS_CACHE_LOCK_CONNECTION'=>'default',
+          ];
+          foreach ($expected as $k => $v) {
+              if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe or missing ENV setting: '.$k); }
+          }
+          $smtpExpected = [
+              'MAIL_MAILER'=>'smtp', 'MAIL_SCHEME'=>'smtps', 'MAIL_REQUIRE_TLS'=>'true',
+              'MAIL_URL'=>'', 'PIXERA_IDENTITY_RUNTIME_ENABLED'=>'true',
+              'PIXERA_IDENTITY_LIFECYCLE_ENABLED'=>'true', 'PIXERA_EMAIL_LINK_PROOF_APPROVED'=>'true',
+              'PIXERA_SMTP_SENDING_ENABLED'=>'true', 'PIXERA_IDENTITY_DELIVERY_MODE'=>'smtp',
+          ];
+          foreach ($smtpExpected as $k => $v) {
+              if (($env[$k] ?? ($k === 'MAIL_URL' ? '' : null)) !== $v) { throw new RuntimeException('Unsafe or missing SMTP setting: '.$k); }
+          }
+          foreach (['MAIL_HOST', 'MAIL_PORT', 'MAIL_USERNAME', 'MAIL_PASSWORD', 'MAIL_FROM_ADDRESS'] as $k) {
+              if (!isset($env[$k]) || trim((string) $env[$k]) === '') { throw new RuntimeException('Missing SMTP setting: '.$k); }
+          }
+          if (filter_var($env['MAIL_FROM_ADDRESS'], FILTER_VALIDATE_EMAIL) === false
+              || !ctype_digit((string) $env['MAIL_PORT']) || (int) $env['MAIL_PORT'] !== 465
+              || preg_match('/[\r\n]/', (string) $env['MAIL_HOST']) === 1
+              || filter_var($env['MAIL_HOST'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+              throw new RuntimeException('Invalid SMTP endpoint or sender configuration.');
+          }
+          foreach (['DB_URL','REDIS_URL','APP_CONFIG_CACHE','APP_ROUTES_CACHE','APP_EVENTS_CACHE','APP_SERVICES_CACHE','APP_PACKAGES_CACHE','DB_CACHE_CONNECTION','DB_QUEUE_CONNECTION','SESSION_CONNECTION','VIEW_COMPILED_PATH'] as $k) {
+              if (!empty($env[$k]) && $env[$k] !== 'null') { throw new RuntimeException('Unexpected override: '.$k); }
+          }
+          if (($env['SESSION_DOMAIN'] ?? null) !== '.pixera.in') { throw new RuntimeException('Unsafe session domain.'); }
+          $key = $env['APP_KEY'] ?? '';
+          if (!str_starts_with($key, 'base64:') || strlen(base64_decode(substr($key,7), true) ?: '') !== 32 || empty($env['DB_PASSWORD'])) {
+              throw new RuntimeException('Invalid APP_KEY or missing database password.');
+          }
+          if (empty($old['APP_KEY']) || !hash_equals($old['APP_KEY'], $key)) { throw new RuntimeException('Refusing to replace existing APP_KEY.'); }
+          // Permit intentional ENV updates but retain the identity, isolation and APP_KEY guards.
+          chmod($input, 0600);
+          try {
+              $pdo = new PDO('pgsql:host=127.0.0.1;port=5432;dbname=pixera_db', 'pixera_user', $env['DB_PASSWORD'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+              $row = $pdo->query("SELECT current_database() AS db, current_user AS usr, (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)::int AS privileged FROM pg_roles WHERE rolname=current_user")->fetch(PDO::FETCH_ASSOC);
+          } catch (Throwable) { throw new RuntimeException('Production database connection failed.'); }
+          if (!$row || $row['db'] !== 'pixera_db' || $row['usr'] !== 'pixera_user' || (int)$row['privileged'] !== 0) { throw new RuntimeException('Unexpected DB identity or privileged role.'); }
+          // Tenant database upgrades must be reviewed separately; do not infer registry membership from DB names.
+          $registryExists = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='tenant_databases'")->fetchColumn() > 0;
+          if ($registryExists && (int) $pdo->query('SELECT COUNT(*) FROM public.tenant_databases')->fetchColumn() > 0) {
+              if (($old['PIXERA_TENANT_SCHEMA_VERSION'] ?? '') !== ($env['PIXERA_TENANT_SCHEMA_VERSION'] ?? '')) {
+                  throw new RuntimeException('Tenant schema version change requires a separate reviewed tenant migration and backup plan.');
+              }
+          }
+          if (($env['FACE_RECOGNITION_ACCOUNT_NAMESPACE'] ?? '') === 'pixera-dev') { throw new RuntimeException('Development face provider namespace cannot be used in production.'); }
+          if (getenv('RUN_MIGRATIONS') === 'false') {
+              try {
+                  $applied = $pdo->query('SELECT migration FROM public.migrations')->fetchAll(PDO::FETCH_COLUMN);
+              } catch (Throwable) { throw new RuntimeException('Migration repository missing or unreadable; enable migrations.'); }
+              $files = array_map(static fn ($path) => basename($path, '.php'), glob('database/migrations/*_*.php') ?: []);
+              if (array_diff($files, $applied)) { throw new RuntimeException('Pending migrations exist; enable migrations before deployment.'); }
+          }
+          putenv('PGPASSWORD='.$env['DB_PASSWORD']);
+          passthru('pg_dump --host=127.0.0.1 --port=5432 --username=pixera_user --dbname=pixera_db --no-password --format=custom --file='.escapeshellarg(getenv('BACKUP_FILE')), $status);
+          putenv('PGPASSWORD');
+          if ($status !== 0) { throw new RuntimeException('Production database backup failed.'); }
+          echo "Production environment and database backup verified.\n";
+          PHP
+          pg_restore --list "$backup/pixera_db.dump" >/dev/null
+          # Recheck branch identity and prevent concurrent environment edits before writes.
+          git -C "$app" fetch origin refs/heads/production:refs/remotes/origin/production
+          test "$sha" = "$(git -C "$app" rev-parse origin/production)"
+          cmp -s "$app/.env" "$backup/previous.env" || { echo "Server environment changed during preparation; refusing deployment." >&2; exit 1; }
+          # Preserve the existing production Redis identity and require empty queues before a migration release.
+          # Inspect only production-prefixed Redis queues; never flush Redis.
+          check_queue_transition() (
+            cd "$app"
+            php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $expected = [
+              'app.env'=>'production', 'app.url'=>'https://pixera.in',
+              'database.redis.options.prefix'=>'pixera-database-',
+              'database.redis.default.host'=>'127.0.0.1', 'database.redis.default.port'=>'6379',
+              'database.redis.default.database'=>'0', 'database.redis.cache.database'=>'1',
+              'cache.prefix'=>'pixera-cache-', 'horizon.prefix'=>'pixera_horizon:',
+          ];
+          foreach ($expected as $k => $v) {
+              if ((string) config($k) !== $v) { throw new RuntimeException('Unexpected current production setting: '.$k); }
+          }
+          if (config('database.redis.default.url') || config('database.redis.cache.url')) { throw new RuntimeException('Unexpected Redis URL override.'); }
+          if (getenv('RUN_MIGRATIONS') === 'true') {
+              foreach (config('queue.connections') as $name => $connection) {
+                  if (($connection['driver'] ?? null) !== 'redis') { continue; }
+                  if (($connection['connection'] ?? 'default') !== 'default') { throw new RuntimeException('Unexpected production queue connection.'); }
+                  $size = Illuminate\Support\Facades\Queue::connection($name)->size($connection['queue'] ?? 'default');
+                  if ($size !== 0) { throw new RuntimeException('Production queue contains outstanding jobs: '.$name.'. Drain before migration.'); }
+              }
+          }
+          echo "Production Redis identity verified.\n";
+          PHP
+          )
+          check_queue_transition
+          if [ "$validate_only" = true ]; then
+            echo "Production validation succeeded. No code, ENV, migrations or workers changed."
+            exit 0
+          fi
+          # Requires a separately reviewed, dedicated Supervisor program and narrow sudo rules.
+          # STOPPED may return a nonzero status; only accept explicit recognized states.
+          status=$(sudo -n /usr/bin/supervisorctl status pixera-production-horizon) || true
+          case "$status" in
+            'pixera-production-horizon '*RUNNING*) was_running=true ;;
+            'pixera-production-horizon '*STOPPED*) was_running=false ;;
+            *) echo 'Dedicated production Supervisor is not ready.' >&2; exit 1 ;;
+          esac
+          cd "$app"
+          mkdir -p storage/framework
+          printf '%s\n' '{"except":[],"redirect":null,"retry":60,"refresh":null,"secret":null,"status":503,"template":null}' > storage/framework/down
+          if [[ "$was_running" = true ]]; then sudo -n /usr/bin/supervisorctl stop pixera-production-horizon; fi
+          if ! check_queue_transition; then
+            if [[ "$resume" = false ]]; then
+              if [[ "$was_running" = true ]]; then sudo -n /usr/bin/supervisorctl start pixera-production-horizon; fi
+              php8.5 artisan up
+            fi
+            echo 'Queue transition stopped before code or ENV replacement.' >&2
+            exit 1
+          fi
+          # A second central DB snapshot is taken after stopping request/worker writes.
+          cd "$scratch"
+          export FINAL_BACKUP_FILE="$backup/pixera_db-final.dump"
+          php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $env = Dotenv\Dotenv::createArrayBacked(dirname(getenv('ENV_INPUT')), basename(getenv('ENV_INPUT')))->load();
+          putenv('PGPASSWORD='.$env['DB_PASSWORD']);
+          passthru('pg_dump --host=127.0.0.1 --port=5432 --username=pixera_user --dbname=pixera_db --no-password --format=custom --file='.escapeshellarg(getenv('FINAL_BACKUP_FILE')), $status);
+          putenv('PGPASSWORD');
+          if ($status !== 0) { throw new RuntimeException('Final production database backup failed.'); }
+          PHP
+          pg_restore --list "$FINAL_BACKUP_FILE" >/dev/null
+          cd "$app"
+          # Preserve the local production branch and reject a non-fast-forward deployment.
+          test "$(git symbolic-ref --short HEAD)" = production
+          git merge --ff-only "$sha"
+          test "$(git rev-parse HEAD)" = "$sha"
+          # Replace the complete ENV atomically on the same filesystem; preserve its exact bytes.
+          next_env=$(mktemp "$app/.env.deploy.XXXXXXXX")
+          install -m 600 "$incoming/env" "$next_env"
+          mv -fT "$next_env" .env
+          cmp -s "$incoming/env" .env || { echo 'ENV verification failed.' >&2; exit 1; }
+          echo 'GitHub PRODUCTION_ENV_FILE applied (contents not logged).'
+          rm -f bootstrap/cache/config.php bootstrap/cache/routes-v*.php bootstrap/cache/events.php
+          if [ -d vendor ]; then mv vendor "$backup/previous-vendor"; fi
+          mv "$scratch/vendor" vendor
+          if [ -d public/build ]; then mv public/build "$backup/previous-build"; fi
+          mv "$scratch/assets/build" public/build
+          chmod -R a+rX public/build
+          test -s public/build/manifest.json
+          # Verify effective Laravel settings before migrations or cache/worker commands.
+          php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $c = config('database.connections.pgsql');
+          if (config('app.env') !== 'production' || config('app.debug') || config('app.url') !== 'https://pixera.in' || config('database.default') !== 'pgsql' || $c['database'] !== 'pixera_db' || $c['username'] !== 'pixera_user' || $c['host'] !== '127.0.0.1' || (string)$c['port'] !== '5432' || !empty($c['url']) || !empty($c['read']) || !empty($c['write'])) { throw new RuntimeException('Unsafe resolved application or DB configuration.'); }
+          $r = Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS db, current_user AS usr');
+          if ($r->db !== 'pixera_db' || $r->usr !== 'pixera_user') { throw new RuntimeException('Wrong database.'); }
+          $checks = [
+              'database.redis.client'=>'phpredis', 'database.redis.options.prefix'=>'pixera-database-',
+              'database.redis.default.host'=>'127.0.0.1', 'database.redis.default.port'=>'6379', 'database.redis.default.database'=>'0',
+              'database.redis.cache.host'=>'127.0.0.1', 'database.redis.cache.port'=>'6379', 'database.redis.cache.database'=>'1',
+              'queue.default'=>'redis', 'cache.default'=>'redis', 'cache.prefix'=>'pixera-cache-',
+              'cache.stores.redis.connection'=>'cache', 'cache.stores.redis.lock_connection'=>'default',
+              'horizon.use'=>'default', 'horizon.prefix'=>'pixera_horizon:',
+              'session.driver'=>'database', 'session.cookie'=>'pixera-session',
+              'app.maintenance.driver'=>'file', 'session.secure'=>'1', 'session.domain'=>'.pixera.in',
+          ];
+          foreach ($checks as $k=>$v) { if ((string)config($k) !== $v) { throw new RuntimeException('Unsafe resolved setting: '.$k); } }
+          $mailChecks = [
+              'mail.default'=>'smtp', 'mail.mailers.smtp.transport'=>'smtp',
+              'mail.mailers.smtp.scheme'=>'smtps', 'mail.mailers.smtp.require_tls'=>'1',
+              'mail.mailers.smtp.url'=>'', 'identity.runtime_enabled'=>'1',
+              'identity.lifecycle_enabled'=>'1', 'identity.email_link_proof_approved'=>'1',
+              'identity.smtp_sending_enabled'=>'1', 'identity.delivery_mode'=>'smtp',
+          ];
+          foreach ($mailChecks as $k=>$v) {
+              if ((string)config($k) !== $v) { throw new RuntimeException('Unsafe resolved SMTP configuration: '.$k); }
+          }
+          foreach (['redis','redis-drive-sync','redis-media','redis-cleanup','redis-face-index','redis-face-webhooks'] as $q) { if (config('queue.connections.'.$q.'.connection') !== 'default') { throw new RuntimeException('Unsafe queue Redis connection.'); } }
+          if (config('database.redis.default.url') || config('database.redis.cache.url') || !config('horizon.environments.production')) { throw new RuntimeException('Unsafe Redis or missing Horizon environment.'); }
+          PHP
+          php8.5 artisan package:discover --no-interaction
+          if [ "$RUN_MIGRATIONS" = true ]; then
+            php8.5 artisan migrate --force --no-interaction
+          else
+            echo 'Migrations explicitly disabled for this manual deployment.'
+            # Fail closed if the installed application sees any pending migrations.
+            php8.5 <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $migrator = $app->make('migrator');
+          if (!$migrator->repositoryExists()) { throw new RuntimeException('Migration repository missing; enable migrations.'); }
+          $files = $migrator->getMigrationFiles(array_merge($migrator->paths(), [database_path('migrations')]));
+          $pending = array_diff(array_keys($files), $migrator->getRepository()->getRan());
+          if ($pending) { throw new RuntimeException('Pending migrations exist; enable migrations before deployment.'); }
+          PHP
+          fi
+          php8.5 artisan config:cache
+          php8.5 artisan route:cache
+          php8.5 artisan view:cache
+          php8.5 artisan migrate:status
+          sudo -n /usr/bin/supervisorctl start pixera-production-horizon
+          ready=false
+          for attempt in {1..12}; do
+            if sudo -n /usr/bin/supervisorctl status pixera-production-horizon | grep -Eq '^pixera-production-horizon[[:space:]]+RUNNING' && php8.5 artisan horizon:status; then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = true
+          php8.5 artisan up
+          # Public health is checked from the VPS. Do not record success unless both pass.
+          if ! curl -q --fail --silent --show-error --retry 3 --max-time 20 https://pixera.in/up >/dev/null || ! curl -q --fail --silent --show-error --retry 3 --max-time 20 https://pixera.in/ >/dev/null; then
+            echo "Public HTTPS health check failed; inspect deployment backup and logs." >&2
+            exit 1
+          fi
+          echo "Production deployment complete: $sha"
+          PIXERA_REMOTE_SCRIPT
+          bash -n "$stage/deploy.sh"
+          remote_wrapper=$(cat <<'PIXERA_WRAPPER'
+          set -euo pipefail
+          umask 077
+          [[ "$(id -un)" = pixera-production ]]
+          incoming=$(mktemp -d "$HOME/.pixera-ssh-incoming.XXXXXXXX")
+          trap 'rm -rf -- "$incoming"' EXIT
+          tar --no-same-owner --no-same-permissions -xf - -C "$incoming" env build.tar.gz deploy.sh
+          test -s "$incoming/env" && test -s "$incoming/build.tar.gz" && test -s "$incoming/deploy.sh"
+          chmod 600 "$incoming/env"
+          bash "$incoming/deploy.sh" "$1" "$incoming" "$2" "$3" "$4"
+          PIXERA_WRAPPER
+          )
+          printf -v remote_command 'bash -c %q -- %q %q %q %q' "$remote_wrapper" "$DEPLOY_SHA" "$RUN_MIGRATIONS" "$RESUME_FAILED_DEPLOYMENT" "$VALIDATE_ONLY"
+          echo 'Connecting to production VPS over SSH.'
+          tar -C "$stage" -cf - env build.tar.gz deploy.sh | ssh -T \
+            -i "$stage/ssh-key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$stage/known-hosts" \
+            -o ConnectTimeout=30 -o ConnectionAttempts=3 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "pixera-production@$PRODUCTION_HOST" "$remote_command"
+      - name: Verify public HTTPS health and frontend
+        if: steps.gate.outputs.mode == 'deploy'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --max-time 20 https://pixera.in/up >/dev/null
+          curl --fail --silent --show-error --retry 3 --max-time 20 https://pixera.in/ >/dev/null
+      - name: Deployment summary
+        if: always()
+        run: |
+          printf '## Production deployment\n- Commit: %s\n- Mode: %s\n- Job status: %s\n- Database: pixera_db\n' "$GITHUB_SHA" '${{ steps.gate.outputs.mode }}' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
