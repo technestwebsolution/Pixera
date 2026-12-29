@@ -220,7 +220,7 @@ function Assert-NoSecrets([string] $Path, [byte[]] $Bytes, [Collections.Generic.
         $ephemeralCi = ($Path -ceq '.github/workflows/ci.yml' -and
             $match.Groups['key'].Value -ceq 'APP_KEY' -and $value -eq 'base64:' -and
             $text.Contains('base64_encode(random_bytes(32))')) -or
-            ($Path -ceq '.github/workflows/deploy-development.yml' -and (
+            ($Path -cin @('.github/workflows/deploy-development.yml', '.github/workflows/deploy-production.yml') -and (
                 ($match.Groups['key'].Value -ceq 'POSTGRES_PASSWORD' -and $value -ceq 'ci_admin_only_password') -or
                 ($match.Groups['key'].Value -ceq 'PGSQL_TEST_PASSWORD' -and $value -ceq 'ci_test_only_password') -or
                 ($match.Groups['key'].Value -ceq 'APP_KEY' -and ($value -eq 'base64:' -or $value -match '^\$\(php\b') -and $text.Contains('base64_encode(random_bytes(32))'))
