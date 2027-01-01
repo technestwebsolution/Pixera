@@ -50,7 +50,8 @@ beforeEach(function (): void {
 });
 it('lists eligible Events for the selected client and posts one payment across retries', function () {
     $url = '/api/v1/payments';
-    $this->getJson($url.'?section=pending&client_id='.$this->client)->assertOk()->assertJsonPath('data.records.data.0.event_id', $this->event);
+    $this->getJson($url.'?section=pending&search=PAYMENT&client_id='.$this->client)->assertOk()->assertJsonPath('data.records.data.0.event_id', $this->event);
+    $this->getJson($url.'?section=pending&search=PAYMENT&client_id='.Str::uuid())->assertOk()->assertJsonPath('data.records.total', 0);
     $this->postJson($url, paymentInput($this, ['client_id' => (string) Str::uuid()]))->assertJsonValidationErrors('client_id');
     $this->postJson($url, paymentInput($this, ['payment_date' => '2030-01-01']))->assertJsonValidationErrors('payment_date');
     $input = paymentInput($this, ['generate_receipt' => false, 'allocations' => [], 'notes' => null, 'transaction_reference' => null]);
@@ -58,6 +59,20 @@ it('lists eligible Events for the selected client and posts one payment across r
     $this->postJson($url, $input)->assertCreated()->assertJsonPath('data.payment.id', $id);
     $this->getJson($url.'/events/'.$this->event)->assertJsonPath('data.obligation.received_minor', 2500)
         ->assertJsonPath('data.obligation.pending_minor', 7500)->assertJsonPath('data.history.total', 1);
+});
+
+it('filters payment and receipt history by the recorded method and date together', function () {
+    $url = '/api/v1/payments';
+    foreach (['upi', 'bank_transfer', 'other'] as $method) {
+        $this->postJson($url, paymentInput($this, ['method' => $method]))->assertCreated();
+    }
+
+    foreach (['all', 'receipts'] as $section) {
+        $this->getJson($url.'?section='.$section.'&method=bank_transfer&from=2026-12-09&to=2026-12-09')
+            ->assertOk()->assertJsonPath('data.records.total', 1)->assertJsonPath('data.records.data.0.method', 'bank_transfer');
+        $this->getJson($url.'?section='.$section.'&method=other')->assertJsonPath('data.records.total', 1);
+    }
+    $this->getJson($url.'?section=receipts&method=invalid')->assertJsonValidationErrors('method');
 });
 
 function paymentInput($test, array $extra = []): array

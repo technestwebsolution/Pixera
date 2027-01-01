@@ -22,3 +22,53 @@ test('Dashboard loads collection and outstanding totals independently of Shoots 
 test('financial API failures do not display fake zero collections',async()=>{
  const scope=effectScope();const state=scope.run(()=>useDashboardSummary({agency:{id:'a'},capabilities:['payments.view'],paymentsEnabled:true,api:{paymentsRequest:async()=>{throw Error('Unavailable');}}}));await nextTick();await Promise.resolve();assert.equal(state.values.value.revenue,null);assert.equal(state.states.value.pending,'error');scope.stop();
 });
+
+test('receipts offer payment methods separately from the date range', async () => {
+    const { default: Page } = await server.ssrLoadModule('/resources/js/features/payments/PaymentsWorkspace.vue');
+    const html = await renderToString(createSSRApp(Page, {
+        page: '/payments/receipts', agency: { id: 'a' }, enabled: true,
+        capabilities: ['payments.view', 'payments.receipts'],
+        api: { paymentsRequest: async () => ({ data: null }) },
+    }));
+    assert.match(html, /<select id="payments-method"/);
+    assert.match(html, /value="upi"[^>]*>UPI \(GPay\)/);
+    assert.match(html, /value="bank_transfer"[^>]*>Bank transfer \(NEFT\)/);
+    assert.match(html, /value="other"[^>]*>Other/);
+    assert.doesNotMatch(html, /Payments through/);
+});
+
+test('payment history sends the selected method only for history views', async () => {
+    const { usePaymentsWorkspace } = await import('../../resources/js/features/payments/usePaymentsWorkspace.js');
+    const calls = [];
+    const props = reactive({ page: '/payments/receipts', agency: { id: 'a' }, enabled: true,
+        capabilities: ['payments.view', 'payments.receipts'],
+        api: { paymentsRequest: async path => { calls.push(new URLSearchParams(path)); return { data: null }; } },
+    });
+    const scope = effectScope();
+    const state = scope.run(() => usePaymentsWorkspace(props));
+    state.method.value = 'upi';
+    await state.load(2);
+    assert.equal(calls.at(-1).get('method'), 'upi');
+    assert.equal(calls.at(-1).get('page'), '2');
+    props.page = '/payments/overview?client_id=selected';
+    await nextTick();
+    assert.equal(calls.at(-1).has('method'), false);
+    assert.equal(calls.at(-1).get('client_id'), 'selected');
+    assert.equal(calls.length, 3);
+    scope.stop();
+});
+
+test('payment pickers have one search control per entity and load on demand', async () => {
+    const { default: Client } = await server.ssrLoadModule('/resources/js/features/clients/components/ClientPicker.vue');
+    const { default: Event } = await server.ssrLoadModule('/resources/js/features/payments/components/FinancialEventPicker.vue');
+    let calls = 0;
+    const api = { clientsRequest: () => calls++, paymentsRequest: () => calls++ };
+    const client = await renderToString(createSSRApp(Client, { agency: 'a', api, required: true }));
+    const event = await renderToString(createSSRApp(Event, { agency: { id: 'a' }, api, pending: true, disabled: true }));
+    for (const html of [client, event]) {
+        assert.equal(html.match(/role="combobox"/g)?.length, 1);
+        assert.doesNotMatch(html, /<select/);
+    }
+    assert.match(event, /Choose a client first/);
+    assert.equal(calls, 0);
+});

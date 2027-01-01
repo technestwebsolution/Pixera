@@ -16,7 +16,11 @@ export function useFieldValidation(props) {
 
     function updateMessage(target) {
         const { validity } = target;
-        if (validity.valueMissing) localError.value = target.tagName === 'SELECT' ? 'Select an option to continue.' : 'Enter a value to continue.';
+        const choice = target.tagName === 'SELECT' || target.getAttribute('role') === 'combobox';
+        if (validity.valueMissing) localError.value = props.requiredMessage || (choice
+            ? 'Choose an option for “' + props.label + '”.'
+            : 'Enter a value for “' + props.label + '”.');
+        else if (target.type === 'email' && validity.typeMismatch) localError.value = 'Enter a valid email address, such as name@example.com.';
         else if (target.type === 'date' && validity.rangeUnderflow) localError.value = 'Choose ' + target.min + ' or later.';
         else if (target.type === 'date' && validity.rangeOverflow) localError.value = 'Choose ' + target.max + ' or earlier.';
         else localError.value = target.validationMessage;

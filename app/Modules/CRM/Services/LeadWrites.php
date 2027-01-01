@@ -87,10 +87,6 @@ final class LeadWrites
                 'created_by' => $actor->principalReference, 'updated_by' => $actor->principalReference,
                 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
             $this->activity($actor, $id, 'created');
-            if (! empty($input['follow_up_date'])) {
-                $this->authorize($actor, 'leads.follow-ups.manage');
-                $this->newFollowUp($actor, $id, $input['follow_up_date'], $input['follow_up_time'] ?? null, 'follow_up_time');
-            }
 
             return $id;
         });
@@ -139,40 +135,44 @@ final class LeadWrites
 
     private function stage(object $lead, array $input): array
     {
-        abort_if(config('clients.enabled') && $input['stage'] === 'won' && empty($lead->client_id), 409, 'Use the client conversion workflow to mark this lead Won.');
+        if (config('clients.enabled') && $input['stage'] === 'won' && empty($lead->client_id)) {
+            throw ValidationException::withMessages(['stage' => 'Link a client before marking this lead Won. Ask your studio administrator for Clients access if needed.'])->status(409);
+        }
         $reason = trim($input['reason'] ?? '');
-        abort_if($lead->stage === $input['stage'], 409, 'This stage is already selected.');
+        if ($lead->stage === $input['stage']) {
+            throw ValidationException::withMessages(['stage' => 'This stage is already selected. Choose a different stage.'])->status(409);
+        }
 
         return ['stage' => $input['stage'], 'outcome_reason' => $reason ?: null,
             'outcome_at' => in_array($input['stage'], ['won', 'lost'], true) ? now('UTC') : null];
     }
 
     /** @return array{due_time?: string|null} */
-    private function followUpTime(?string $time, string $field = 'due_time'): array
+    private function followUpTime(?string $time): array
     {
         if ($this->records->supportsFollowUpTime()) {
             return ['due_time' => $time];
         }
         if ($time !== null) {
-            throw ValidationException::withMessages([$field => 'This studio currently supports date-only follow-ups.']);
+            throw ValidationException::withMessages(['due_time' => 'This studio currently supports date-only follow-ups.']);
         }
 
         return [];
     }
 
-    private function upcomingDate(MemberContext $actor, string $date, string $field = 'due_date'): string
+    private function upcomingDate(MemberContext $actor, string $date): string
     {
         if ($date < $this->records->today($actor)) {
-            throw ValidationException::withMessages([$field => 'Choose today or a future date in the studio time zone.']);
+            throw ValidationException::withMessages(['due_date' => 'Choose today or a future date in the studio time zone.']);
         }
 
         return $date;
     }
 
-    private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null, string $field = 'due_time'): void
+    private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null): void
     {
         DB::table('crm_lead_follow_ups')->insert(['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference,
-            'lead_id' => $id, 'due_date' => $this->upcomingDate($actor, $date, $field === 'follow_up_time' ? 'follow_up_date' : 'due_date'), ...$this->followUpTime($time, $field), 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
+            'lead_id' => $id, 'due_date' => $this->upcomingDate($actor, $date), ...$this->followUpTime($time), 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
         $this->activity($actor, $id, 'follow_up_scheduled');
     }
 

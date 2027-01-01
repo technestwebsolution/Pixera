@@ -101,7 +101,8 @@ test('assignment is scoped and requires its own permission', function (): void {
 test('upcoming follow-ups respect the studio day and keep overdue history', function (): void {
     DB::table('agencies')->where('id', $this->agency)->update(['timezone' => 'Asia/Kolkata']);
     $this->travelTo(now('UTC')->setDate(2026, 12, 7)->setTime(20, 0));
-    $this->postJson('/api/v1/leads', leadInput(['follow_up_date' => '2026-12-07']))->assertJsonValidationErrors('follow_up_date');
+    $this->postJson('/api/v1/leads', leadInput(['follow_up_date' => '2026-12-09']))->assertJsonValidationErrors('request');
+    $this->assertDatabaseCount('crm_lead_follow_ups', 0);
     $this->assertDatabaseCount('crm_leads', 0);
     $lead = createTestLead($this);
     $url = '/api/v1/leads/'.$lead['id'].'/follow-ups';
@@ -133,21 +134,25 @@ test('follow-up history preserves completed cancelled and rescheduled records', 
 });
 
 test('archive excludes pipeline and follow-ups and restore retains history', function (): void {
-    $lead = createTestLead($this, ['follow_up_date' => $this->getJson('/api/v1/leads/summary')->json('data.today')]);
+    $lead = createTestLead($this);
     $url = '/api/v1/leads/'.$lead['id'];
-    $this->postJson($url.'/archive', ['expected_revision' => 1])->assertOk();
+    $today = $this->getJson('/api/v1/leads/summary')->json('data.today');
+    $this->postJson($url.'/follow-ups', ['due_date' => $today, 'expected_revision' => 1])->assertOk();
+    $this->postJson($url.'/archive', ['expected_revision' => 2])->assertOk();
     $this->getJson('/api/v1/leads')->assertOk()->assertJsonPath('data.total', 0);
     $this->getJson('/api/v1/leads/follow-ups?follow_status=today')->assertOk()->assertJsonPath('data.total', 0);
     $this->getJson('/api/v1/leads/summary')->assertOk()->assertJsonPath('data.open_count', 0);
-    $this->patchJson($url, ['name' => 'Blocked', 'expected_revision' => 2])->assertConflict();
-    $this->postJson($url.'/restore', ['expected_revision' => 2])->assertOk();
+    $this->patchJson($url, ['name' => 'Blocked', 'expected_revision' => 3])->assertConflict();
+    $this->postJson($url.'/restore', ['expected_revision' => 3])->assertOk();
+    $this->getJson('/api/v1/leads/follow-ups?follow_status=today')->assertJsonPath('data.total', 1);
     $this->getJson('/api/v1/leads')->assertOk()->assertJsonPath('data.total', 1);
 });
 
 test('summary uses India-only amounts and agency-local follow-up boundaries', function (): void {
     DB::table('agencies')->where('id', $this->agency)->update(['timezone' => 'Asia/Kolkata']);
     $this->travelTo(now('UTC')->setDate(2026, 12, 7)->setTime(20, 0));
-    createTestLead($this, ['follow_up_date' => '2026-12-08']);
+    $lead = createTestLead($this);
+    $this->postJson('/api/v1/leads/'.$lead['id'].'/follow-ups', ['due_date' => '2026-12-08', 'expected_revision' => 1])->assertOk();
     createTestLead($this, ['estimated_value' => '2.00']);
     $this->getJson('/api/v1/leads/summary')->assertOk()->assertJsonPath('data.open_count', 2)->assertJsonPath('data.due_today', 1)
         ->assertJsonPath('data.today', '2026-12-08')->assertJsonCount(1, 'data.pipeline');
@@ -160,7 +165,7 @@ test('list filters sorting and board pagination stay bounded', function (): void
     $this->getJson('/api/v1/leads?stage=lost')->assertOk()->assertJsonPath('data.total', 0);
     $this->getJson('/api/v1/leads?event_from=2027-01-01')->assertOk()->assertJsonPath('data.total', 1);
     $this->getJson('/api/v1/leads?sort=password')->assertUnprocessable();
-    $this->getJson('/api/v1/leads/board')->assertOk()->assertJsonPath('data.columns.new.total', 2)->assertJsonCount(6, 'data.columns');
+    $this->getJson('/api/v1/leads/board')->assertOk()->assertJsonPath('data.columns.new.total', 2)->assertJsonCount(5, 'data.columns');
     $this->getJson('/api/v1/leads/board?stage=new&page=2')->assertOk()->assertJsonCount(0, 'data.columns.new.data');
 });
 
@@ -210,19 +215,40 @@ test('disabled runtime denies previously registered API handlers', function (): 
     $this->postJson('/api/v1/leads', leadInput())->assertNotFound();
 });
 
+test('retired Contacted leads appear under New and cannot be assigned the retired stage', function (): void {
+    $lead = createTestLead($this);
+    $url = '/api/v1/leads/'.$lead['id'];
+    $this->patchJson($url.'/stage', ['stage' => 'contacted', 'expected_revision' => 1])->assertJsonValidationErrors('stage');
+    $this->patchJson($url.'/stage', ['stage' => 'new', 'expected_revision' => 1])->assertConflict()->assertJsonValidationErrors('stage');
+    DB::table('crm_leads')->where('id', $lead['id'])->update(['stage' => 'contacted']);
+
+    $this->getJson('/api/v1/leads/board')->assertJsonMissingPath('data.columns.contacted')
+        ->assertJsonPath('data.columns.new.data.0.id', $lead['id'])->assertJsonPath('data.columns.new.total', 1);
+    $this->getJson('/api/v1/leads?stage=new')->assertJsonPath('data.data.0.stage', 'new');
+    $this->getJson('/api/v1/leads/summary')->assertJsonPath('data.stages.0.stage', 'new')->assertJsonPath('data.open_count', 1);
+    $this->getJson($url)->assertJsonPath('data.lead.stage', 'new');
+    $this->assertDatabaseHas('crm_leads', ['id' => $lead['id'], 'stage' => 'contacted']);
+});
+
 test('large boards have bounded stage pages and complete currency-specific aggregates', function (): void {
     $this->withoutExceptionHandling();
     $stamp = now('UTC');
     $rows = [];
     foreach (range(1, 125) as $index) {
         $rows[] = ['id' => (string) Str::uuid(), 'agency_id' => $this->agency, 'request_key' => (string) Str::uuid(),
-            'request_hash' => str_repeat('a', 64), 'name' => 'Synthetic '.$index, 'stage' => 'new',
+            'request_hash' => str_repeat('a', 64), 'name' => 'Synthetic '.$index, 'stage' => $index % 2 ? 'new' : 'contacted',
             'value_minor' => 101, 'currency' => 'GBP', 'created_by' => $this->actor->id, 'updated_by' => $this->actor->id,
             'created_at' => $stamp, 'updated_at' => $stamp];
     }
     DB::table('crm_leads')->insert($rows);
+    DB::enableQueryLog();
+    DB::flushQueryLog();
     $this->getJson('/api/v1/leads/board')->assertOk()->assertJsonCount(20, 'data.columns.new.data')
-        ->assertJsonPath('data.columns.new.total', 125)->assertJsonPath('data.columns.new.last_page', 7);
+        ->assertJsonPath('data.columns.new.total', 125)->assertJsonPath('data.columns.new.last_page', 7)
+        ->assertJsonPath('data.columns.new.values.0.total_minor', 12625);
+    $reads = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains($query['query'], 'crm_leads'));
+    DB::disableQueryLog();
+    expect($reads)->toHaveCount(2);
     $this->getJson('/api/v1/leads?stage=new&page=7')->assertOk()->assertJsonCount(5, 'data.data');
     $this->getJson('/api/v1/leads/summary')->assertOk()->assertJsonPath('data.open_count', 125);
 });
@@ -269,7 +295,7 @@ test('mutation permissions remain independent from lead viewing', function (stri
 })->with([
     ['leads.update', 'PATCH', '', ['name' => 'Forbidden edit']],
     ['leads.assign', 'PATCH', '/assignment', ['assigned_membership_id' => null]],
-    ['leads.change-stage', 'PATCH', '/stage', ['stage' => 'contacted']],
+    ['leads.change-stage', 'PATCH', '/stage', ['stage' => 'meeting']],
     ['leads.notes.create', 'POST', '/notes', ['message' => 'Forbidden note']],
     ['leads.archive', 'POST', '/archive', []],
     ['leads.restore', 'POST', '/restore', []],

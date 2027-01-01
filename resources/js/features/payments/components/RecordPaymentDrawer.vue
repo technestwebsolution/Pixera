@@ -42,6 +42,7 @@ let key,
     epoch = 0,
     disposed = false;
 const can = (permission) => props.capabilities.includes('payments.' + permission);
+const canChooseClient = computed(() => props.capabilities.includes('clients.view'));
 const ready = computed(() => {
     const obligation = account.value?.obligation;
     return (
@@ -62,7 +63,7 @@ async function selectEvent(id) {
     error.value = '';
     loading.value = !!id;
     if (!id) return;
-    const clientId = client.value.client_id;
+    const clientId = canChooseClient.value || props.eventId ? client.value.client_id : null;
     try {
         const response = await props.api.paymentsRequest('events/' + id, 'GET', undefined, props.agency.id);
         if (ticket !== epoch || disposed) return;
@@ -176,12 +177,12 @@ onBeforeUnmount(() => {
     <UiDrawer :open="open" title="Record Payment" :busy="saving" @close="close">
         <UiRequestState :loading="loading" :error="error" />
         <form id="record-payment-form" class="settings-form" @submit.prevent="save" @input="!posted && emit('dirty', true)">
-            <fieldset v-if="open" :disabled="saving || !!posted">
+            <fieldset class="settings-form" v-if="open" :disabled="saving || !!posted">
                 <legend>Client and Event</legend>
                 <ClientPicker
                     :error="fields.client_id?.[0]"
                     required
-                    v-if="capabilities.includes('clients.view') && !eventId"
+                    v-if="canChooseClient && !eventId"
                     :api="api"
                     :agency="agency.id"
                     :model-value="client"
@@ -196,7 +197,8 @@ onBeforeUnmount(() => {
                     :field-error="fields.event_id?.[0]"
                     :api="api"
                     :agency="agency"
-                    :client-id="client.client_id"
+                    :client-id="canChooseClient ? client.client_id : undefined"
+                    :disabled="canChooseClient && !client.client_id"
                     pending
                 />
                 <p v-else>Event: {{ account?.obligation?.event_title || 'Selected Event' }}</p>
@@ -296,9 +298,8 @@ onBeforeUnmount(() => {
                         Generate an immutable receipt snapshot (Optional)
                     </label>
                 </template>
-                <p v-else-if="!loading && !account?.obligation">
-                    Select a confirmed Event with agreed pricing and an unpaid balance. Search only filters the list. Choose
-                    an Event to enter the payment amount.
+                <p v-else-if="event && !loading && !error && !account?.obligation && !fields.event_id" role="status">
+                    This Event has no agreed payment schedule. Check the pricing in Events.
                 </p>
             </fieldset>
             <label v-if="posted && can('proofs')" class="field-label">

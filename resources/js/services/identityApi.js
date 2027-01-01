@@ -21,7 +21,7 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
             if (method !== 'GET') {
                 if (agencyReference && !headers['X-Pixera-Agency']) headers['X-Pixera-Agency'] = agencyReference;
                 const csrf = await fetchImpl('/sanctum/csrf-cookie', { credentials: 'same-origin', headers });
-                if (!csrf.ok) throw new IdentityApiError(csrf.status, 'Session initialization failed. Please try again.');
+                if (!csrf.ok) throw new IdentityApiError(csrf.status, formFeedback(csrf.status, null, method).message);
                 const token = cookie().split(';').map(item => item.trim()).find(item => item.startsWith('XSRF-TOKEN='));
                 if (!token) throw new IdentityApiError(419, 'Session initialization failed. Refresh the page and try again.');
                 headers['X-XSRF-TOKEN'] = decodeURIComponent(token.slice('XSRF-TOKEN='.length));
@@ -31,7 +31,7 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
             if (response.ok && responseType === 'blob') return response.blob();
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) {
-                const { message, fields } = formFeedback(response.status, payload);
+                const { message, fields } = formFeedback(response.status, payload, method);
                 throw new IdentityApiError(response.status, message, fields);
             }
             if (path === '/api/v1/me' || path === '/api/v1/dashboard') {
@@ -89,11 +89,11 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
         },
         clientsRequest: (path, method = 'GET', body, agency, signal) => {
             if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Clients request.');
-            return request('/api/v1/clients' + (path ? '/' + path : ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
+            return request('/api/v1/clients' + (path && !path.startsWith('?') ? '/' : '') + (path || ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
         },
         leadsRequest: (path, method = 'GET', body, agency, signal) => {
             if (!agency || !/^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?(?:\?[^#]*)?$/.test(path)) throw new IdentityApiError(400, 'Invalid Leads request.');
-            return request('/api/v1/leads' + (path ? '/' + path : ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
+            return request('/api/v1/leads' + (path && !path.startsWith('?') ? '/' : '') + (path || ''), method, body, { 'X-Pixera-Agency': agency }, 'json', signal);
         },
         workforceRequest: (path, method, body, agency) => {
             if (!agency || !/^(crew\/(schedule|day|requests)|attendance\/(today|month|in|out)|(?:leave|holidays)(?:\/[0-9a-f-]{36})?)(?:\?[^#]*)?$/i.test(path)) {

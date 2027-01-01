@@ -30,7 +30,7 @@ test('Clients sidebar and session navigation preserve their actual mounted works
 });
 test('Clients composition requests only directory data or the selected profile section',async()=>{
  const {default:Page}=await server.ssrLoadModule('/resources/js/features/clients/ClientsWorkspace.vue');
- for(const [page,expected]of [['/clients',['','summary']],['/clients/'+id,[id]],['/clients/'+id+'?section=activity',[id,id+'/activity']],['/clients/'+id+'?section=leads',[id,id+'/leads']],['/clients/'+id+'?section=payments',[id]]]){
+ for(const [page,expected]of [['/clients',['','summary']],['/clients/'+id,[id]],['/clients/'+id+'?section=activity',[id]],['/clients/'+id+'?section=leads',[id]],['/clients/'+id+'?section=payments',[id]]]){
  const calls=[];await renderToString(createSSRApp(Page,{page,agency:{id:'fixture'},capabilities:['clients.view'],api:{clientsRequest:async path=>{calls.push(path.split('?')[0]);return {data:{id,name:'Synthetic',data:[],total:0}};}}}));await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls,expected,page);
  }
 });
@@ -42,6 +42,9 @@ test('directory actions reflect permissions and archived lifecycle',async()=>{
 });
 test('profile sections preserve explicit unavailable integrations',async()=>{
  const {default:Profile}=await server.ssrLoadModule('/resources/js/features/clients/components/ClientProfile.vue');const html=await renderToString(createSSRApp(Profile,{client:{id,name:'Synthetic'},section:'payments',capabilities:['clients.view']}));assert.match(html,/payments unavailable/);assert.doesNotMatch(html,/Received revenue/);assert.match(html,/Back|Overview/);
+ const tabs=html.match(/<nav[^>]*aria-label="Client profile sections".*?<\/nav>/s)[0];
+ assert.match(tabs,/Overview.*Payments.*Galleries/s);
+ assert.doesNotMatch(tabs,/Leads|Quotations|Events|Activity/);
 });
 function mount(props){let state;const previous=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){},confirm:()=>false};const renderer=createRenderer({createElement:()=>({}),createText:()=>({}),createComment:()=>({}),insert(){},remove(){},setText(){},setElementText(){},parentNode:()=>null,nextSibling:()=>null,patchProp(){}});return import('../../resources/js/features/clients/composables/useClientsWorkspace.js').then(({useClientsWorkspace})=>{const events=[];const app=renderer.createApp({setup(){state=useClientsWorkspace(props,(...args)=>events.push(args));return()=>null;}});app.mount({});return{state,events,dispose(){app.unmount();globalThis.window=previous;}};});}
 const settle=()=>new Promise(r=>setTimeout(r,0));

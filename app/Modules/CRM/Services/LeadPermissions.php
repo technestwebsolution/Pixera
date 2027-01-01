@@ -18,7 +18,8 @@ final class LeadPermissions
         'leads.restore' => 'Restore archived leads',
     ];
 
-    public const STAGES = ['new', 'contacted', 'meeting', 'quoted', 'won', 'lost'];
+    public const STAGES = ['new', 'meeting', 'quoted', 'won', 'lost'];
 
+    /** Historical contacted leads remain open and appear under New. */
     public const OPEN = ['new', 'contacted', 'meeting', 'quoted'];
 }

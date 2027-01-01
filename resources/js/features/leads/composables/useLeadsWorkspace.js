@@ -8,12 +8,20 @@ const data = ref(null), summary = ref(null), loading = ref(false), error = ref('
 const saving = ref(false), options = ref(null), drawer = ref(false), editing = ref(null), formDirty = ref(false), duplicates = ref(null);
 const action = ref(null), actionLead = ref(null), actionFollow = ref(null), actionStage = ref(''), actionReason = ref(''), actionDate = ref(''), actionTime = ref('');
 const conversion = ref({});
+const needsClient = computed(() => props.capabilities.includes('clients.view') && (
+    action.value === 'convert' || (action.value === 'stage' && actionStage.value === 'won' && !actionLead.value?.client_id)
+));
 const notice = ref(''), search = ref('');
 let disposed = false;
 let generation = 0, timer, optionsPending, controller;
 const createKey = ref('');
 const path = computed(() => props.page.split('?')[0]);
-const query = computed(() => Object.fromEntries(new URLSearchParams(props.page.split('?')[1] || '')));
+const query = computed(() => {
+    const values = Object.fromEntries(new URLSearchParams(props.page.split('?')[1] || ''));
+    if (values.stage === 'contacted') values.stage = 'new';
+    if (!values.page) delete values.page;
+    return values;
+});
 const detail = computed(() => /^\/leads\/[0-9a-f-]{36}$/.test(path.value));
 const follows = computed(() => path.value === '/leads/follow-ups');
 const view = computed(() => query.value.view === 'table' ? 'table' : 'board');
@@ -32,7 +40,7 @@ async function load() {
         const parameters = new URLSearchParams(filters()).toString();
         const endpoint = detail.value ? path.value.slice(7) : follows.value ? 'follow-ups' : view.value === 'board' ? 'board' : '';
         const results = await Promise.all([
-            api(endpoint + (parameters ? (endpoint ? '?' : '?') + parameters : ''), 'GET', undefined, controller.signal),
+            api(endpoint + (parameters ? '?' + parameters : ''), 'GET', undefined, controller.signal),
             detail.value ? Promise.resolve(null) : api('summary', 'GET', undefined, controller.signal),
         ]);
         if (current !== generation) return;
@@ -59,13 +67,13 @@ async function lookups(page = 1) {
 }
 async function openForm(lead = null) {
     if (disposed) return;
-    editing.value = lead; fields.value = {}; duplicates.value = null; createKey.value = leadRequestKey();
+    error.value = ''; editing.value = lead; fields.value = {}; duplicates.value = null; createKey.value = leadRequestKey();
     await lookups();
     if (!disposed && options.value) { formDirty.value = false; drawer.value = true; }
 }
 function closeForm() {
     if (saving.value || (formDirty.value && !window.confirm('Discard unsaved lead changes?'))) return;
-    drawer.value = false; formDirty.value = false; emit('dirty', false);
+    drawer.value = false; formDirty.value = false; error.value = ''; emit('dirty', false);
 }
 function dirty(value) { formDirty.value = value; emit('dirty', value); }
 async function saveForm(input, reviewed = false) {
@@ -83,7 +91,11 @@ async function saveForm(input, reviewed = false) {
         if (disposed || operationGeneration !== generation) return;
         drawer.value = false; formDirty.value = false; emit('dirty', false);
         notice.value = editing.value ? 'Lead saved.' : 'Lead created.'; await load();
-    } catch (failure) { if (!disposed) { error.value = failure.message; fields.value = failure.fields || {}; } }
+    } catch (failure) {
+        if (disposed || operationGeneration !== generation) return;
+        error.value = failure.message;
+        fields.value = failure.fields || {};
+    }
     finally { saving.value = false; }
 }
 function openAction(operation, lead, followId = null, stage = '') {
@@ -94,13 +106,15 @@ function openAction(operation, lead, followId = null, stage = '') {
 async function commitAction() {
     if (saving.value || disposed) return;
     const operationGeneration = generation;
+    error.value = '';
+    fields.value = {};
     const lead = actionLead.value, operation = action.value;
     const input = { expected_revision: lead.revision };
     let endpoint = lead.id;
     if (operation === 'convert') {
         endpoint += '/convert'; Object.assign(input, conversion.value);
     } else if (operation === 'stage') {
-        if (actionStage.value === 'won' && !lead.client_id && props.capabilities.includes('clients.view')) {
+        if (needsClient.value) {
             endpoint += '/convert';
             Object.assign(input, conversion.value, { reason: actionReason.value || null });
         }
@@ -118,7 +132,11 @@ async function commitAction() {
         await api(endpoint, endpoint.endsWith('/convert') ? 'POST' : ['stage','reschedule'].includes(operation) ? 'PATCH' : 'POST', input);
         if (disposed || operationGeneration !== generation) return;
         action.value = null; notice.value = 'Lead updated.'; await load();
-    } catch (failure) { if (!disposed) { error.value = failure.message; fields.value = failure.fields || {}; } }
+    } catch (failure) {
+        if (disposed || operationGeneration !== generation) return;
+        error.value = failure.message;
+        fields.value = failure.fields || {};
+    }
     finally { saving.value = false; }
 }
 function openLead(lead) { emit('navigate', '/leads/' + lead.id); }
@@ -138,11 +156,24 @@ async function more(stage, page) {
     } catch (failure) { if (ticket === generation) error.value = failure.message; }
     finally { if (ticket === generation) loading.value = false; }
 }
+watch(actionStage, () => {
+    conversion.value = {};
+    error.value = '';
+    fields.value = {};
+}, { flush: 'sync' });
+watch(conversion, () => {
+    if (!needsClient.value) return;
+    error.value = '';
+    fields.value = {};
+}, { flush: 'sync' });
+watch(action, value => {
+    if (!value) error.value = '';
+}, { flush: 'sync' });
 watch(() => props.page, () => { clearTimeout(timer); search.value = query.value.search || ''; load(); }, { immediate: true });
 watch(search, value => { clearTimeout(timer); if (value !== (query.value.search || '')) timer = setTimeout(() => navigateQuery({ search: value, page: 1 }), 300); });
 const beforeUnload = event => { if (formDirty.value) { event.preventDefault(); event.returnValue = ''; } };
 onMounted(() => window.addEventListener('beforeunload', beforeUnload));
 onBeforeUnmount(() => { disposed = true; window.removeEventListener('beforeunload', beforeUnload); generation++; clearTimeout(timer); controller?.abort(); emit('dirty', false); });
 
-return { conversion, data, summary, loading, error, fields, saving, options, drawer, editing, formDirty, duplicates, action, actionLead, actionStage, actionReason, actionDate, actionTime, notice, search, path, query, detail, follows, view, can, navigateQuery, load, lookups, openForm, closeForm, dirty, saveForm, openAction, commitAction, openLead, move, more, createKey };
+return { needsClient, conversion, data, summary, loading, error, fields, saving, options, drawer, editing, formDirty, duplicates, action, actionLead, actionStage, actionReason, actionDate, actionTime, notice, search, path, query, detail, follows, view, can, navigateQuery, load, lookups, openForm, closeForm, dirty, saveForm, openAction, commitAction, openLead, move, more, createKey };
 }

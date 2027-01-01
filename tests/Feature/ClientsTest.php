@@ -177,7 +177,7 @@ test('client browser shells mount with their real protected routes', function ()
 test('lead conversion creates one client transactionally and links history', function () {
     $l = conversionLead($this);
     $url = '/api/v1/leads/'.$l['id'].'/convert';
-    $this->patchJson('/api/v1/leads/'.$l['id'].'/stage', ['stage' => 'won', 'expected_revision' => 1])->assertConflict();
+    $this->patchJson('/api/v1/leads/'.$l['id'].'/stage', ['stage' => 'won', 'expected_revision' => 1])->assertConflict()->assertJsonValidationErrors('stage');
     $this->postJson($url, ['expected_revision' => 1])->assertJsonValidationErrors('client_id');
     $client = $this->postJson($url, ['expected_revision' => 1, 'create_new' => true])->assertOk()->json('data');
     $this->postJson($url, ['expected_revision' => 1, 'create_new' => true])->assertOk()->assertJsonPath('data.id', $client['id']);
@@ -189,7 +189,8 @@ test('existing client conversion preserves contacts and rejects archived selecti
     $c = saveClient($this);
     $l = conversionLead($this);
     $this->postJson('/api/v1/clients/'.$c['id'].'/archive', ['expected_revision' => 1])->assertOk();
-    $this->postJson('/api/v1/leads/'.$l['id'].'/convert', ['expected_revision' => 1, 'client_id' => $c['id']])->assertUnprocessable();
+    $this->postJson('/api/v1/leads/'.$l['id'].'/convert', ['expected_revision' => 1, 'client_id' => $c['id']])->assertUnprocessable()
+        ->assertJsonPath('errors.client_id.0', 'This client is archived. Select an active client.');
     $this->postJson('/api/v1/clients/'.$c['id'].'/restore', ['expected_revision' => 2])->assertOk();
     $this->postJson('/api/v1/leads/'.$l['id'].'/convert', ['expected_revision' => 1, 'client_id' => $c['id']])->assertOk()->assertJsonPath('data.phone', $c['phone']);
     $this->assertDatabaseCount('crm_clients', 1);

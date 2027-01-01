@@ -103,7 +103,7 @@ export function createGuestGalleryApi({
             if (!response.ok) {
                 throw new GuestGalleryApiError(
                     response.status,
-                    formFeedback(response.status, payload).message,
+                    formFeedback(response.status, payload, method).message,
                     payload?.code || '',
                 );
             }

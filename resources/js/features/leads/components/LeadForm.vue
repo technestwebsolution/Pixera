@@ -5,9 +5,9 @@ import UiSelect from '../../../components/ui/UiSelect.vue';
 import UiTextarea from '../../../components/ui/UiTextarea.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 
-const props = defineProps({ today: String, initial: Object, options: Object, fields: Object, busy: Boolean, editableAssignment: Boolean, canFollow: Boolean });
+const props = defineProps({ initial: Object, options: Object, fields: Object, busy: Boolean, editableAssignment: Boolean });
 const emit = defineEmits(['submit', 'dirty', 'lookup']);
-const keys = ['name', 'phone', 'email', 'event_name', 'event_date', 'estimated_value', 'source_id', 'assigned_membership_id', 'notes', 'follow_up_date', 'follow_up_time'];
+const keys = ['name', 'phone', 'email', 'event_name', 'event_date', 'estimated_value', 'source_id', 'assigned_membership_id', 'notes'];
 const form = reactive(Object.fromEntries(keys.map(key => [key, props.initial?.[key] ?? ''])));
 const original = JSON.stringify(form);
 const dirty = computed(() => JSON.stringify(form) !== original);
@@ -15,8 +15,6 @@ watch(dirty, value => emit('dirty', value));
 function submit() {
     const input = Object.fromEntries(keys.map(key => [key, form[key] || null]));
     if (!props.editableAssignment) delete input.assigned_membership_id;
-    if (!props.canFollow || props.initial?.id) delete input.follow_up_date;
-    if (!input.follow_up_date || !props.options?.follow_up_time_enabled) delete input.follow_up_time;
     emit('submit', input);
 }
 </script>
@@ -42,12 +40,7 @@ function submit() {
                 <option v-for="source in options?.sources?.data" :key="source.id" :value="source.id">{{ source.name }}</option>
             </UiSelect>
             <p v-if="!options?.sources?.total" class="field-hint">No active lead sources. Manage them in Settings → Lists.</p>
-            <h3 v-if="(!initial?.id && canFollow) || editableAssignment">Follow-up and assignment</h3>
-            <div v-if="!initial?.id && canFollow" class="admin-grid">
-                <TextInput id="lead-follow" :min="today" label="Next follow-up date" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
-                <TextInput v-if="options?.follow_up_time_enabled" id="lead-follow-time" label="Follow-up time" type="time"
-                    v-model="form.follow_up_time" :disabled="!form.follow_up_date" :error="fields?.follow_up_time?.[0]" />
-            </div>
+            <h3 v-if="editableAssignment">Assignment</h3>
             <UiSelect v-if="editableAssignment" id="lead-member" label="Assigned member" v-model="form.assigned_membership_id" :error="fields?.assigned_membership_id?.[0]">
                 <option value="">Unassigned</option>
                 <option v-if="initial?.assigned_membership_id && !options?.members?.data.some(row => row.id === initial.assigned_membership_id)" :value="initial.assigned_membership_id">{{ initial.assigned_name }} (historical)</option>

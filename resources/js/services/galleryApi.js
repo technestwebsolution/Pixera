@@ -67,7 +67,7 @@ export function createGalleryApi({
 
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) {
-                const { message, fields } = formFeedback(response.status, payload);
+                const { message, fields } = formFeedback(response.status, payload, method);
                 throw new GalleryApiError(response.status, message, fields);
             }
 

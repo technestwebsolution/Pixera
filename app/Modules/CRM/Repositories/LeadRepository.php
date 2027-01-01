@@ -14,6 +14,9 @@ use Illuminate\Database\Query\Builder;
 
 final class LeadRepository implements LeadReads
 {
+    /** Keep historical records intact while grouping them with New before pagination. */
+    private const PIPELINE_STAGE = "CASE WHEN l.stage = 'contacted' THEN 'new' ELSE l.stage END";
+
     public function __construct(private readonly LeadDirectory $directory) {}
 
     public function today(MemberContext $actor): string
@@ -37,7 +40,7 @@ final class LeadRepository implements LeadReads
             $join->on('f.lead_id', '=', 'l.id')->on('f.agency_id', '=', 'l.agency_id')->where('f.status', 'active');
         })->select([
             'l.id', 'l.name', 'l.phone', 'l.email', 'l.event_name', 'l.event_date', 'l.value_minor', 'l.currency',
-            'l.source_id', 'l.source_name', 'l.assigned_membership_id', 'l.assigned_name', 'l.stage',
+            'l.source_id', 'l.source_name', 'l.assigned_membership_id', 'l.assigned_name', DB::raw(self::PIPELINE_STAGE.' as stage'),
             'l.archived_at', 'l.revision', 'l.created_at', 'l.updated_at',
             'f.due_date as follow_date', 'f.id as follow_id',
             ...($this->supportsFollowUpTime() ? ['f.due_time as follow_time'] : []),
@@ -46,7 +49,10 @@ final class LeadRepository implements LeadReads
             $query->addSelect('l.client_id');
         }
         $query->when(($filters['archived'] ?? false), fn ($q) => $q->whereNotNull('l.archived_at'), fn ($q) => $q->whereNull('l.archived_at'));
-        foreach (['stage', 'source_id', 'assigned_membership_id'] as $field) {
+        if (! empty($filters['stage'])) {
+            $query->whereIn('l.stage', $filters['stage'] === 'new' ? ['new', 'contacted'] : [$filters['stage']]);
+        }
+        foreach (['source_id', 'assigned_membership_id'] as $field) {
             $query->when($filters[$field] ?? null, fn ($q, $value) => $q->where('l.'.$field, $value));
         }
         $query->when($filters['mine'] ?? false, fn ($q) => $q->where('l.assigned_membership_id', $actor->membershipReference));
@@ -109,9 +115,11 @@ final class LeadRepository implements LeadReads
         $sort = ['created_at' => 'l.created_at', 'event_date' => 'l.event_date', 'follow_date' => 'f.due_date', 'value_minor' => 'l.value_minor'][$filters['sort'] ?? 'created_at'];
         $direction = $filters['direction'] ?? 'desc';
         $query = $this->listing($actor, $filters);
-        $counts = (clone $query)->select('l.stage', 'l.currency')->selectRaw('COUNT(*) as total, SUM(l.value_minor) as total_minor')->groupBy('l.stage', 'l.currency')->get()->groupBy('stage');
+        $counts = (clone $query)->select('l.currency')
+            ->selectRaw(self::PIPELINE_STAGE.' as stage, COUNT(*) as total, SUM(l.value_minor) as total_minor')
+            ->groupByRaw(self::PIPELINE_STAGE.', l.currency')->get()->groupBy('stage');
         $currencyOrder = ($filters['sort'] ?? null) === 'value_minor' ? 'l.currency, ' : '';
-        $ranked = $query->selectRaw("ROW_NUMBER() OVER (PARTITION BY l.stage ORDER BY {$currencyOrder}{$sort} {$direction}, l.id) as row_number");
+        $ranked = $query->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.self::PIPELINE_STAGE." ORDER BY {$currencyOrder}{$sort} {$direction}, l.id) as row_number");
         $page = (int) ($filters['page'] ?? 1);
         $rows = DB::query()->fromSub($ranked, 'ranked')->whereBetween('row_number', [($page - 1) * 20 + 1, $page * 20])
             ->orderBy('row_number')->get()->groupBy('stage');
@@ -157,7 +165,8 @@ final class LeadRepository implements LeadReads
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('crm_lead_follow_ups as f')->whereColumn('f.lead_id', 'l.id')
                     ->whereColumn('f.agency_id', 'l.agency_id')->where('f.status', 'active')->where('f.due_date', $today))->count(),
             'won_month' => (clone $base)->where('stage', 'won')->where('outcome_at', '>=', $from)->where('outcome_at', '<', $to)->count(),
-            'stages' => (clone $base)->groupBy('stage', 'currency')->selectRaw('stage, currency, COUNT(*) as count, SUM(value_minor) as total_minor')->get(),
+            'stages' => (clone $base)->groupByRaw(self::PIPELINE_STAGE.', l.currency')
+                ->selectRaw(self::PIPELINE_STAGE.' as stage, l.currency, COUNT(*) as count, SUM(l.value_minor) as total_minor')->get(),
         ];
     }
 
@@ -190,7 +199,7 @@ final class LeadRepository implements LeadReads
         }
 
         return $query->orderBy('f.due_date')->orderBy('f.id')->paginate(20, [
-            'l.id', 'l.name', 'l.stage', 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date',
+            'l.id', 'l.name', DB::raw(self::PIPELINE_STAGE.' as stage'), 'l.revision', 'f.id as follow_id', 'f.due_date as follow_date',
             ...($this->supportsFollowUpTime() ? ['f.due_time as follow_time'] : []),
             'f.status', 'f.completion_note',
         ])->toArray();

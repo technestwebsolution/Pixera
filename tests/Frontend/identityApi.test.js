@@ -52,3 +52,31 @@ test('network failures produce a safe retryable error', async () => {
     const api = createIdentityApi({ enabled: true, fetchImpl: async () => { throw new Error('Synthetic transport detail.'); } });
     await assert.rejects(api.me(), error => error.status === 0 && !error.message.includes('Synthetic transport detail'));
 });
+
+test('generic failures explain the next step and validation takes precedence', async () => {
+    const generic = 'The request could not be completed.';
+    for (const [status, hint] of [[403, /permission/], [409, /latest details/], [419, /expired/], [429, /Wait/]]) {
+        const api = createIdentityApi({ enabled: true, fetchImpl: async () => json({ message: generic }, status) });
+        await assert.rejects(api.me(), error => error.status === status && hint.test(error.message));
+    }
+    const api = createIdentityApi({ enabled: true, fetchImpl: async () => json({
+        message: generic, errors: { client_id: ['Select an active client.'] },
+    }, 422) });
+    await assert.rejects(api.me(), error => error.message === 'Select an active client.' && error.fields.client_id[0] === error.message);
+});
+
+test('a server error during a write asks users to check the record before retrying', async () => {
+    const api = createIdentityApi({ enabled: true, cookie: () => 'XSRF-TOKEN=test',
+        fetchImpl: async path => path === '/sanctum/csrf-cookie' ? new Response(null, { status: 204 })
+            : json({ message: 'Internal database information' }, 503) });
+    await assert.rejects(api.paymentsRequest('', 'POST', {}, 'agency'),
+        error => /before submitting again/.test(error.message) && !error.message.includes('database'));
+});
+
+test('client and lead searches use the canonical collection URL', async () => {
+    const calls = [];
+    const api = createIdentityApi({ enabled: true, fetchImpl: async path => { calls.push(path); return json({}); } });
+    await api.clientsRequest('?search=Patel', 'GET', undefined, 'agency');
+    await api.leadsRequest('?stage=new', 'GET', undefined, 'agency');
+    assert.deepEqual(calls, ['/api/v1/clients?search=Patel', '/api/v1/leads?stage=new']);
+});

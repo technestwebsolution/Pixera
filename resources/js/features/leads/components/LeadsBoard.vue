@@ -11,7 +11,7 @@ function drop(event, stage) {
 </script>
 
 <template>
-    <div class="leads-board" role="region" aria-label="Lead pipeline" tabindex="0">
+    <div class="leads-board" role="region" aria-label="Lead pipeline">
         <section v-for="(column, stage) in columns" :key="stage" class="lead-column" @dragover.prevent @drop.prevent="drop($event, stage)">
             <header class="workforce-toolbar"><h3>{{ label(stage) }}</h3><span>{{ column.total }}</span></header>
             <p v-for="(value, index) in column.values" :key="index">{{ minorAmount(value.total_minor, value.currency) }}</p>

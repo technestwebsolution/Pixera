@@ -302,9 +302,12 @@ it('serves tenant API data without leaking registry secrets and denies stale-gen
     $this->withHeader('X-Pixera-Tenant-Generation', '1');
     $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonCount(0, 'data.data');
     $this->postJson('/api/v1/clients', ['lead_id' => $foreign, 'expected_revision' => 1, 'name' => 'Foreign lead', 'request_key' => (string) Str::uuid()])->assertNotFound();
-    $input = ['name' => 'Synthetic API lead', 'phone' => '+15551234567', 'request_key' => (string) Str::uuid(), 'follow_up_date' => '2030-01-01'];
-    $this->postJson('/api/v1/leads', $input + ['follow_up_time' => '09:30'])->assertUnprocessable()->assertJsonValidationErrors('follow_up_time');
-    $lead = $this->postJson('/api/v1/leads', $input)->assertCreated()->assertJsonPath('data.lead.follow_date', '2030-01-01')->json('data.lead');
+    $input = ['name' => 'Synthetic API lead', 'phone' => '+15551234567', 'request_key' => (string) Str::uuid()];
+    $lead = $this->postJson('/api/v1/leads', $input)->assertCreated()->assertJsonPath('data.lead.follow_date', null)->json('data.lead');
+    $schedule = '/api/v1/leads/'.$lead['id'].'/follow-ups';
+    $date = ['due_date' => '2030-01-01', 'expected_revision' => $lead['revision']];
+    $this->postJson($schedule, $date + ['due_time' => '09:30'])->assertUnprocessable()->assertJsonValidationErrors('due_time');
+    $lead = $this->postJson($schedule, $date)->assertOk()->assertJsonPath('data.lead.follow_date', '2030-01-01')->json('data.lead');
     $this->getJson('/api/v1/leads/board')->assertOk();
     $this->getJson('/api/v1/clients/lead-options')->assertOk()->assertJsonPath('data.data.0.id', $lead['id']);
     $id = $this->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic API client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
@@ -528,8 +531,10 @@ it('mounts canonical Events and serves real tenant Dashboard counts with the com
         ->assertJsonPath('data.revenue', null)->assertJsonPath('data.pending', null);
     $this->getJson('/api/v1/clients/summary')->assertOk()->assertJsonPath('data.total', 0);
 
-    $lead = $this->postJson('/api/v1/leads', ['name' => 'Synthetic Dashboard lead', 'phone' => '+15551234567', 'follow_up_date' => '2030-01-01', 'follow_up_time' => '09:30', 'request_key' => (string) Str::uuid()])
-        ->assertCreated()->assertJsonPath('data.lead.follow_time', '09:30:00')->json('data.lead');
+    $lead = $this->postJson('/api/v1/leads', ['name' => 'Synthetic Dashboard lead', 'phone' => '+15551234567', 'request_key' => (string) Str::uuid()])
+        ->assertCreated()->json('data.lead');
+    $lead = $this->postJson('/api/v1/leads/'.$lead['id'].'/follow-ups', ['due_date' => '2030-01-01', 'due_time' => '09:30', 'expected_revision' => $lead['revision']])
+        ->assertOk()->assertJsonPath('data.lead.follow_time', '09:30:00')->json('data.lead');
     $client = $this->postJson('/api/v1/clients', ['lead_id' => $lead['id'], 'expected_revision' => $lead['revision'], 'name' => 'Synthetic Dashboard client', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
     $this->travelTo(CarbonImmutable::parse('2030-01-15T12:00:00Z'));
     $event = $this->postJson('/api/v1/projects', ['title' => 'Synthetic Dashboard Event', 'client_id' => $client, 'request_key' => (string) Str::uuid(), 'shoots' => [
@@ -591,6 +596,15 @@ it('isolates gallery uploads and resource routing on real tenant databases and r
     expect($restored['activated'])->toBeFalse();
 });
 
+/** These import fixtures represent legacy installations that already stored gallery locks and themes. */
+function tenantTestLegacyGallerySource(): PDO
+{
+    $owner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    $owner->exec('ALTER TABLE public.galleries ADD COLUMN IF NOT EXISTS is_locked boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS theme json');
+
+    return $owner;
+}
+
 it('copies legacy gallery metadata exactly without changing existing tenant business records and safely resumes routing', function () {
     config(['tenancy.schema_version' => 5, 'media.tenant_runtime_enabled' => false]);
     [$actor, $tenant] = tenantTestAgency();
@@ -599,7 +613,7 @@ it('copies legacy gallery metadata exactly without changing existing tenant busi
     $context->select($actor);
     $client = app(ClientWrites::class)->create($actor, ['name' => 'Synthetic preserved client', 'request_key' => (string) Str::uuid()]);
     $context->clear();
-    $owner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    $owner = tenantTestLegacyGallerySource();
     $ids = [];
     foreach ([$actor, $other] as $member) {
         $id = (string) Str::uuid();
@@ -632,7 +646,7 @@ it('copies legacy gallery metadata exactly without changing existing tenant busi
 it('preserves lock, theme and expiry when importing legacy galleries into schema seven', function (): void {
     config(['tenancy.schema_version' => 7, 'media.tenant_runtime_enabled' => false]);
     [$actor] = tenantTestAgency();
-    $owner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    $owner = tenantTestLegacyGallerySource();
     $id = (string) Str::uuid();
     $insert = $owner->prepare('INSERT INTO galleries(id,agency_id,title,slug,status,is_locked,theme,expires_at) VALUES(?,?,?,?,?,true,?,?)');
     $insert->execute([$id, $actor->agencyReference, 'Legacy gallery', 'legacy-'.$id, 'published', '{"font":"georgia","padding":"large"}', '2030-01-01 12:00:00']);

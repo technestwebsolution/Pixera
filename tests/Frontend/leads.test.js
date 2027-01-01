@@ -17,7 +17,7 @@ after(async()=>{await server?.close();});
 test('Leads routes preserve the workspace and initial view loads at most two requests', async () => {
     const {default:Page}=await server.ssrLoadModule('/resources/js/features/leads/LeadsWorkspace.vue');
     for(const [page,expected] of [
-        ['/leads',['board','summary']],['/leads?view=table',['','summary']],
+        ['/leads',['board','summary']],['/leads?page=',['board','summary']],['/leads?view=table',['','summary']],
         ['/leads/follow-ups',['follow-ups','summary']],
         ['/leads/12345678-1234-1234-1234-123456789abc',['12345678-1234-1234-1234-123456789abc']],
     ]){
@@ -26,6 +26,8 @@ test('Leads routes preserve the workspace and initial view loads at most two req
             api:{leadsRequest:async endpoint=>{calls.push(endpoint);return {data:null};}}}));
         assert.equal(html.replace(/<!--.*?-->/g, '').includes('>New lead</button>'), !page.includes('12345678'), page);
         assert.deepEqual(calls.map(path=>path.split('?')[0]),expected,page);
+        assert.doesNotMatch(html, /Contacted/);
+        if (page === '/leads?page=') assert.equal(calls[0], 'board');
     }
 });
 test('Leads sidebar uses its own route and session navigation does not refetch identity',async()=>{
@@ -56,12 +58,14 @@ test('money formatting uses Indian rupees and preserves null values',()=>{
     assert.equal(minorAmount('12345','INR'),'₹123.45');
     assert.equal(minorAmount('123','INR'),'₹1.23');
     assert.equal(minorAmount(null,'INR'),'—');
+    assert.equal(minorAmount('12625','GBP'),'GBP 126.25');
+    assert.equal(minorAmount('12625','JPY'),'JPY 12625');
     assert.equal(followStatus('2026-12-06','2026-12-07'),'Overdue');
     assert.equal(leadPath('/leads/../../employees'),false);
 });
 test('the lead form marks phone as required and explains empty lead sources',async()=>{
     const {default:Form}=await server.ssrLoadModule('/resources/js/features/leads/components/LeadForm.vue');
-    const html=await renderToString(createSSRApp(Form,{fields:{name:['Enter a name.']},options:{profile:{currency:null},currencies:['GBP'],sources:{total:0,data:[]},members:{data:[],last_page:1}},canFollow:true,editableAssignment:true}));
+    const html=await renderToString(createSSRApp(Form,{fields:{name:['Enter a name.']},options:{profile:{currency:null},currencies:['GBP'],sources:{total:0,data:[]},members:{data:[],last_page:1}},editableAssignment:true}));
     assert.match(html,/Enter a name/);
     assert.match(html,/Phone number \(Required\)/);
     assert.match(html,/Email address \(Optional\)/);
@@ -70,12 +74,8 @@ test('the lead form marks phone as required and explains empty lead sources',asy
     assert.doesNotMatch(html,/Select currency/);
     assert.match(html,/No active lead sources/);
     assert.match(html,/id="lead-name"/);
-    assert.match(html,/id="lead-follow"/);
-    assert.doesNotMatch(html, /id="lead-follow-time"/);
-    const timed = await renderToString(createSSRApp(Form, {
-        options: {follow_up_time_enabled: true}, canFollow: true,
-    }));
-    assert.match(timed, /id="lead-follow-time"/);
+    assert.doesNotMatch(html, /Next follow-up date|lead-follow|Follow-up time/);
+    assert.match(html, />Assignment</);
 });
 
 test('mounted Leads state debounces search and preserves errors, duplicate review and failed stage state', async () => {
@@ -123,7 +123,7 @@ test('mounted Leads state debounces search and preserves errors, duplicate revie
         assert.equal(state.drawer.value,true);
         assert.equal(state.error.value,'Source validation failure');
         assert.deepEqual(state.fields.value.name,['Invalid name']);
-        state.openAction('stage',lead,null,'contacted');
+        state.openAction('stage',lead,null,'meeting');
         await state.commitAction();
         assert.equal(lead.stage,'new');
         assert.equal(state.action.value,'stage');

@@ -37,9 +37,9 @@ final class PaymentReports
                 $q->where($column, $input[$key]);
             }
         }
-        if (! empty($input['search'])) {
+        if (($input['search'] ?? '') !== '') {
             $term = '%'.addcslashes($input['search'], '%_\\').'%';
-            $q->where(fn ($w) => $w->where('o.event_title', 'like', $term)->orWhere('o.client_name', 'like', $term)->orWhere('o.event_number', 'like', $term));
+            $q->where(fn ($w) => $w->whereLike('o.event_title', $term)->orWhereLike('o.client_name', $term)->orWhereLike('o.event_number', $term));
         }
 
         return $q;
@@ -95,9 +95,9 @@ final class PaymentReports
             $q->where('p.payment_date', '<=', $input['to']);
         }
         $q->where('p.payment_date', '<=', $input['cutoff'] ?? $this->today($actor));
-        if (! empty($input['search'])) {
+        if (($input['search'] ?? '') !== '') {
             $term = '%'.addcslashes($input['search'], '%_\\').'%';
-            $q->where(fn ($w) => $w->where('o.event_title', 'like', $term)->orWhere('o.client_name', 'like', $term)->orWhere('p.transaction_reference', 'like', $term)->orWhere('r.number', 'like', $term));
+            $q->where(fn ($w) => $w->whereLike('o.event_title', $term)->orWhereLike('o.client_name', $term)->orWhereLike('p.transaction_reference', $term)->orWhereLike('r.number', $term));
         }
 
         if (! empty($input['status'])) {

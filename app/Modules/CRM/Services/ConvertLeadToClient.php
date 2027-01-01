@@ -64,13 +64,17 @@ final class ConvertLeadToClient
                 $clientId = $this->clients->create($actor, $newClient);
             } elseif (! empty($input['client_id'])) {
                 $client = $this->records->find($actor, $input['client_id']);
-                abort_if($client->archived_at !== null, 422, 'Select an active client.');
+                if ($client->archived_at !== null) {
+                    throw ValidationException::withMessages(['client_id' => 'This client is archived. Select an active client.']);
+                }
                 $clientId = $client->id;
             } else {
                 if (empty($input['create_new'])) {
                     throw ValidationException::withMessages(['client_id' => 'Select an existing client or choose to create one before marking this lead Won.']);
                 }
-                abort_unless(mb_strlen($lead->name) <= 150 && mb_strlen($lead->notes ?? '') <= 5000, 422, 'Shorten the name or notes in Clients before converting this lead.');
+                if (mb_strlen($lead->name) > 150 || mb_strlen($lead->notes ?? '') > 5000) {
+                    throw ValidationException::withMessages(['create_new' => 'Edit the lead first. Client names can have up to 150 characters and notes up to 5,000.']);
+                }
                 $clientId = $this->clients->create($actor, ['name' => $lead->name, 'phone' => $lead->phone, 'email' => $lead->email, 'notes' => $lead->notes, 'request_key' => (string) Str::uuid(), 'duplicate_reviewed' => $input['duplicate_reviewed'] ?? false]);
             }
             $this->leads->query($actor)->where('id', $id)->update(['client_id' => $clientId]);

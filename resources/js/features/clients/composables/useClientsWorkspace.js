@@ -4,16 +4,16 @@ import { canCreateClient, clientContactQuery } from '../clientConversion.js';
 export function useClientsWorkspace(props,emit){
 const list=ref(null),summary=ref(null),client=ref(null),related=ref(null),loading=ref(false),saving=ref(false),error=ref(''),fields=ref({}),drawer=ref(false),editing=ref(null),dirty=ref(false),matches=ref(null),pending=ref(null),notice=ref(''),action=ref(null),search=ref('');
 let generation=0,disposed=false,timer,controller,key;
-const url=computed(()=>new URL(props.page,'http://workspace.test'));const id=computed(()=>url.value.pathname.split('/')[2]);const section=computed(()=>url.value.searchParams.get('section')||'overview');
+const url=computed(()=>new URL(props.page,'http://workspace.test'));const id=computed(()=>url.value.pathname.split('/')[2]);const section = computed(() => {
+    const selected = url.value.searchParams.get('section');
+    return ['payments', 'galleries'].includes(selected) ? selected : 'overview';
+});
 const can=permission=>permission==='create'?canCreateClient(props.capabilities):props.capabilities.includes('clients.'+permission);
 const api=(path='',method='GET',body,signal)=>props.api.clientsRequest(path,method,body,props.agency.id,signal);
 function navigate(changes){const query=new URLSearchParams(url.value.search);query.delete('new');for(const [k,v]of Object.entries(changes)){if(v===null||v==='')query.delete(k);else query.set(k,v);}emit('navigate',url.value.pathname+(query.size?'?'+query:''));}
 async function load(){const ticket=++generation;controller?.abort();controller=new AbortController();loading.value=true;error.value='';related.value=null;client.value=null;
 try{if(id.value){const profile=await api(id.value,'GET',undefined,controller.signal);if(ticket!==generation)return;client.value=profile.data;
-if(section.value==='events'&&props.capabilities.includes('projects.view')){const response=await props.api.projectsRequest('?'+new URLSearchParams({client_id:id.value,page:url.value.searchParams.get('page')||1}),'GET',undefined,props.agency.id,controller.signal);if(ticket!==generation)return;related.value=response.data;}
 if(section.value==='payments'&&props.capabilities.includes('payments.view')){const response=await props.api.paymentsRequest('clients/'+id.value+'?page='+(url.value.searchParams.get('page')||1),'GET',undefined,props.agency.id,controller.signal);if(ticket!==generation)return;related.value=response.data;}
-if(section.value==='quotations'&&props.capabilities.includes('quotations.view')){const response=await props.api.quotationsRequest('?'+new URLSearchParams({client_id:id.value,page:url.value.searchParams.get('page')||1}),'GET',undefined,props.agency.id,controller.signal);if(ticket!==generation)return;related.value=response.data;}
-if(['leads','activity'].includes(section.value)){const response=await api(id.value+'/'+section.value+'?page='+(url.value.searchParams.get('page')||1),'GET',undefined,controller.signal);if(ticket!==generation)return;related.value=response.data;}
 }else{const [rows,counts]=await Promise.all([api('?'+new URLSearchParams([...url.value.searchParams].filter(([key])=>['search','phone','email','status','sort','page'].includes(key))),'GET',undefined,controller.signal),api('summary','GET',undefined,controller.signal)]);if(ticket!==generation)return;list.value=rows.data;summary.value=counts.data;}
 }catch(failure){if(ticket===generation&&failure.name!=='AbortError')error.value=failure.message;}finally{if(ticket===generation)loading.value=false;}}
 async function openForm(row = null) {

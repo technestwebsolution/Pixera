@@ -88,7 +88,7 @@ export function createStorageApi({
             if (!response.ok) {
                 throw new StorageApiError(
                     response.status,
-                    formFeedback(response.status, payload).message,
+                    formFeedback(response.status, payload, method).message,
                     payload.code || '',
                 );
             }
@@ -131,7 +131,7 @@ export function createStorageApi({
                         let payload = {};
                         try { payload = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { /* response was not JSON */ }
                         if (xhr.status >= 200 && xhr.status < 300) finish(resolve, payload);
-                        else finish(reject, new StorageApiError(xhr.status, formFeedback(xhr.status, payload).message, payload.code || ''));
+                        else finish(reject, new StorageApiError(xhr.status, formFeedback(xhr.status, payload, 'POST').message, payload.code || ''));
                     } catch (error) {
                         finish(reject, error);
                     }
