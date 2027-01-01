@@ -8,7 +8,7 @@ import { useRequestState } from '../../../composables/useRequestState.js';;
 import BrandSettings from '../components/BrandSettings.vue';
 
 const props = defineProps({ api: Object, agency: Object, capabilities: Array, enabled: Boolean, attendancePreferences: Boolean });
-const emit = defineEmits(['dirty']);
+const emit = defineEmits(['dirty', 'refresh']);
 const confirming = ref(false);
 const profileDirty = ref(false);
 const brandDirty = ref(false);
@@ -29,12 +29,12 @@ load();
     <UiCard v-if="data">
         <SettingsPanel :data="data.data" :options="data.options" :errors="fields" :busy="saving"
             :can-edit="capabilities.includes('agency.settings.update')" @dirty="reportDirty('profile', $event)"
-            @save="input => save(() => api.updateSettings(input, agency.id))"
-            @upload="file => save(() => api.uploadLogo(file, agency.id))"
+            @save="input => save(() => api.updateSettings(input, agency.id), () => emit('refresh'))"
+            @upload="file => save(() => api.uploadLogo(file, agency.id), () => emit('refresh'))"
             @remove-logo="confirming = true" />
     </UiCard>
     <ConfirmDialog :open="confirming" :working="saving" :message="error || 'Remove the private studio logo?'"
-        @confirm="save(() => api.removeLogo(agency.id), () => { confirming = false; })" @cancel="confirming = false" />
+        @confirm="save(() => api.removeLogo(agency.id), () => { confirming = false; emit('refresh'); })" @cancel="confirming = false" />
     <BrandSettings :api="api" :agency="agency" :enabled="enabled" :attendance-preferences="attendancePreferences"
         :editable="capabilities.includes('agency.settings.update')" @dirty="reportDirty('brand', $event)" />
 </template>

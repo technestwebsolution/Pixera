@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Http\Controllers;
 
+use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\Contracts\MediaStorageProvider;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
@@ -58,6 +59,9 @@ final class GoogleDriveSyncController
 
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
+        }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
         }
 
         $activeConn = AgencyStorageConnection::query()
@@ -361,6 +365,9 @@ final class GoogleDriveSyncController
         if ($galleryModel === null || $galleryModel->linked_folder_id === null || in_array($galleryModel->status, ['archived', 'deleted'], true)) {
             return response()->json(['message' => 'Gallery must be linked to an authorized Google Drive folder before syncing.'], 422);
         }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
+        }
 
         $linkedFolder = StorageLinkedFolder::query()
             ->where('agency_id', $agencyId)
@@ -455,6 +462,11 @@ final class GoogleDriveSyncController
             'version' => ['required', 'integer', 'min:1'],
             'variant' => ['nullable', 'string', 'in:thumb_sm,thumb_md,preview'],
         ]);
+
+        $galleryModel = Gallery::query()->where('agency_id', $actor->agencyReference)->where('id', $gallery)->first();
+        if ($galleryModel !== null && (bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
+        }
 
         try {
             $handle = $delivery->openStudioAuthorizedThumbnail(

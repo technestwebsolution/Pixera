@@ -128,7 +128,7 @@ try {
             $testEnvironment['PIXERA_PGSQL_WRITE_TESTS_APPROVED'] = 'yes';
         }
         $process = new Process([...$command, ...$arguments], $repo, $testEnvironment);
-        $process->setTimeout(360);
+        $process->setTimeout($windows ? 900 : 360);
         $process->run();
         $output = $process->getOutput().$process->getErrorOutput();
         file_put_contents($root.'/test-results.log', $output, FILE_APPEND);

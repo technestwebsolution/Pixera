@@ -608,6 +608,13 @@ it('copies legacy gallery metadata exactly without changing existing tenant busi
         $ids[] = $id;
     }
     $importer = app(MediaLegacyImport::class);
+    $change = $owner->prepare('UPDATE galleries SET is_locked=?, theme=? WHERE id=?');
+    $change->execute(['true', null, $ids[0]]);
+    expect(fn () => $importer->import($actor->agencyReference))->toThrow(RuntimeException::class, 'Upgrade the tenant to schema seven');
+    $change->execute(['false', '{"font":"georgia"}', $ids[0]]);
+    expect(fn () => $importer->import($actor->agencyReference))->toThrow(RuntimeException::class, 'Upgrade the tenant to schema seven');
+    $change->execute(['false', null, $ids[0]]);
+    $change->execute(['true', null, $ids[1]]);
     $first = $importer->import($actor->agencyReference);
     expect($first['galleries']['rows'])->toBe(1);
     expect($importer->import($actor->agencyReference))->toBe($first);
@@ -620,6 +627,25 @@ it('copies legacy gallery metadata exactly without changing existing tenant busi
         ->and($routes->resolve('gallery', $ids[1]))->toBeNull();
     expect((int) $owner->query('SELECT count(*) FROM galleries')->fetchColumn())->toBeGreaterThanOrEqual(2);
     $context->clear();
+});
+
+it('preserves lock, theme and expiry when importing legacy galleries into schema seven', function (): void {
+    config(['tenancy.schema_version' => 7, 'media.tenant_runtime_enabled' => false]);
+    [$actor] = tenantTestAgency();
+    $owner = app(TenantProvisioning::class)->operationalConnection(config('tenancy.provisioning.migrator_reference'), 'storix_testing');
+    $id = (string) Str::uuid();
+    $insert = $owner->prepare('INSERT INTO galleries(id,agency_id,title,slug,status,is_locked,theme,expires_at) VALUES(?,?,?,?,?,true,?,?)');
+    $insert->execute([$id, $actor->agencyReference, 'Legacy gallery', 'legacy-'.$id, 'published', '{"font":"georgia","padding":"large"}', '2030-01-01 12:00:00']);
+    $importer = app(MediaLegacyImport::class);
+    $first = $importer->import($actor->agencyReference);
+    expect($importer->import($actor->agencyReference))->toBe($first);
+    $owner->prepare('UPDATE galleries SET is_locked=false WHERE id=?')->execute([$id]);
+    expect(fn () => $importer->import($actor->agencyReference))->toThrow(RuntimeException::class, 'refuses changed');
+    app(TenantContext::class)->select($actor);
+    $row = TenantDatabase::table('galleries')->where('id', $id)->firstOrFail();
+    expect($row->is_locked)->toBeTrue()
+        ->and(json_decode($row->theme, true))->toMatchArray(['font' => 'georgia', 'padding' => 'large'])
+        ->and($row->expires_at)->toBe('2030-01-01 12:00:00');
 });
 
 it('keeps tenant cache cleanup inside the selected agency directory', function () {

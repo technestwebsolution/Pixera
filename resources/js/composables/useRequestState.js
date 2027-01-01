@@ -12,12 +12,16 @@ export function useRequestState(fetchData) {
         const current = ++ticket;
         loading.value = true;
         data.value = null;
+        fields.value = {};
         error.value = '';
         try {
             const response = await fetchData();
             if (current === ticket) data.value = response.data;
         } catch (failure) {
-            if (current === ticket) error.value = failure.message;
+            if (current === ticket) {
+                error.value = failure.message;
+                fields.value = failure.fields || {};
+            }
         } finally {
             if (current === ticket) loading.value = false;
         }

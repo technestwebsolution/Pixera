@@ -49,7 +49,13 @@ function newQuote($test, array $changes = []): array
 function quotePdfReady($test): void
 {
     if (! app(QuotationPdf::class)->available()) {
-        $test->markTestSkipped('Approved local macOS PDF runtime unavailable.');
+        $test->markTestSkipped('Native quotation rendering tools unavailable.');
+    }
+}
+function quoteImportReady($test): void
+{
+    if (! app(QuotationPdf::class)->importsAvailable()) {
+        $test->markTestSkipped('Sandboxed PDFKit import worker unavailable.');
     }
 }
 
@@ -77,12 +83,46 @@ test('draft creation numbering idempotency and updates use authoritative totals'
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(['package_price' => '125']), 'expected_revision' => 1])->assertOk()->assertJsonPath('data.total_minor', 12500);
     $this->patchJson('/api/v1/quotations/'.$one['id'], ['definition' => quoteDefinition(), 'expected_revision' => 1])->assertConflict();
 });
+test('editing a historical draft without a validity input retains its original date', function (): void {
+    $draft = newQuote($this, ['definition' => quoteDefinition(['valid_until' => '2027-01-31'])]);
+    $definition = $draft['definition'];
+    unset($definition['valid_until']);
+    $url = '/api/v1/quotations/'.$draft['id'];
+    $definition['issue_date'] = '2027-02-01';
+    $this->patchJson($url, ['definition' => $definition, 'expected_revision' => 1])->assertJsonValidationErrors('definition.issue_date');
+    $definition['issue_date'] = '2027-01-30';
+    $this->patchJson($url, ['definition' => $definition, 'expected_revision' => 1])->assertOk()
+        ->assertJsonPath('data.definition.valid_until', '2027-01-31')->assertJsonPath('data.valid_until', '2027-01-31');
+});
+test('package drafts save and edit without expiry, empty deliverables or individual rates', function (): void {
+    $definition = quoteDefinition([
+        'package_price' => '1,25,000.25',
+        'services' => [['title' => 'Wedding', 'rate' => '', 'quantity' => null]],
+        'deliverables' => [['heading' => ' ', 'description' => '', 'timeline' => null], ['heading' => 'Album']],
+    ]);
+    unset($definition['valid_until']);
+    $quote = newQuote($this, ['definition' => $definition]);
+    expect($quote['total_minor'])->toBe(12500025);
+    $this->getJson('/api/v1/quotations/'.$quote['id'])->assertJsonCount(1, 'data.definition.deliverables')
+        ->assertJsonPath('data.definition.deliverables.0.heading', 'Album');
+    $definition['pricing_mode'] = 'lines';
+    $definition['deliverables'][0]['timeline'] = 'Next week';
+    $url = '/api/v1/quotations/'.$quote['id'];
+    $this->patchJson($url, ['expected_revision' => 1, 'definition' => $definition])
+        ->assertJsonValidationErrors(['definition.services.0.rate', 'definition.services.0.quantity', 'definition.deliverables.0.heading']);
+    $definition['services'][0] = ['title' => 'Wedding', 'rate' => '1,23.456', 'quantity' => '1.5'];
+    $definition['deliverables'][0]['heading'] = 'Prints';
+    $this->patchJson($url, ['expected_revision' => 1, 'definition' => $definition])->assertJsonValidationErrors('definition.services.0.rate');
+    $definition['services'][0]['rate'] = '2,000.50';
+    $this->patchJson($url, ['expected_revision' => 1, 'definition' => $definition])->assertOk()->assertJsonPath('data.total_minor', 300075);
+});
+
 test('quotation documents show totals and terms without a payment schedule', function () {
     $definition = quoteDefinition();
     $this->view('quotations.document', ['q' => [
         'number' => 'Q-123', 'definition' => $definition,
         'totals' => app(QuotationCalculator::class)->calculate($definition),
-    ]])->assertSee('Grand total')->assertSee('Terms and conditions')
+    ]])->assertSee('Grand total')->assertSee('Terms and conditions')->assertDontSee('Deliverables')->assertDontSee('·  ·')
         ->assertDontSee('payment schedule')->assertDontSee('Synthetic instalment');
 });
 test('payment schedules are not required for issuance', function () {
@@ -106,13 +146,40 @@ test('issued revisions are immutable with client snapshots and exact manual deci
 });
 test('PDF generation returns a real selectable Unicode document behind authorization', function () {
     quotePdfReady($this);
-    $q = newQuote($this, ['definition' => quoteDefinition(['package_price' => '180000', 'discount' => '5000'])]);
+    $definition = quoteDefinition(['package_price' => '1,80,000', 'discount' => '5000']);
+    unset($definition['valid_until']);
+    $q = newQuote($this, ['definition' => $definition]);
+    $this->getJson('/api/v1/quotations/options')->assertOk()->assertJsonPath('data.pdf_available', true);
     $r = $this->get('/api/v1/quotations/'.$q['id'].'/pdf', ['Accept' => 'application/pdf'])->assertOk()->assertHeader('content-type', 'application/pdf');
     $row = DB::table('finance_quote_documents')->where('kind', 'generated')->firstOrFail();
     $inspection = json_decode($row->inspection, true);
     $text = implode("\n", array_column($inspection['pages'], 'text'));
-    expect($text)->toContain('₹1,75,000.00')->toContain('DRAFT')->toContain('Synthetic Quote Client');
+    expect($text)->toContain('₹1,75,000.00')->toContain('DRAFT')->toContain('Synthetic Quote Client')->not->toContain('Valid until');
+    expect($inspection['page_count'])->toBeGreaterThanOrEqual(2)->and($inspection['text_available'])->toBeTrue();
     $this->assertDatabaseCount('finance_quote_revisions', 0);
+});
+test('quotation browsing cannot exhaust the separate twenty request PDF limit', function (): void {
+    $this->freezeTime();
+    $missing = '/api/v1/quotations/'.Str::uuid().'/pdf';
+    for ($i = 0; $i < 20; $i++) {
+        $this->getJson('/api/v1/quotations/summary')->assertOk();
+    }
+    for ($i = 0; $i < 20; $i++) {
+        $this->getJson($missing)->assertNotFound();
+    }
+    $this->getJson($missing)->assertTooManyRequests();
+    $this->getJson('/api/v1/quotations/summary')->assertOk();
+});
+test('unavailable PDF workers refuse upload and generation without writing documents', function (): void {
+    config(['quotations.pdf_tool' => '', 'quotations.chrome' => '']);
+    $q = newQuote($this);
+    $this->getJson('/api/v1/quotations/options')->assertOk()
+        ->assertJsonPath('data.pdf_available', false)->assertJsonPath('data.pdf_import_available', false);
+    $this->getJson('/api/v1/quotations/'.$q['id'].'/pdf')->assertServiceUnavailable();
+    $file = UploadedFile::fake()->createWithContent('source.pdf', file_get_contents(base_path('tests/Fixtures/quotations/text-multipage.pdf')));
+    $this->post('/api/v1/quotations/imports', ['file' => $file], ['Accept' => 'application/json'])->assertServiceUnavailable();
+    $this->assertDatabaseCount('finance_quote_documents', 0);
+    expect(Storage::disk('local')->allFiles('quotations'))->toBe([]);
 });
 test('quotation listing is scoped searchable paginated and keeps currencies separate', function () {
     newQuote($this, ['definition' => quoteDefinition(['title' => 'Find Synthetic', 'currency' => 'INR'])]);
@@ -195,7 +262,7 @@ test('all eight protected browser routes mount their application shell', functio
 
 function importQuoteFixture($test, string $name): array
 {
-    quotePdfReady($test);
+    quoteImportReady($test);
     $file = UploadedFile::fake()->createWithContent($name, file_get_contents(base_path('tests/Fixtures/quotations/'.$name)));
 
     return $test->post('/api/v1/quotations/imports', ['file' => $file], ['Accept' => 'application/json'])->assertCreated()->json('data');
@@ -215,7 +282,7 @@ test('local PDF import extracts text and form fields with private immutable sour
     expect($form['inspection']['fields'][0]['name'])->toBe('client_name')->and($form['inspection']['fields'][0]['value'])->toBe('OLD_FORM_CLIENT');
 });
 test('unsupported PDF imports reject safely without retained document records', function (string $file) {
-    quotePdfReady($this);
+    quoteImportReady($this);
     $upload = UploadedFile::fake()->createWithContent($file, file_get_contents(base_path('tests/Fixtures/quotations/'.$file)));
     $this->post('/api/v1/quotations/imports', ['file' => $upload], ['Accept' => 'application/json'])->assertUnprocessable();
     $this->assertDatabaseCount('finance_quote_documents', 0);
@@ -271,7 +338,7 @@ test('PDF templates create clean blank mapped backgrounds and immutable template
     expect($text)->not->toContain('PRIOR_PRIVATE_CLIENT_TOKEN');
 });
 test('bounded sandbox root listing does not permit unrelated file contents', function () {
-    quotePdfReady($this);
+    quoteImportReady($this);
     $base = sys_get_temp_dir().'/quote-sandbox-'.Str::uuid();
     mkdir($base, 0700);
     mkdir($base.'/allowed', 0700);
@@ -290,10 +357,10 @@ test('bounded sandbox root listing does not permit unrelated file contents', fun
 
 test('linked Lead remains unchanged for drafts and moves through the authorized transition only on issue', function () {
     quotePdfReady($this);
-    $lead = $this->postJson('/api/v1/leads', ['name' => 'Synthetic Quote Lead', 'event_name' => 'Synthetic Event', 'currency' => 'GBP', 'estimated_value' => '123.45', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.lead');
+    $lead = $this->postJson('/api/v1/leads', ['name' => 'Synthetic Quote Lead', 'phone' => '+15551234567', 'event_name' => 'Synthetic Event', 'currency' => 'INR', 'estimated_value' => '123.45', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.lead');
     $q = newQuote($this, ['lead_id' => $lead['id'], 'client_id' => null]);
     $this->assertDatabaseHas('crm_leads', ['id' => $lead['id'], 'stage' => 'new']);
-    $this->getJson('/api/v1/quotations/prefill?lead_id='.$lead['id'])->assertOk()->assertJsonPath('data.lead.currency', 'GBP');
+    $this->getJson('/api/v1/quotations/prefill?lead_id='.$lead['id'])->assertOk()->assertJsonPath('data.lead.currency', 'INR');
     $this->postJson('/api/v1/quotations/'.$q['id'].'/transition', ['action' => 'send', 'expected_revision' => 1, 'update_lead' => true])->assertOk();
     $this->assertDatabaseHas('crm_leads', ['id' => $lead['id'], 'stage' => 'quoted']);
     $this->assertDatabaseCount('crm_clients', 0);

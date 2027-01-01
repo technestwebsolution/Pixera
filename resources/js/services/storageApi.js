@@ -1,3 +1,5 @@
+import { formFeedback } from './formFeedback.js';
+
 export class StorageApiError extends Error {
     constructor(status, message, code = '') {
         super(message);
@@ -86,7 +88,7 @@ export function createStorageApi({
             if (!response.ok) {
                 throw new StorageApiError(
                     response.status,
-                    payload.message || 'Storage operation failed.',
+                    formFeedback(response.status, payload).message,
                     payload.code || '',
                 );
             }
@@ -129,7 +131,7 @@ export function createStorageApi({
                         let payload = {};
                         try { payload = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { /* response was not JSON */ }
                         if (xhr.status >= 200 && xhr.status < 300) finish(resolve, payload);
-                        else finish(reject, new StorageApiError(xhr.status, payload.message || 'Storage operation failed.', payload.code || ''));
+                        else finish(reject, new StorageApiError(xhr.status, formFeedback(xhr.status, payload).message, payload.code || ''));
                     } catch (error) {
                         finish(reject, error);
                     }

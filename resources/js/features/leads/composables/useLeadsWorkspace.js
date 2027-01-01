@@ -100,7 +100,10 @@ async function commitAction() {
     if (operation === 'convert') {
         endpoint += '/convert'; Object.assign(input, conversion.value);
     } else if (operation === 'stage') {
-        if(actionStage.value === 'won' && props.capabilities.includes('clients.view')) { endpoint += '/convert'; Object.assign(input, conversion.value); }
+        if (actionStage.value === 'won' && !lead.client_id && props.capabilities.includes('clients.view')) {
+            endpoint += '/convert';
+            Object.assign(input, conversion.value, { reason: actionReason.value || null });
+        }
         else { endpoint += '/stage'; input.stage = actionStage.value; input.reason = actionReason.value || null; }
     }
     else if (operation === 'note') { endpoint += '/notes'; input.message = actionReason.value; }

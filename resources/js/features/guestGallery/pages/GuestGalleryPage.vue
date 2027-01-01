@@ -7,6 +7,7 @@ import EmptyState from '../../../components/ui/EmptyState.vue';
 import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import { createSearchSessionTracker, formatSearchingLabel, resolveSearchFailureState } from '../searchStatus.js';
 import { formatGalleryDate } from '../../galleries/utils.js';
+import { normalizeGalleryTheme, resolveGalleryFontCss } from '../../galleries/galleryTheme.js';
 
 const props = defineProps({
     guestApi: { type: Object, required: true },
@@ -28,6 +29,7 @@ const searching = ref(false);
 const searchElapsedSeconds = ref(0);
 const loadingMore = ref(false);
 const error = ref('');
+const accessAttempted = ref(false);
 const notice = ref('');
 const activeMode = ref('full'); // 'personalized' | 'full'
 
@@ -55,6 +57,8 @@ const searchTracker = createSearchSessionTracker();
 
 const activeItems = computed(() => (activeMode.value === 'full' ? fullItems.value : searchItems.value));
 const activeMeta = computed(() => (activeMode.value === 'full' ? fullMeta.value : searchMeta.value));
+const activeTheme = computed(() => normalizeGalleryTheme(galleryContext.value?.theme));
+const guestThemeStyle = computed(() => ({ fontFamily: resolveGalleryFontCss(activeTheme.value.font) }));
 const lightboxItem = computed(() => (
     lightboxIndex.value >= 0 && lightboxIndex.value < activeItems.value.length
         ? activeItems.value[lightboxIndex.value]
@@ -274,6 +278,7 @@ async function openLegacyGalleryAccess() {
     const epoch = requestEpoch;
     error.value = '';
     notice.value = '';
+    accessAttempted.value = true;
     if (!agencyId.value.trim() || !accessToken.value.trim()) {
         error.value = 'Enter both your event agency reference and access token.';
         return;
@@ -610,7 +615,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <main class="guest-shell">
+    <main class="guest-shell" :class="['is-theme-' + activeTheme.color_mode]" :style="guestThemeStyle">
         <header class="guest-topbar">
             <div class="guest-brand">
                 <span class="guest-brand-mark" aria-hidden="true">P</span>
@@ -651,13 +656,15 @@ onUnmounted(() => {
                 <TextInput
                     id="guest-agency-id"
                     v-model="agencyId"
-                    label="Agency reference"
+                    label="Agency reference" required
+                    :error="accessAttempted && !agencyId.trim() ? 'Enter the agency reference.' : ''"
                     placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                 />
                 <TextInput
                     id="guest-access-token"
                     v-model="accessToken"
-                    label="Guest capability access token"
+                    label="Guest capability access token" required
+                    :error="accessAttempted && !accessToken.trim() ? 'Enter the access token.' : ''"
                     type="password"
                     placeholder="Enter access credential"
                 />
@@ -669,7 +676,7 @@ onUnmounted(() => {
 
         <!-- Unlocked Kwikpic-Style Guest Gallery Experience -->
         <template v-else-if="unlocked">
-            <section class="guest-hero-card">
+            <section class="guest-hero-card" :class="['is-template-' + activeTheme.template]">
                 <img v-if="coverBlobUrl" :src="coverBlobUrl" :alt="galleryContext?.gallery_title || 'Event cover'" class="guest-hero-cover" />
                 <div class="guest-hero-body">
                     <h1>{{ galleryContext?.gallery_title || 'Event Gallery' }}</h1>
@@ -785,7 +792,7 @@ onUnmounted(() => {
 
                         <div class="guest-upload-zone">
                             <label for="guest-selfie-upload" class="guest-upload-label">
-                                <strong>{{ selectedFile ? selectedFile.name : 'Choose a selfie' }}</strong>
+                                <strong>{{ selectedFile ? selectedFile.name : 'Choose a selfie' }} (Required)</strong>
                                 <span>{{ selectedFile ? 'Ready to search — click Search My Photos below' : 'Tap to select JPEG, PNG, or WebP' }}</span>
                             </label>
                             <input
@@ -796,7 +803,7 @@ onUnmounted(() => {
                                 class="guest-file-input"
                                 @change="handleSelfieFileChange"
                             />
-                            <label for="guest-selfie-camera" class="guest-upload-label sm:hidden">Use camera</label>
+                            <label for="guest-selfie-camera" class="guest-upload-label sm:hidden">Use camera (Optional)</label>
                             <input id="guest-selfie-camera" type="file" accept="image/*" capture="user" class="guest-file-input sm:hidden"
                                 @change="handleSelfieFileChange" />
                         </div>
@@ -881,7 +888,7 @@ onUnmounted(() => {
                     <p v-if="activeMeta?.provider_truncated" role="status" class="gallery-meta-line">
                         Showing top {{ activeMeta.total }} matching photographs.
                     </p>
-                    <div class="guest-photo-grid">
+                    <div class="guest-photo-grid" :class="['is-size-' + activeTheme.photo_size, 'is-padding-' + activeTheme.padding]">
                         <article v-for="(item, idx) in activeItems" :key="item.asset_id + '-v' + item.asset_version" class="guest-photo-tile">
                             <button type="button" class="guest-thumb-frame" @click="openLightboxAt(idx)">
                                 <img

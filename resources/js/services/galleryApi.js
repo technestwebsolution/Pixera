@@ -1,3 +1,5 @@
+import { formFeedback } from './formFeedback.js';
+
 export class GalleryApiError extends Error {
     constructor(status, message, fields = {}) {
         super(message);
@@ -65,11 +67,8 @@ export function createGalleryApi({
 
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
             if (!response.ok) {
-                throw new GalleryApiError(
-                    response.status,
-                    payload.message || 'Gallery request failed.',
-                    payload.errors || {},
-                );
+                const { message, fields } = formFeedback(response.status, payload);
+                throw new GalleryApiError(response.status, message, fields);
             }
 
             return payload;
@@ -108,6 +107,12 @@ export function createGalleryApi({
         },
         unpublishGallery(galleryId) {
             return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/unpublish`, 'POST', {});
+        },
+        lockGallery(galleryId) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/lock`, 'POST', {});
+        },
+        unlockGallery(galleryId) {
+            return request(`/api/v1/galleries/${encodeURIComponent(galleryId)}/unlock`, 'POST', {});
         },
         listAssets(galleryId, filters = {}, options) {
             const params = new URLSearchParams(

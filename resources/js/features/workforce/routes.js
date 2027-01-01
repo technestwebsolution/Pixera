@@ -11,11 +11,7 @@ export const workforcePermissions = Object.fromEntries(
     Object.entries(workforcePages).map(([path, page]) => [path, page.permission]),
 );
 
-export function localDate(timezone) {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
-        .formatToParts(new Date());
-    return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key).value).join('-');
-}
+export { localDate } from '../../services/studioDate.js';
 
 export function addDays(date, amount) {
     const day = new Date(date + 'T00:00:00Z');

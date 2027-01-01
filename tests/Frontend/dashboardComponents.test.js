@@ -47,9 +47,13 @@ test('compact navigation exposes destinations even when their full-size group is
     assert.match(expanded, /aria-expanded="false"/);
     assert.match(expanded, /display:\s*none/);
 });
-test('actual missing-logo branding escapes names and uses neutral initials',async()=>{
- const html=await render('components/layout/SidebarBrand.vue',{agencyId:'fixture',name:'Example <Studio>',role:'Photographer',collapsed:false,logoUrl:null});
- assert.match(html,/ES/);assert.match(html,/Example &lt;Studio&gt;/);assert.match(html,/Photographer/);assert.doesNotMatch(html,/<img/);assert.doesNotMatch(html,/Owner/);
+test('both sidebar widths show the original Pixera asset without agency branding', async () => {
+    for (const collapsed of [true, false]) {
+        const html = await render('components/layout/SidebarBrand.vue', { collapsed });
+        assert.match(html, /pixera-logo-horizontal.png/);
+        assert.match(html, /alt="Pixera"/);
+        assert.equal(html.includes('studio-brand-mark'), collapsed);
+    }
 });
 test('mobile sidebar exposes dialog and close semantics without duplicating the desktop component',async()=>{
  const html=await render('components/layout/AppSidebar.vue',{agencyId:'fixture',agencyName:'Synthetic Studio',userName:'Synthetic Member',roles:[],capabilities:['dashboard.view'],mobileOpen:true,interactive:true});

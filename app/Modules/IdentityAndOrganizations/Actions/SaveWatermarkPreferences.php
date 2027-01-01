@@ -31,7 +31,13 @@ final class SaveWatermarkPreferences
             $this->writes->checkRevision($record, (int) $input['expected_revision']);
             $record ??= new AgencyWatermarkSettings;
             $record->forceFill(['agency_id' => $actor->agencyReference, 'revision' => ($record->revision ?? 0) + 1]);
-            $record->fill(Arr::except($input, 'expected_revision'))->save();
+            $attributes = Arr::except($input, 'expected_revision');
+            if (! AgencyWatermarkSettings::supportsFontStyle()) {
+                unset($attributes['font_style']);
+            } elseif (($attributes['mode'] ?? null) === 'text' && empty($attributes['font_style'])) {
+                $attributes['font_style'] = 'sans';
+            }
+            $record->fill($attributes)->save();
             $this->audit->record($actor, 'agency.watermark_preferences_updated', 'agency', $actor->agencyReference);
 
             return $record;

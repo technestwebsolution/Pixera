@@ -28,7 +28,9 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
             if ($exception instanceof ValidationException) {
-                return response()->json(['message' => 'The supplied details are invalid.', 'errors' => $exception->errors()], 422);
+                $errors = $exception->errors();
+
+                return response()->json(['message' => collect($errors)->flatten()->first() ?? 'Check the highlighted fields.', 'errors' => $errors], $exception->status);
             }
             if ($exception instanceof AuthenticationException) {
                 return response()->json(['message' => 'Authentication is required or the credentials could not be accepted.'], 401);
@@ -38,7 +40,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 $message = match ($status) {
                     403 => 'Access is not permitted.', 404 => 'The requested resource is unavailable.',
                     405 => 'The requested method is unavailable.', 409 => 'Your studio context changed. Reload before saving.', 419 => 'Your session expired. Please try again.',
-                    429 => 'Too many attempts. Please try again later.', default => 'The request could not be completed.',
+                    422 => 'Check the entered values and any linked records before trying again.',
+                    429 => 'Too many attempts. Please try again later.', default => 'Refresh the page and try again. If the problem continues, contact your studio administrator.',
                 };
 
                 return response()->json(['message' => $message], $status, $exception->getHeaders());

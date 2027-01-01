@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property ?CarbonImmutable $event_date
+ * @property bool $is_locked
+ * @property ?array<string, string> $theme
  * @property ?CarbonImmutable $face_indexing_paused_at
  * @property ?CarbonImmutable $published_at
  * @property ?CarbonImmutable $expires_at
@@ -35,6 +37,8 @@ final class Gallery extends Model
         'event_date',
         'slug',
         'status',
+        'is_locked',
+        'theme',
         'access_policy',
         'full_gallery_enabled',
         'face_recognition_enabled',
@@ -50,11 +54,18 @@ final class Gallery extends Model
         'expires_at',
     ];
 
+    public static function supportsLockAndTheme(): bool
+    {
+        return ! config('tenancy.enabled') || config('tenancy.schema_version') >= 7;
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
             'event_date' => 'immutable_date',
+            'is_locked' => 'boolean',
+            'theme' => 'array',
             'full_gallery_enabled' => 'boolean',
             'face_recognition_enabled' => 'boolean',
             'biometric_indexing_authorized' => 'boolean',

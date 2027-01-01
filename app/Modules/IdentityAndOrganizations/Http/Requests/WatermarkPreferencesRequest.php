@@ -15,6 +15,7 @@ final class WatermarkPreferencesRequest extends AdministrationRequest
             'expected_revision' => ['required', 'integer', 'min:0'],
             'mode' => ['required', Rule::in(['text', 'logo'])],
             'text' => ['nullable', 'required_if:mode,text', 'string', 'max:160'],
+            'font_style' => ['nullable', Rule::in(SettingsCatalog::WATERMARK_FONT_STYLES)],
             'position' => ['required', Rule::in(SettingsCatalog::WATERMARK_POSITIONS)],
             'size_percent' => ['required', 'integer', 'between:1,100'],
             'opacity_percent' => ['required', 'integer', 'between:1,100'],

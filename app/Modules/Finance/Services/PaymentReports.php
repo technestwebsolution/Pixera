@@ -8,6 +8,7 @@ use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Validation\ValidationException;
 
 final class PaymentReports
 {
@@ -20,8 +21,11 @@ final class PaymentReports
 
     public function accounts(MemberContext $actor, array $input): Builder
     {
-        $cutoff = $input['cutoff'] ?? $this->today($actor);
-        abort_if($cutoff > $this->today($actor), 422, 'Future reporting cutoffs cannot establish an actual outstanding balance.');
+        $today = $this->today($actor);
+        $cutoff = $input['cutoff'] ?? $today;
+        if ($cutoff > $today) {
+            throw ValidationException::withMessages(['cutoff' => 'Choose today or an earlier date to see actual balances.']);
+        }
         $payments = DB::table('finance_payments')->where('agency_id', $actor->agencyReference)->where('payment_date', '<=', $cutoff)->selectRaw('obligation_id,SUM(signed_minor) as received')->groupBy('obligation_id');
         $allocations = DB::table('finance_payment_allocations as a')->join('finance_payments as p', 'p.id', '=', 'a.payment_id')->where('a.agency_id', $actor->agencyReference)->where('p.payment_date', '<=', $cutoff)->selectRaw('a.milestone_id,SUM(a.amount_minor) as received')->groupBy('a.milestone_id');
         $due = DB::table('finance_payment_milestones as m')->leftJoinSub($allocations, 'a', fn ($j) => $j->on('a.milestone_id', '=', 'm.id'))->where('m.agency_id', $actor->agencyReference)

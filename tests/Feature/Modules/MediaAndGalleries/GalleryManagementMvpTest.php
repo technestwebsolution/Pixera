@@ -10,6 +10,7 @@ use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Models\AgencyMembership;
 use App\Modules\IdentityAndOrganizations\Models\AgencyRole;
 use App\Modules\MediaAndGalleries\Contracts\AssetRegistrationRepository;
+use App\Modules\MediaAndGalleries\Contracts\GalleryAccess;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -326,33 +327,22 @@ test('gallery Event links use authoritative scoped Events and reject unknown ref
     expect(DB::table('galleries')->where('id', $id)->value('event_id'))->toBeNull();
 });
 
-test('share links created or rotated without expires_in_hours inherit the gallery expiry without forcing 48 hours', function () {
-    $noExpiryGallery = $this->postJson('/api/v1/galleries', ['title' => 'No expiry gallery'])
+test('share links created or rotated without expires_in_hours have no gallery expiry', function () {
+    $galleryId = $this->postJson('/api/v1/galleries', ['title' => 'No expiry gallery'])
         ->assertCreated()
         ->json('data.id');
 
-    $issued = $this->postJson("/api/v1/galleries/{$noExpiryGallery}/grants", [
+    $issued = $this->postJson("/api/v1/galleries/{$galleryId}/grants", [
         'allowed_mode' => 'full',
         'download_allowed' => true,
     ])->assertCreated();
     expect($issued->json('data.grant.expires_at'))->toBeNull();
 
-    $rotated = $this->postJson("/api/v1/galleries/{$noExpiryGallery}/share-link/rotate", [
+    $rotated = $this->postJson("/api/v1/galleries/{$galleryId}/share-link/rotate", [
         'allowed_mode' => 'full',
         'download_allowed' => true,
     ])->assertCreated();
     expect($rotated->json('data.grant.expires_at'))->toBeNull();
-
-    $galleryExpires = now()->addDays(10)->startOfMinute()->toIso8601String();
-    $expiringGallery = $this->postJson('/api/v1/galleries', [
-        'title' => 'Timed gallery',
-        'expires_at' => $galleryExpires,
-    ])->assertCreated()->json('data.id');
-
-    $inherited = $this->postJson("/api/v1/galleries/{$expiringGallery}/grants", [
-        'allowed_mode' => 'full',
-    ])->assertCreated();
-    expect($inherited->json('data.grant.expires_at'))->not->toBeNull();
 });
 
 test('creating a gallery with AI selfie search enabled authorizes face indexing automatically', function () {
@@ -363,4 +353,165 @@ test('creating a gallery with AI selfie search enabled authorizes face indexing 
 
     expect($created->json('data.face_recognition_enabled'))->toBeTrue()
         ->and($created->json('data.biometric_indexing_authorized'))->toBeTrue();
+});
+
+test('manual gallery lock restricts access to agency admins only and blocks guests and non-admin staff', function () {
+    $created = $this->postJson('/api/v1/galleries', [
+        'title' => 'Lockable Event Gallery',
+        'full_gallery_enabled' => true,
+    ])->assertCreated();
+    $galleryId = (string) $created->json('data.id');
+    expect($created->json('data.is_locked'))->toBeFalse()
+        ->and($created->json('data.can_lock'))->toBeTrue();
+
+    $this->postJson("/api/v1/galleries/{$galleryId}/publish")->assertOk();
+    $share = $this->postJson("/api/v1/galleries/{$galleryId}/grants", [
+        'allowed_mode' => 'full',
+        'download_allowed' => true,
+    ])->assertCreated();
+    $shareRef = (string) $share->json('data.share_reference');
+    $credential = (string) $share->json('data.access_credential');
+
+    // Create a non-admin staff member who has gallery settings view/update permissions.
+    $staffUser = User::factory()->create();
+    $staffMember = AgencyMembership::query()->create([
+        'agency_id' => $this->agencyId,
+        'user_id' => $staffUser->id,
+        'status' => 'active',
+        'onboarding_status' => 'ready',
+    ]);
+    $managerRole = AgencyRole::query()->create([
+        'agency_id' => $this->agencyId,
+        'name' => 'Gallery Manager '.Str::random(5),
+        'status' => 'active',
+    ]);
+    $managerRole->permissions()->attach([
+        'dashboard.view' => ['agency_id' => $this->agencyId],
+        'agency.settings.view' => ['agency_id' => $this->agencyId],
+        'agency.settings.update' => ['agency_id' => $this->agencyId],
+    ]);
+    $staffMember->roles()->attach($managerRole->id, ['agency_id' => $this->agencyId]);
+
+    // Non-admin staff cannot lock the gallery even with agency.settings.update.
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs($staffUser, 'web')
+        ->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agencyId])
+        ->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $this->agencyId]);
+
+    $this->getJson("/api/v1/galleries/{$galleryId}")->assertOk()->assertJsonPath('data.can_lock', false);
+    $this->postJson("/api/v1/galleries/{$galleryId}/lock")->assertForbidden();
+    $this->patchJson("/api/v1/galleries/{$galleryId}", ['is_locked' => true])->assertForbidden();
+
+    // Owner/Admin locks the gallery.
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs($this->owner, 'web')
+        ->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agencyId])
+        ->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $this->agencyId]);
+
+    $this->postJson("/api/v1/galleries/{$galleryId}/lock")
+        ->assertOk()
+        ->assertJsonPath('data.is_locked', true);
+
+    // Owner/Admin can still list and inspect the locked gallery.
+    $this->getJson('/api/v1/galleries')->assertOk()->assertJsonPath('data.0.is_locked', true);
+    $this->getJson("/api/v1/galleries/{$galleryId}")->assertOk()->assertJsonPath('data.is_locked', true);
+
+    // Guest share access is immediately blocked while locked.
+    $this->withHeaders(['X-Pixera-Gallery-Token' => $credential])
+        ->postJson("/api/v1/guest-shares/{$shareRef}/session")
+        ->assertForbidden()
+        ->assertJsonPath('code', 'share_unavailable');
+
+    // Non-admin staff cannot list, view, edit, or unlock the locked gallery.
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs($staffUser, 'web')
+        ->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agencyId])
+        ->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $this->agencyId]);
+
+    $this->getJson('/api/v1/galleries')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson("/api/v1/galleries/{$galleryId}")->assertForbidden();
+    $this->getJson("/api/v1/galleries/{$galleryId}/assets")->assertForbidden();
+    $this->patchJson("/api/v1/galleries/{$galleryId}", ['title' => 'Blocked Edit'])->assertForbidden();
+    $this->postJson("/api/v1/galleries/{$galleryId}/unlock")->assertForbidden();
+
+    // Owner/Admin unlocks the gallery and guest + staff access resumes.
+    $this->flushSession();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs($this->owner, 'web')
+        ->putJson('/api/v1/auth/agency-context', ['agency_id' => $this->agencyId])
+        ->assertOk();
+    $this->withHeaders(['X-Pixera-Agency' => $this->agencyId]);
+
+    $this->postJson("/api/v1/galleries/{$galleryId}/unlock")
+        ->assertOk()
+        ->assertJsonPath('data.is_locked', false);
+
+    $this->withHeaders(['X-Pixera-Gallery-Token' => $credential])
+        ->postJson("/api/v1/guest-shares/{$shareRef}/session")
+        ->assertOk();
+});
+
+test('gallery expiry denies new and existing guest sessions and hides metadata at the boundary', function (): void {
+    $this->freezeSecond();
+    $id = $this->postJson('/api/v1/galleries', ['title' => 'Temporary gallery', 'full_gallery_enabled' => true])->assertCreated()->json('data.id');
+    $this->postJson("/api/v1/galleries/{$id}/publish")->assertOk();
+    $share = $this->postJson("/api/v1/galleries/{$id}/grants", ['allowed_mode' => 'full'])->assertCreated()->json('data');
+    $end = now()->addMinute();
+    DB::table('galleries')->where('id', $id)->update(['expires_at' => $end]);
+    $access = app(GalleryAccess::class);
+    expect($access->authorizedGalleryMetadata($this->agencyId, $id)['expires_at'])->toBe($end->toIso8601String());
+    $uri = '/api/v1/guest-shares/'.$share['share_reference'].'/session';
+    $this->withHeader('X-Pixera-Gallery-Token', $share['access_credential'])->postJson($uri)->assertOk();
+    $this->travelTo($end);
+    expect($access->authorizedGalleryMetadata($this->agencyId, $id))->toBeNull();
+    $this->getJson($uri)->assertForbidden();
+    $this->postJson($uri)->assertForbidden();
+});
+
+test('gallery theme settings persist, validate, and surface in guest share summary', function () {
+    $created = $this->postJson('/api/v1/galleries', [
+        'title' => 'Themed Wedding Gallery',
+        'full_gallery_enabled' => true,
+    ])->assertCreated();
+
+    $galleryId = (string) $created->json('data.id');
+    expect($created->json('data.theme'))->toBe([
+        'font' => 'inter',
+        'color_mode' => 'light',
+        'photo_size' => 'medium',
+        'padding' => 'small',
+        'template' => 'original',
+    ]);
+
+    $this->patchJson("/api/v1/galleries/{$galleryId}", [
+        'theme' => ['font' => 'invalid-font'],
+    ])->assertUnprocessable()->assertJsonValidationErrors('theme.font');
+
+    $updatedTheme = [
+        'font' => 'playfair',
+        'color_mode' => 'dark',
+        'photo_size' => 'large',
+        'padding' => 'large',
+        'template' => 'central_card',
+    ];
+
+    $this->patchJson("/api/v1/galleries/{$galleryId}", ['theme' => $updatedTheme])
+        ->assertOk()
+        ->assertJsonPath('data.theme', $updatedTheme);
+
+    $this->postJson("/api/v1/galleries/{$galleryId}/publish")->assertOk();
+    $share = $this->postJson("/api/v1/galleries/{$galleryId}/grants", [
+        'allowed_mode' => 'full',
+    ])->assertCreated();
+
+    $this->withHeaders(['X-Pixera-Gallery-Token' => (string) $share->json('data.access_credential')])
+        ->postJson('/api/v1/guest-shares/'.$share->json('data.share_reference').'/session')
+        ->assertOk()
+        ->assertJsonPath('data.theme', $updatedTheme);
 });

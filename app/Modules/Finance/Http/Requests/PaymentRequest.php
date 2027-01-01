@@ -8,6 +8,14 @@ use Illuminate\Validation\Rule;
 
 final class PaymentRequest extends AdministrationRequest
 {
+    public function messages(): array
+    {
+        return [
+            'amount.regex' => 'Enter an amount with up to nine digits and two decimal places.',
+            'to.after_or_equal' => 'Choose an end date on or after the start date.',
+        ];
+    }
+
     public function rules(): array
     {
         $amount = ['required', 'string', 'regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/'];

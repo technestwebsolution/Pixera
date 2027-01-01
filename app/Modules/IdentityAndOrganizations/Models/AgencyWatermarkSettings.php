@@ -19,7 +19,12 @@ class AgencyWatermarkSettings extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['mode', 'text', 'position', 'size_percent', 'opacity_percent', 'color'];
+    protected $fillable = ['mode', 'text', 'font_style', 'position', 'size_percent', 'opacity_percent', 'color'];
+
+    public static function supportsFontStyle(): bool
+    {
+        return ! config('tenancy.enabled') || config('tenancy.schema_version') >= 7;
+    }
 
     protected function casts(): array
     {

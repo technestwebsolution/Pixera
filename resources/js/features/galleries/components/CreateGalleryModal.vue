@@ -22,7 +22,6 @@ const form = reactive({
     title: '',
     event_id: '',
     event_date: '',
-    expires_at: '',
     full_gallery_enabled: true,
     face_recognition_enabled: true,
     download_allowed_default: true,
@@ -32,7 +31,6 @@ function resetForm() {
     form.title = '';
     form.event_id = '';
     form.event_date = '';
-    form.expires_at = '';
     form.full_gallery_enabled = true;
     form.face_recognition_enabled = true;
     form.download_allowed_default = true;
@@ -68,7 +66,6 @@ function submitForm() {
         title,
         ...(form.event_id ? {event_id: form.event_id} : {}),
         ...(form.event_date ? { event_date: form.event_date } : {}),
-        ...(form.expires_at ? { expires_at: new Date(form.expires_at).toISOString() } : {}),
         full_gallery_enabled: Boolean(form.full_gallery_enabled),
         face_recognition_enabled: Boolean(form.face_recognition_enabled),
         biometric_indexing_authorized: Boolean(form.face_recognition_enabled),
@@ -109,29 +106,22 @@ function handleClose() {
         <p v-if="serverError" role="alert" class="error-callout">{{ serverError }}</p>
 
         <form class="admin-form pixera-modal-form" @submit.prevent="submitForm">
-            <FinancialEventPicker v-if="open && eventLinksEnabled" :api="api" :agency="agency" operational v-model="form.event_id" />
+            <FinancialEventPicker v-if="open && eventLinksEnabled" :api="api" :agency="agency" operational v-model="form.event_id" :field-error="serverErrors.event_id?.[0]" />
             <TextInput
                 id="create-gallery-title"
                 v-model="form.title"
-                label="Gallery name"
+                label="Gallery name" required minlength="2" maxlength="200"
                 placeholder="e.g. Kapoor Wedding Reception 2026"
-                :error="localErrors.title || serverErrors.title || ''"
+                :error="localErrors.title || serverErrors.title?.[0] || ''"
             />
 
             <div class="gallery-form-grid">
                 <TextInput
                     id="create-gallery-event-date"
                     v-model="form.event_date"
-                    label="Event date (optional)"
+                    label="Event date"
                     type="date"
-                    :error="serverErrors.event_date || ''"
-                />
-                <TextInput
-                    id="create-gallery-expiry"
-                    v-model="form.expires_at"
-                    label="Gallery expiration (optional)"
-                    type="datetime-local"
-                    :error="serverErrors.expires_at || ''"
+                    :error="serverErrors.event_date?.[0] || ''"
                 />
             </div>
 
@@ -139,21 +129,21 @@ function handleClose() {
                 <legend>Gallery experience &amp; permissions</legend>
                 <label class="pixera-switch-row">
                     <span>
-                        <strong>Full gallery browsing</strong>
+                        <strong>Full gallery browsing (Optional)</strong>
                         <small>Guests can browse all published event photos.</small>
                     </span>
                     <input v-model="form.full_gallery_enabled" type="checkbox" />
                 </label>
                 <label class="pixera-switch-row">
                     <span>
-                        <strong>AI selfie search (Find My Photos)</strong>
+                        <strong>AI selfie search (Find My Photos) (Optional)</strong>
                         <small>Allow guests to match their photos privately with a selfie.</small>
                     </span>
                     <input v-model="form.face_recognition_enabled" type="checkbox" />
                 </label>
                 <label class="pixera-switch-row">
                     <span>
-                        <strong>Allow original photo downloads</strong>
+                        <strong>Allow original photo downloads (Optional)</strong>
                         <small>Guests can save full-resolution files directly.</small>
                     </span>
                     <input v-model="form.download_allowed_default" type="checkbox" />

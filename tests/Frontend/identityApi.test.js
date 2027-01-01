@@ -26,7 +26,12 @@ test('login initializes CSRF and sends cookies with exact credentials and no bea
 
 test('API validation errors are available to the form', async () => {
     const api = createIdentityApi({ enabled: true, cookie: () => 'XSRF-TOKEN=synthetic', fetchImpl: async path => path === '/sanctum/csrf-cookie' ? new Response(null, { status: 204 }) : json({ message: 'Invalid details.', errors: { email: ['Use a valid email.'] } }, 422) });
-    await assert.rejects(api.register({}), error => error instanceof IdentityApiError && error.status === 422 && error.fields.email[0] === 'Use a valid email.');
+    await assert.rejects(api.register({}), error => error instanceof IdentityApiError && error.status === 422 && error.message === 'Use a valid email.' && error.fields.email[0] === 'Use a valid email.');
+});
+
+test('server failures cannot expose diagnostics through messages or field errors', async () => {
+    const api = createIdentityApi({ enabled: true, fetchImpl: async () => json({ message: 'Synthetic internal detail', errors: { name: ['Synthetic private detail'] } }, 500) });
+    await assert.rejects(api.me(), error => error.status === 500 && !error.message.includes('Synthetic') && !Object.keys(error.fields).length);
 });
 
 test('expired CSRF never silently retries a mutation', async () => {

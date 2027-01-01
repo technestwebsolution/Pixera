@@ -120,11 +120,47 @@ test('Events navigation uses the canonical route only with the current capabilit
  assert.equal(visibleStudioNavigation([]).flatMap(group => group.items).find(item => item.label === 'Events'), undefined);
 });
 
- test('existing Events and Clients actions activate only with flags and fresh capabilities', () => {
+test('existing Events, Clients, and Galleries actions activate only with flags and fresh capabilities', () => {
  const capabilities = ['projects.view','projects.create','clients.view','clients.create','leads.view','leads.change-stage'];
  const actions = quickActions(capabilities, {bookingsEnabled:true, clientsEnabled:true});
  assert.deepEqual(actions.filter(action => action.available).map(action => action.path), ['/events?new=1','/clients?new=1']);
  assert.equal(onboardingSteps(true, capabilities, true)[1].path, '/events?new=1');
  assert.equal(onboardingSteps(true, ['projects.view'], true)[1].state, 'unavailable');
  assert.equal(quickActions(capabilities).find(action => action.label === 'Add Shoot').available, false);
+
+ const withGalleries = [...capabilities, 'agency.settings.update'];
+ const galleryActions = quickActions(withGalleries, {bookingsEnabled:true, clientsEnabled:true});
+ assert.equal(galleryActions.find(a => a.label === 'Upload Photos')?.available, true);
+ assert.equal(galleryActions.find(a => a.label === 'Upload Photos')?.path, '/galleries');
+ const steps = onboardingSteps(true, withGalleries, true);
+ assert.equal(steps[2].state, 'available');
+ assert.equal(steps[2].path, '/galleries');
+ assert.equal(steps[3].state, 'available');
+ assert.equal(steps[3].path, '/galleries/create');
+});
+
+test('dashboard navigation transitions directly to authorized Galleries, Roles, Invitations, and Payments without re-bootstrapping', async () => {
+ let meCalls = 0;
+ const workspace = {
+  agency: { id: 'ag-1', name: 'Studio', timezone: 'UTC' },
+  roles: ['Agency Admin'],
+  capabilities: ['dashboard.view', 'agency.settings.view', 'agency.settings.update', 'employees.invite', 'roles.view', 'payments.view'],
+  onboarding: { studio_created: true },
+ };
+ const session = useIdentitySession({
+  enabled: true,
+  initialPath: '/dashboard',
+  api: {
+   me: async () => { meCalls++; return { data: { user: { id: 1, name: 'Admin' }, context: { agency_id: 'ag-1' }, workspace } }; },
+   dashboard: async () => ({}),
+  },
+ });
+ await session.restore();
+ assert.equal(meCalls, 1);
+ for (const path of ['/galleries', '/galleries/create', '/employees/invitations', '/roles', '/payments/pending']) {
+  session.navigate(path);
+  assert.equal(session.page.value, path);
+ }
+ assert.equal(meCalls, 1);
+ session.dispose();
 });

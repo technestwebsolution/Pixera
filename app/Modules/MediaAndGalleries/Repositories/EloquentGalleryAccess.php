@@ -14,7 +14,7 @@ use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Models\GalleryGrant;
 use App\Modules\MediaAndGalleries\Models\GallerySubject;
-use Carbon\CarbonImmutable;
+use App\Modules\MediaAndGalleries\Services\GalleryTheme;
 use DateTimeImmutable;
 use Illuminate\Support\Str;
 
@@ -314,7 +314,8 @@ final class EloquentGalleryAccess implements GalleryAccess
             ->where('status', 'published')
             ->first();
 
-        if ($gallery === null) {
+        if ($gallery === null || $gallery->access_policy === 'disabled' || ($gallery->is_locked ?? false)
+            || $gallery->expires_at?->lessThanOrEqualTo(now())) {
             return null;
         }
 
@@ -323,7 +324,8 @@ final class EloquentGalleryAccess implements GalleryAccess
             'full_gallery_enabled' => (bool) $gallery->full_gallery_enabled,
             'face_recognition_enabled' => (bool) $gallery->face_recognition_enabled,
             'biometric_indexing_authorized' => (bool) $gallery->biometric_indexing_authorized,
-            'expires_at' => $gallery->expires_at !== null ? CarbonImmutable::parse($gallery->expires_at)->toIso8601String() : null,
+            'expires_at' => $gallery->expires_at?->toIso8601String(),
+            'theme' => GalleryTheme::normalize($gallery->theme ?? null),
         ];
     }
 
@@ -388,8 +390,12 @@ final class EloquentGalleryAccess implements GalleryAccess
             throw new MediaAccessException('Gallery is not published or access is disabled.');
         }
 
-        if ($gallery->expires_at !== null && CarbonImmutable::parse($gallery->expires_at)->lessThanOrEqualTo($now)) {
+        if ($gallery->expires_at?->lessThanOrEqualTo($now)) {
             throw new MediaAccessException('Gallery access window has expired.');
+        }
+
+        if ((bool) ($gallery->is_locked ?? false)) {
+            throw new MediaAccessException('This gallery is currently locked by the studio.');
         }
 
         if ($requestedMode === GalleryAccessMode::Full && ! $gallery->full_gallery_enabled) {

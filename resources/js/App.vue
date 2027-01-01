@@ -49,6 +49,7 @@ const preview = import.meta.env.DEV && new URLSearchParams(window.location.searc
 const DevelopmentPreview = import.meta.env.DEV ? defineAsyncComponent(() => import('./previews/DevelopmentPreview.vue')) : null;
 const localGalleriesEnabled = document.querySelector('meta[name="pixera-local-galleries-enabled"]')?.content === 'true';
 const storageEnabled = document.querySelector('meta[name="pixera-storage-enabled"]')?.content === 'true';
+const pdfImportEnabled = document.querySelector('meta[name="pixera-pdf-import-enabled"]')?.content === 'true';
 const recognitionEnabled = document.querySelector('meta[name="pixera-face-recognition-enabled"]')?.content === 'true';
 const shareMatch = window.location.pathname.match(/^\/g\/([A-Za-z0-9_-]{12,64})\/?$/);
 const guestShareReference = shareMatch ? shareMatch[1] : '';
@@ -86,7 +87,7 @@ const workspaceHistory = createWorkspaceHistory(window);
 const session = useIdentitySession({ api, enabled: runtimeEnabled && !preview && !isGuestRoute, initialPath: window.location.pathname + window.location.search,
     onNavigate: path => workspaceHistory.record(path, dashboard.value?.agency?.id) });
 const { page, user, dashboard, checking, busy, notice, error, logoutFailed,
-    authenticated, logout, navigate, registered } = session;
+    authenticated, logout, navigate, registered, refreshWorkspace } = session;
 const fallback = computed(() => parentPage(page.value, dashboard.value?.capabilities || []));
 function back() {
     if (dirty.value && !window.confirm('Discard unsaved changes?')) return;
@@ -178,7 +179,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
             <CashBookWorkspace v-else-if="/^\/cashbook(?:\?|$)/.test(page)" :key="dashboard.agency.id" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.cashbook_enabled === true" @dirty="dirty = $event" />
             <PaymentsWorkspace v-else-if="/^\/payments(?:\/|\?|$)/.test(page)" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.payments_enabled === true" @navigate="safeNavigate" @dirty="dirty = $event" />
             <EventsWorkspace :page="page" @navigate="safeNavigate" v-else-if="eventsPath" :key="dashboard.agency.id" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :enabled="dashboard.bookings_enabled === true" @dirty="dirty = $event" />
-            <QuotationsWorkspace :enabled="dashboard.quotations_enabled !== false" v-else-if="quotationsPath" :key="dashboard.agency.id" :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
+            <QuotationsWorkspace :enabled="dashboard.quotations_enabled !== false" v-else-if="quotationsPath" :key="dashboard.agency.id" :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :pdf-import-enabled="pdfImportEnabled" @navigate="safeNavigate" @dirty="dirty = $event" />
             <ClientsWorkspace v-else-if="clientsPath" :key="dashboard.agency.id" :page="page" :api="api" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
             <LeadsWorkspace v-else-if="leadsPath" :key="dashboard.agency.id" :page="page" :api="api"
                 :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" @navigate="safeNavigate" @dirty="dirty = $event" />
@@ -197,7 +198,7 @@ onBeforeUnmount(() => { clearLifecycleProof(); session.dispose(); window.removeE
                 :key="dashboard.agency.id"
                 :api="api" :page="page" :agency="dashboard.agency" :capabilities="dashboard.capabilities || []" :storage-api="storageApi"
                 :enabled="settingsEnabled" :attendance-preferences="attendancePreferences"
-                @navigate="safeNavigate" @dirty="dirty = $event"
+                @navigate="safeNavigate" @dirty="dirty = $event" @refresh="refreshWorkspace"
             />
             <GalleryListPage
                 v-else-if="page === '/galleries' || page === '/galleries/create'"

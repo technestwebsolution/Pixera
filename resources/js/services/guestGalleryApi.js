@@ -1,3 +1,5 @@
+import { formFeedback } from './formFeedback.js';
+
 export class GuestGalleryApiError extends Error {
     constructor(status, message, code = '') {
         super(message);
@@ -101,7 +103,7 @@ export function createGuestGalleryApi({
             if (!response.ok) {
                 throw new GuestGalleryApiError(
                     response.status,
-                    payload?.message || 'Gallery request could not be completed.',
+                    formFeedback(response.status, payload).message,
                     payload?.code || '',
                 );
             }

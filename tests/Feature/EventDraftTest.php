@@ -47,6 +47,15 @@ it('persists a draft once without reserving crew or creating identities', functi
     $this->assertDatabaseCount('users', 1);
 });
 
+it('locates nested validation failures without leaving a partial Event', function (): void {
+    $draft = ['title' => 'Synthetic event', 'request_key' => (string) Str::uuid()];
+    $this->postJson('/api/v1/projects', $draft + ['shoots' => [bookingShoot(['ends_at' => '2026-12-10T12:00:00Z'])]])
+        ->assertJsonValidationErrors('shoots.0.ends_at');
+    $this->postJson('/api/v1/projects', $draft + ['deliverables' => [['title' => 'Album'], ['title' => '']]])
+        ->assertJsonValidationErrors('deliverables.1.title');
+    $this->assertDatabaseCount('booking_projects', 0);
+});
+
 it('rejects stale agency context and unexpected privileged fields', function () {
     $this->withHeader('X-Pixera-Agency', (string) Str::uuid())->getJson('/api/v1/projects')->assertConflict();
     $this->withHeader('X-Pixera-Agency', $this->eventAgency)->postJson('/api/v1/projects', ['title' => 'Synthetic event', 'status' => 'confirmed', 'request_key' => (string) Str::uuid()])->assertUnprocessable();

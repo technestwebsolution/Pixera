@@ -5,7 +5,11 @@ import StatisticCard from './StatisticCard.vue';
 import { summaryMetrics } from '../../features/dashboard/dashboardPresentation.js';
 import UiSectionHeader from '../ui/UiSectionHeader.vue';
 
-defineProps({values:{type:Object,default:()=>({})}, states:{type:Object,default:()=>({})}});
+defineProps({
+    values: { type: Object, default: () => ({}) },
+    states: { type: Object, default: () => ({}) },
+    destinations: { type: Object, default: () => ({ pending: '/payments/pending' }) },
+});
 const emit=defineEmits(['period','navigate']);
 const period = ref('Monthly');
 </script>
@@ -21,7 +25,7 @@ const period = ref('Monthly');
                 v-for="metric in summaryMetrics"
                 :key="metric.key"
                 :value="values[metric.key]" :state="states[metric.key] || (values[metric.key] != null ? 'ready' : 'unavailable')" :title="metric.title"
-                :icon="metric.icon" :destination="metric.key==='pending'?'/payments/pending':null" @navigate="emit('navigate',$event)"
+                :icon="metric.icon" :destination="destinations[metric.key] || null" @navigate="emit('navigate',$event)"
                 :message="'Unavailable for this studio or permission'"
                 :period="metric.key === 'clients' ? 'All time' : period"
             />

@@ -7,6 +7,7 @@ use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\QuotationBranding;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class QuotationWrites
 {
@@ -74,6 +75,12 @@ final class QuotationWrites
             $contacts = $this->contacts->snapshots($actor, $input['client_id'] ?? null, $input['lead_id'] ?? null);
             if (empty($input['client_id']) && ! empty($contacts['client']['id'])) {
                 $input['client_id'] = $contacts['client']['id'];
+            }
+            if ($row->valid_until && ! array_key_exists('valid_until', $input['definition'])) {
+                if ($input['definition']['issue_date'] > $row->valid_until) {
+                    throw ValidationException::withMessages(['definition.issue_date' => 'Choose an issue date on or before the original validity date of '.$row->valid_until.'.']);
+                }
+                $input['definition']['valid_until'] = $row->valid_until;
             }
             $this->checkDocument($actor, $input['definition']);
             $this->records->query($actor)->where('id', $id)->update($this->fields($input, $contacts) + ['revision' => $row->revision + 1, 'updated_by' => $actor->principalReference, 'updated_at' => now('UTC')]);

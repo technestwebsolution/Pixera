@@ -27,6 +27,7 @@ final class LocalGalleryUploads
                 $this->directory->profile($actor, true);
                 abort_unless($this->workspace->allows($actor, 'agency.settings.update'), 403);
                 $target = Gallery::query()->where('agency_id', $actor->agencyReference)->where('id', $gallery)->lockForUpdate()->firstOrFail();
+                abort_if((bool) ($target->is_locked ?? false) && ! $this->workspace->isAdministrator($actor), 403, 'This gallery is locked. Only an agency administrator can access it.');
                 abort_if(in_array($target->status, ['archived', 'deleted'], true), 409, 'Archived galleries cannot receive new photographs.');
                 $checksum = hash_file('sha256', $file->getRealPath());
                 $filename = mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), 0, 255);

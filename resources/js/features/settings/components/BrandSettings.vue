@@ -45,7 +45,7 @@ if (props.enabled) load();
                     v-model="draft[key]" :error="fields[key]?.[0]" />
                 <TextInput id="studio-description" label="Studio description" v-model="draft.short_description" maxlength="160" :error="fields.short_description?.[0]" />
                 <UiTextarea id="studio-about" label="About studio" v-model="draft.about_us" maxlength="10000" :error="fields.about_us?.[0]" />
-                <label><input type="checkbox" v-model="draft.show_deliverable_deadlines"> Show deliverable deadlines in client-facing preferences</label>
+                <label><input type="checkbox" v-model="draft.show_deliverable_deadlines"> Show deliverable deadlines in client-facing preferences (Optional)</label>
             </fieldset>
             <UiButton v-if="editable" type="submit" :disabled="!dirty || stale" :loading="saving">Save preferences</UiButton>
         </form>

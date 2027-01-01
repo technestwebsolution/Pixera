@@ -1,9 +1,11 @@
 <script setup>
-import {ref,watch,onBeforeUnmount,defineAsyncComponent} from 'vue';
+import {quotationSection} from '../pricing.js';
+import {ref,watch,nextTick,onBeforeUnmount,defineAsyncComponent} from 'vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import TextInput from '../../../components/ui/TextInput.vue';
 import UiSelect from '../../../components/ui/UiSelect.vue';
+import { focusFirstError } from '../../../components/ui/useFieldValidation.js';
 import QuotationClientSection from './QuotationClientSection.vue';
 import QuotationServicesEditor from './QuotationServicesEditor.vue';
 import QuotationPricingEditor from './QuotationPricingEditor.vue';
@@ -43,6 +45,15 @@ async function loadCatalog(page=1){
         if(ticket===generation)catalog.value=null;
     }
 }
+const panel = ref(null);
+watch(() => props.fields, async fields => {
+    const first = Object.keys(fields)[0];
+    if (!first) return;
+    mode.value = 'editor';
+    section.value = quotationSection(first);
+    await nextTick();
+    focusFirstError(panel.value);
+});
 watch(section,()=>{
         generation++;
         catalog.value=null;
@@ -62,13 +73,13 @@ onBeforeUnmount(()=>generation++);
         </UiButton>
     </div>
     <div class="quotation-editor-columns">
-        <section class="quotation-edit-panel" :class="{'is-mobile-hidden':mode!=='editor'}">
+        <section ref="panel" class="quotation-edit-panel" :class="{'is-mobile-hidden':mode!=='editor'}">
             <nav class="workforce-tabs" aria-label="Quotation editor sections">
                 <UiButton v-for="s in sections" :key="s" :aria-pressed="section === s" :variant="section===s?'primary':'secondary'" @click="section=s">
                     {{s}}
                 </UiButton>
             </nav>
-            <UiSelect id="quotation-section" v-model="section" label="Editor section">
+            <UiSelect id="quotation-section" required v-model="section" label="Editor section">
                 <option v-for="item in sections" :key="item" :value="item">{{ item }}</option>
             </UiSelect>
             <UiCard>
@@ -88,13 +99,14 @@ onBeforeUnmount(()=>generation++);
                         Saved templates copy structure, prices, services and studio-authored content. Future edits do not change existing quotations.
                     </p>
                     <template v-if="template">
-                        <TextInput id="quote-template-name" label="Template name" :model-value="templateName" @update:model-value="$emit('update:templateName',$event)" maxlength="120"/>
+                        <TextInput id="quote-template-name" required :error="fields.name?.[0]" label="Template name" :model-value="templateName" @update:model-value="$emit('update:templateName',$event)" maxlength="120"/>
                         <label>
-                            <input type="checkbox" :checked="templatePrivacy" @change="$emit('update:templatePrivacy',$event.target.checked)"/>
-                            I reviewed this template and removed previous-client information from its retained content.
+                            <input type="checkbox" required :aria-invalid="!!fields.privacy_reviewed" :checked="templatePrivacy" @change="$emit('update:templatePrivacy',$event.target.checked)"/>
+                            I reviewed this template and removed previous-client information from its retained content. (Required)
+                            <span v-if="fields.privacy_reviewed" class="field-error">{{fields.privacy_reviewed[0]}}</span>
                         </label>
                     </template>
-                    <UiSelect id="quote-pdf-mode" label="Document output" v-model="definition.pdf_mode">
+                    <UiSelect id="quote-pdf-mode" required :error="fields['definition.pdf_mode']?.[0]" label="Document output" v-model="definition.pdf_mode">
                         <option value="native">
                             Native Pixera document
                         </option>
@@ -110,11 +122,11 @@ onBeforeUnmount(()=>generation++);
                     </p>
                     <label v-if="definition.pdf_mode==='attachment'">
                         <input type="checkbox" v-model="definition.privacy_reviewed"/>
-                        I reviewed every original page for previous-client information.
+                        I reviewed every original page for previous-client information. (Required to issue)
                     </label>
                     <label v-if="definition.pdf_mode==='attachment'">
                         <input type="checkbox" v-model="definition.financial_reviewed"/>
-                        The original attachment’s financial fields match this structured record.
+                        The original attachment’s financial fields match this structured record. (Required to issue)
                     </label>
                 </div>
             </UiCard>

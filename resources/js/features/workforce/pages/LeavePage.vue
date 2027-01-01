@@ -61,8 +61,8 @@ function decide() {
             <p v-if="!data.types_available || !data.types?.total" class="workforce-muted">Active leave types from Settings are required to send a request.</p>
             <form v-else class="workforce-form" @submit.prevent="send">
                 <TextInput id="leave-from" v-model="form.from_date" label="From date" type="date" required :error="fields.from_date?.[0]" />
-                <TextInput id="leave-to" v-model="form.to_date" label="To date" type="date" required :error="fields.to_date?.[0]" />
-                <UiSelect id="leave-type" v-model="form.leave_type_id" label="Leave type" :error="fields.leave_type_id?.[0]">
+                <TextInput id="leave-to" :min="form.from_date" v-model="form.to_date" label="To date" type="date" required :error="fields.to_date?.[0]" />
+                <UiSelect id="leave-type" required v-model="form.leave_type_id" label="Leave type" :error="fields.leave_type_id?.[0]">
                     <option value="">Select a leave type</option><option v-for="type in data.types.data" :key="type.id" :value="type.id">{{ type.name }}</option>
                 </UiSelect>
                 <div v-if="data.types.last_page > 1" class="workforce-controls">

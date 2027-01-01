@@ -141,10 +141,6 @@ final class LeadWrites
     {
         abort_if(config('clients.enabled') && $input['stage'] === 'won' && empty($lead->client_id), 409, 'Use the client conversion workflow to mark this lead Won.');
         $reason = trim($input['reason'] ?? '');
-        $reopening = in_array($lead->stage, ['won', 'lost'], true);
-        if (($input['stage'] === 'lost' || $reopening) && mb_strlen($reason) < 3) {
-            throw ValidationException::withMessages(['reason' => 'Provide a meaningful outcome or reopening reason.']);
-        }
         abort_if($lead->stage === $input['stage'], 409, 'This stage is already selected.');
 
         return ['stage' => $input['stage'], 'outcome_reason' => $reason ?: null,
@@ -164,10 +160,19 @@ final class LeadWrites
         return [];
     }
 
+    private function upcomingDate(MemberContext $actor, string $date, string $field = 'due_date'): string
+    {
+        if ($date < $this->records->today($actor)) {
+            throw ValidationException::withMessages([$field => 'Choose today or a future date in the studio time zone.']);
+        }
+
+        return $date;
+    }
+
     private function newFollowUp(MemberContext $actor, string $id, string $date, ?string $time = null, string $field = 'due_time'): void
     {
         DB::table('crm_lead_follow_ups')->insert(['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference,
-            'lead_id' => $id, 'due_date' => $date, ...$this->followUpTime($time, $field), 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
+            'lead_id' => $id, 'due_date' => $this->upcomingDate($actor, $date, $field === 'follow_up_time' ? 'follow_up_date' : 'due_date'), ...$this->followUpTime($time, $field), 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
         $this->activity($actor, $id, 'follow_up_scheduled');
     }
 
@@ -181,7 +186,7 @@ final class LeadWrites
             return;
         }
         abort_unless((clone $query)->where('id', $followId)->exists(), 404);
-        $changes = $operation === 'reschedule' ? ['due_date' => $input['due_date'], ...$this->followUpTime($input['due_time'] ?? null)]
+        $changes = $operation === 'reschedule' ? ['due_date' => $this->upcomingDate($actor, $input['due_date']), ...$this->followUpTime($input['due_time'] ?? null)]
             : ['status' => $operation === 'complete' ? 'completed' : 'cancelled', 'completion_note' => $input['completion_note'] ?? null, 'finished_at' => now('UTC')];
         $query->where('id', $followId)->update($changes + ['updated_at' => now('UTC')]);
     }

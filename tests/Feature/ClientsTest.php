@@ -178,6 +178,7 @@ test('lead conversion creates one client transactionally and links history', fun
     $l = conversionLead($this);
     $url = '/api/v1/leads/'.$l['id'].'/convert';
     $this->patchJson('/api/v1/leads/'.$l['id'].'/stage', ['stage' => 'won', 'expected_revision' => 1])->assertConflict();
+    $this->postJson($url, ['expected_revision' => 1])->assertJsonValidationErrors('client_id');
     $client = $this->postJson($url, ['expected_revision' => 1, 'create_new' => true])->assertOk()->json('data');
     $this->postJson($url, ['expected_revision' => 1, 'create_new' => true])->assertOk()->assertJsonPath('data.id', $client['id']);
     $this->getJson('/api/v1/leads/'.$l['id'])->assertJsonPath('data.lead.client_id', $client['id'])->assertJsonPath('data.lead.stage', 'won');

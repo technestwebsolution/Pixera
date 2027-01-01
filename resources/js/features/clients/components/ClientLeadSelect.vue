@@ -65,7 +65,7 @@ load();
             <UiButton v-if="failure" variant="secondary" @click="load()">Retry</UiButton>
             <template v-else-if="results && !loading">
                 <template v-if="results.data.length">
-                    <UiSelect id="client-lead" label="Lead (required)" required model-value="" @update:model-value="select">
+                    <UiSelect id="client-lead" :error="error" label="Lead" required model-value="" @update:model-value="select">
                         <option value="">Select a lead</option>
                         <option v-for="lead in results.data" :key="lead.id" :value="lead.id">
                             {{ lead.name }} · {{ lead.phone || lead.email }}
@@ -81,6 +81,6 @@ load();
                 </template>
             </template>
         </template>
-        <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+        <p v-if="error && selected" class="field-error" role="alert">{{ error }}</p>
     </section>
 </template>

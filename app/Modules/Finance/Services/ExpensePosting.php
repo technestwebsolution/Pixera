@@ -9,6 +9,7 @@ use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class ExpensePosting
 {
@@ -27,15 +28,21 @@ final class ExpensePosting
                 return (array) $old;
             }
             $date = $input['expense_date'];
-            abort_if($date > CarbonImmutable::now($this->directory->timezone($actor))->toDateString(), 422, 'Do not record a future expense or reversal.');
+            if ($date > CarbonImmutable::now($this->directory->timezone($actor))->toDateString()) {
+                throw ValidationException::withMessages(['expense_date' => 'Do not record a future expense or reversal.']);
+            }
             $base = $original ? $this->records->expense($actor, $original) : null;
             if ($base) {
                 abort_unless($base->kind === 'expense' && ! $this->records->expenses($actor)->where('original_id', $original)->exists(), 409, 'This expense has already been reversed.');
-                abort_if($date < $base->expense_date, 422, 'A reversal cannot predate its expense.');
+                if ($date < $base->expense_date) {
+                    throw ValidationException::withMessages(['expense_date' => 'A reversal cannot predate its expense.']);
+                }
             }
             $currency = $base->currency ?? 'INR';
             $amount = $base ? (int) $base->amount_minor : $this->money->decimal($input['amount'], 2, 'amount');
-            abort_unless($amount > 0 && $amount <= 99999999999, 422, 'Enter a positive supported expense amount.');
+            if ($amount <= 0 || $amount > 99999999999) {
+                throw ValidationException::withMessages(['amount' => 'Enter a positive supported expense amount.']);
+            }
             $event = $base->event_id ?? ($input['event_id'] ?? null);
             if ($event) {
                 DB::table('booking_projects')->where('agency_id', $actor->agencyReference)->where('id', $event)->firstOrFail();

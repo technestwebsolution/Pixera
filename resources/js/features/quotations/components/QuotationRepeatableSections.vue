@@ -7,7 +7,8 @@ const props=defineProps({
         definition:Object,
         section:String,
         totals:Object,
-        catalog:Object
+        catalog:Object,
+        fields:{type:Object,default:()=>({})}
     });
 defineEmits(['catalog-page']);
 function add(){
@@ -34,11 +35,11 @@ function move(i,d){
                     {{type.name}}
                 </option>
             </UiSelect>
-            <TextInput :id="'deliverable-heading-'+index" label="Heading" v-model="item.heading" maxlength="160"/>
-            <UiTextarea :id="'deliverable-description-'+index" label="Description" v-model="item.description" maxlength="3000"/>
-            <TextInput :id="'deliverable-timeline-'+index" label="Delivery timeline" v-model="item.timeline" maxlength="250"/>
+            <TextInput :id="'deliverable-heading-'+index" label="Heading" v-model="item.heading" :error="fields['definition.deliverables.'+index+'.heading']?.[0]" :required="!!(item.description?.trim() || item.timeline?.trim())" maxlength="160"/>
+            <UiTextarea :id="'deliverable-description-'+index" label="Description" v-model="item.description" :error="fields['definition.deliverables.'+index+'.description']?.[0]" maxlength="3000"/>
+            <TextInput :id="'deliverable-timeline-'+index" label="Delivery timeline" v-model="item.timeline" :error="fields['definition.deliverables.'+index+'.timeline']?.[0]" maxlength="250"/>
         </template>
-        <UiTextarea v-else :id="'term-'+index" label="Studio-authored term" v-model="definition.terms[index]" maxlength="2000"/>
+        <UiTextarea v-else :id="'term-'+index" label="Studio-authored term" v-model="definition.terms[index]" required :error="fields['definition.terms.'+index]?.[0]" maxlength="2000"/>
     </template>
 </UiRepeatableFields>
 </template>

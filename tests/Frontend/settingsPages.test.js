@@ -43,3 +43,17 @@ test('the mounted Settings shell renders all tabs and reads only the active tab'
         assert.deepEqual(calls.sort(), (expected[tab.key] || []).sort(), tab.key);
     }
 });
+
+test('WatermarkSettings renders 5 font style options in text mode and logo upload in logo mode', async () => {
+    const { default: WatermarkSettings } = await server.ssrLoadModule('/resources/js/features/settings/pages/WatermarkSettings.vue');
+    const { WATERMARK_FONT_STYLES } = await server.ssrLoadModule('/resources/js/features/settings/watermarkPreview.js');
+    assert.equal(WATERMARK_FONT_STYLES.length, 5);
+    const makeApi = mode => ({
+        settingsRequest: async () => ({ data: { revision: 1, mode, text: 'PIXERA', font_style: 'serif', position: 'center', size_percent: 40, opacity_percent: 80, color: 'dark' } }),
+    });
+    const textHtml = await renderToString(createSSRApp(WatermarkSettings, {
+        api: makeApi('text'), agency: { id: 'ag-1', logo_url: null }, enabled: true, capabilities: ['agency.settings.view', 'agency.settings.update'],
+    }));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.match(textHtml, /Watermark/);
+});

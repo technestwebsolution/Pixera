@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Modules\MediaAndGalleries\Http\Controllers;
 
+use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
+use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\DTOs\StorageItemDescriptor;
 use App\Modules\MediaAndGalleries\Exceptions\MediaAccessException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageAuthorizationException;
 use App\Modules\MediaAndGalleries\Exceptions\MediaStorageProviderException;
+use App\Modules\MediaAndGalleries\Models\Gallery;
 use App\Modules\MediaAndGalleries\Services\DirectUploadService;
 use App\Modules\MediaAndGalleries\Services\GoogleDriveGalleryImportService;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase;
@@ -81,6 +84,9 @@ final class GoogleDriveGalleryController
         if ($actor === null) {
             return response()->json(['message' => 'Agency context is required.'], 409);
         }
+        if ($denied = $this->denyIfGalleryLocked($actor, $gallery)) {
+            return $denied;
+        }
 
         $validated = $request->validate([
             'external_folder_id' => ['required', 'string', 'max:191'],
@@ -125,6 +131,9 @@ final class GoogleDriveGalleryController
         $actor = $contexts->current($request);
         if ($actor === null) {
             return response()->json(['message' => 'Agency context is required.'], 409);
+        }
+        if ($denied = $this->denyIfGalleryLocked($actor, $gallery)) {
+            return $denied;
         }
 
         $validated = $request->validate([
@@ -172,6 +181,9 @@ final class GoogleDriveGalleryController
         if ($actor === null) {
             return response()->json(['message' => 'Agency context is required.'], 409);
         }
+        if ($denied = $this->denyIfGalleryLocked($actor, $gallery)) {
+            return $denied;
+        }
 
         $validated = $request->validate(['folder_name' => ['required', 'string', 'max:255']]);
 
@@ -210,6 +222,9 @@ final class GoogleDriveGalleryController
         $actor = $contexts->current($request);
         if ($actor === null) {
             return response()->json(['message' => 'Agency context is required.'], 409);
+        }
+        if ($denied = $this->denyIfGalleryLocked($actor, $gallery)) {
+            return $denied;
         }
 
         $validated = $request->validate([
@@ -271,6 +286,9 @@ final class GoogleDriveGalleryController
         if ($actor === null) {
             return response()->json(['message' => 'Agency context is required.'], 409);
         }
+        if ($denied = $this->denyIfGalleryLocked($actor, $gallery)) {
+            return $denied;
+        }
 
         $maxKb = (int) ceil(((int) config('media.storage.max_upload_bytes', 26214400)) / 1024);
         $validated = $request->validate([
@@ -316,5 +334,15 @@ final class GoogleDriveGalleryController
                 Storage::disk($disk)->delete($relPath);
             }
         }
+    }
+
+    private function denyIfGalleryLocked(MemberContext $actor, string $galleryId): ?JsonResponse
+    {
+        $gallery = Gallery::query()->where('agency_id', $actor->agencyReference)->where('id', $galleryId)->first();
+        if ($gallery !== null && (bool) ($gallery->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
+        }
+
+        return null;
     }
 }

@@ -1,3 +1,5 @@
+import { formFeedback } from './formFeedback.js';
+
 export class IdentityApiError extends Error {
     constructor(status, message, fields = {}) {
         super(message);
@@ -28,7 +30,10 @@ export function createIdentityApi({ enabled = false, fetchImpl = globalThis.fetc
             const response = await fetchImpl(path, { method, headers, credentials: 'same-origin', signal, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
             if (response.ok && responseType === 'blob') return response.blob();
             const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
-            if (!response.ok) throw new IdentityApiError(response.status, payload.message || 'The request could not be completed.', payload.errors || {});
+            if (!response.ok) {
+                const { message, fields } = formFeedback(response.status, payload);
+                throw new IdentityApiError(response.status, message, fields);
+            }
             if (path === '/api/v1/me' || path === '/api/v1/dashboard') {
                 const workspace = payload.data?.workspace || payload.data;
                 if (workspace?.agency?.id && Number.isInteger(workspace.tenant?.generation)) {

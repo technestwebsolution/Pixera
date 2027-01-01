@@ -44,6 +44,12 @@ if (config('identity.runtime_enabled') === true || config('media.google_drive.en
         Route::post('galleries/{gallery}/unpublish', [$galleries, 'unpublish'])
             ->middleware($guard.':agency.settings.update')
             ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/lock', [$galleries, 'lock'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
+        Route::post('galleries/{gallery}/unlock', [$galleries, 'unlock'])
+            ->middleware($guard.':agency.settings.update')
+            ->whereUuid('gallery');
         Route::get('galleries/{gallery}/assets', [$galleries, 'assets'])
             ->middleware($guard.':agency.settings.view')
             ->whereUuid('gallery');

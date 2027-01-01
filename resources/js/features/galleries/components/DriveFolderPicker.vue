@@ -155,7 +155,7 @@ onBeforeUnmount(() => controller?.abort());
                 </div>
             </template>
             <form v-else class="admin-form" @submit.prevent="name.trim() && applyChange(name.trim())">
-                <TextInput id="drive-folder-name" ref="nameInput" v-model="name" label="New Pixera folder in My Drive" maxlength="255" :disabled="busy" />
+                <TextInput id="drive-folder-name" required ref="nameInput" v-model="name" label="New Pixera folder in My Drive" maxlength="255" :disabled="busy" />
                 <div class="admin-actions">
                     <UiButton variant="secondary" :disabled="busy" @click="switchMode('browse')">Browse folders</UiButton>
                     <UiButton type="submit" :disabled="busy || !name.trim()">Create &amp; link</UiButton>

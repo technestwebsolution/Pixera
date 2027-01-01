@@ -9,6 +9,14 @@ use Illuminate\Validation\Rule;
 
 final class CashBookRequest extends AdministrationRequest
 {
+    public function messages(): array
+    {
+        return [
+            'amount.regex' => 'Enter an amount with up to nine digits and two decimal places.',
+            'to.after_or_equal' => 'Choose an end date on or after the start date.',
+        ];
+    }
+
     public function rules(): array
     {
         $dates = ['expense_date' => ['required', 'date_format:Y-m-d'], 'request_key' => ['required', 'uuid'], 'notes' => ['nullable', 'string', 'max:5000']];

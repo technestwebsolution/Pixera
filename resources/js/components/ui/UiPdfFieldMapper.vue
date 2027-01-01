@@ -1,11 +1,12 @@
 <script setup>
-import {ref,computed,onBeforeUnmount} from 'vue';
+import {ref,computed,watch,onBeforeUnmount} from 'vue';
 import UiButton from './UiButton.vue';
 import TextInput from './TextInput.vue';
 import UiSelect from './UiSelect.vue';
 import UiTextarea from './UiTextarea.vue';
 const props=defineProps({
         image:String,
+        errors:{type:Object,default:()=>({})},
         page:{type:Number,default:1},
         properties:Array,
         sourceFields:Array,
@@ -16,6 +17,13 @@ const model=defineModel({default:()=>[]});
 const selected=ref(-1),surface=ref(null);
 let drag;
 const field=computed(()=>model.value[selected.value]);
+function fieldError(key) {
+    return props.errors['definition.mappings.' + selected.value + '.' + key]?.[0];
+}
+watch(() => props.errors, errors => {
+    const key = Object.keys(errors).find(key => key.startsWith('definition.mappings.'));
+    if (key) selected.value = Number(key.split('.')[2]);
+}, { immediate: true });
 function add(source){
     model.value.push({
             page:props.page,
@@ -107,13 +115,13 @@ onBeforeUnmount(stop);
             </option>
         </UiSelect>
         <template v-if="field">
-            <UiSelect id="mapped-property" label="Quotation property" v-model="field.property">
+            <UiSelect id="mapped-property" label="Quotation property" v-model="field.property" :error="fieldError('property')" required>
                 <option v-for="property in properties" :key="property" :value="property">
                     {{property}}
                 </option>
             </UiSelect>
-            <TextInput v-for="key in ['page','x','y','width','height','font_size']" :id="'mapped-'+key" :key="key" :label="key.replaceAll('_',' ')" type="number" :model-value="String(field[key])" step="0.01" @update:model-value="number(key,$event)"/>
-            <UiSelect id="mapped-font" label="Font" v-model="field.font">
+            <TextInput v-for="key in ['page','x','y','width','height','font_size']" :id="'mapped-'+key" :key="key" :label="key.replaceAll('_',' ')" type="number" :model-value="String(field[key])" required :error="fieldError(key)" step="0.01" @update:model-value="number(key,$event)"/>
+            <UiSelect id="mapped-font" label="Font" v-model="field.font" :error="fieldError('font')" required>
                 <option>
                     Helvetica
                 </option>
@@ -124,8 +132,8 @@ onBeforeUnmount(stop);
                     Courier
                 </option>
             </UiSelect>
-            <TextInput id="mapped-color" label="Document text colour" v-model="field.color"/>
-            <UiSelect id="mapped-align" label="Alignment" v-model="field.align">
+            <TextInput id="mapped-color" label="Document text colour" v-model="field.color" :error="fieldError('color')" required/>
+            <UiSelect id="mapped-align" label="Alignment" v-model="field.align" :error="fieldError('align')" required>
                 <option value="left">
                     Left
                 </option>
@@ -138,13 +146,13 @@ onBeforeUnmount(stop);
             </UiSelect>
             <label>
                 <input type="checkbox" v-model="field.fit"/>
-                Fit text down to 6pt
+                Fit text down to 6pt (Optional)
             </label>
             <label>
                 <input type="checkbox" v-model="field.multiline"/>
-                Multiline text
+                Multiline text (Optional)
             </label>
-            <UiTextarea v-if="field.property==='custom_text'" id="mapped-custom" label="Custom text" v-model="field.custom_text" maxlength="3000"/>
+            <UiTextarea v-if="field.property==='custom_text'" id="mapped-custom" label="Custom text" v-model="field.custom_text" :error="fieldError('custom_text')" maxlength="3000"/>
             <UiButton variant="secondary" @click="model.splice(selected,1);selected=-1">
                 Remove region
             </UiButton>

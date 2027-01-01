@@ -1,5 +1,5 @@
 import {computed,ref,watch,onMounted,onBeforeUnmount} from 'vue';
-import {blankQuotation,calculateQuotation} from '../pricing.js';
+import {blankQuotation,calculateQuotation,quotationInput} from '../pricing.js';
 import {leadRequestKey} from '../../leads/format.js';
 export function useQuotationsWorkspace(props,emit){
     const data=ref(null),summary=ref(null),definition=ref(blankQuotation()),options=ref(null),contact=ref(null),leadRecord=ref(null),source=ref(null),loading=ref(false),saving=ref(false),error=ref(''),fields=ref({}),notice=ref(''),search=ref(''),clientId=ref(null),leadId=ref(null),section=ref('Client and event'),dirty=ref(false),action=ref(null),pdfUrl=ref(''),methodOpen=ref(false),templateName=ref(''),templatePrivacy=ref(false),updateLead=ref(false);
@@ -51,6 +51,7 @@ export function useQuotationsWorkspace(props,emit){
         controller=new AbortController();
         loading.value=true;
         error.value='';
+        fields.value={};
         data.value=null;
         source.value=null;
         contact.value=null;
@@ -137,7 +138,7 @@ export function useQuotationsWorkspace(props,emit){
                 if(url.value.searchParams.has('mode'))definition.value.pdf_mode=url.value.searchParams.get('mode');
                 if(!saved){
                     const reviewed=source.value.inspection.reviewed_values||{};
-                    for(const key of ['title','event_name','event_date','issue_date','valid_until']){
+                    for(const key of ['title','event_name','event_date','issue_date']){
                         if(reviewed[key])definition.value[key]=reviewed[key];
                     }
                     for(const key of ['package_price','discount','tax_rate']){
@@ -150,7 +151,10 @@ export function useQuotationsWorkspace(props,emit){
             }
         }
         catch(e){
-            if(ticket===generation&&!disposed)error.value=e.message;
+            if(ticket===generation&&!disposed){
+                error.value=e.message;
+                fields.value=e.fields||{};
+            }
         }
         finally{
             if(ticket===generation){
@@ -170,7 +174,7 @@ export function useQuotationsWorkspace(props,emit){
         try{
             let endpoint=id.value||'',method=id.value?'PATCH':'POST';
             let body={
-                definition:definition.value,
+                definition:quotationInput(definition.value),
                 client_id:clientId.value||null,
                 lead_id:leadId.value||null,
                 ...(id.value?{expected_revision:data.value.revision}:{request_key:key})
@@ -178,7 +182,7 @@ export function useQuotationsWorkspace(props,emit){
             if(isTemplates.value){
                 endpoint='templates'+(id.value?'/'+id.value:'');
                 body={
-                    definition:definition.value,
+                    definition:quotationInput(definition.value),
                     name:templateName.value,
                     kind:definition.value.pdf_mode==='mapped'?'pdf':'native',
                     privacy_reviewed:templatePrivacy.value,
@@ -256,7 +260,9 @@ export function useQuotationsWorkspace(props,emit){
             pdfUrl.value=URL.createObjectURL(blob);
         }
         catch(e){
-            error.value=e.message;
+            if (ticket === generation && !disposed) {
+                error.value = e.status === 503 ? 'PDF generation is unavailable. Try again when the studio PDF service is ready.' : e.message;
+            }
         }
         finally{
             saving.value=false;

@@ -7,16 +7,18 @@ use App\Modules\Bookings\Services\ProjectCreation;
 use App\Modules\Finance\Services\PaymentPosting;
 use App\Modules\IdentityAndOrganizations\DTOs\MemberContext;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantContext;
+use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantPrivateFiles;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantProvisioning;
 use App\Modules\Workforce\Services\TaskWrites;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\TenancyPostgresEnvironment;
 
 try {
     $manifest = TenancyPostgresEnvironment::load();
     $input = $argv[1] ?? '';
-    if (! is_file($input) || ! str_starts_with(realpath($input), realpath($manifest['root']).'/') || (fileperms($input) & 0077) !== 0) {
+    if (! is_file($input) || dirname(realpath($input)) !== realpath($manifest['root']) || ! TenantPrivateFiles::isPrivate($input, true)) {
         throw new RuntimeException('Isolated worker input required.');
     }
     $data = json_decode(file_get_contents($input), true, 512, JSON_THROW_ON_ERROR);
@@ -39,6 +41,8 @@ try {
         };
     }
     echo json_encode(['status' => 200, 'id' => $id]);
+} catch (ValidationException $error) {
+    echo json_encode(['status' => $error->status]);
 } catch (HttpException $error) {
     echo json_encode(['status' => $error->getStatusCode()]);
 } catch (Throwable $error) {

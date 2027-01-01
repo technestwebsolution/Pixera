@@ -1,10 +1,39 @@
+import { amountInput } from '../../services/amountInput.js';
+
+export function quotationInput(d) {
+    return {
+        ...d,
+        package_price: amountInput(d.package_price),
+        discount: amountInput(d.discount),
+        tax_rate: amountInput(d.tax_rate),
+        services: d.services.map(row => ({
+            ...row,
+            quantity: amountInput(row.quantity) || null,
+            rate: amountInput(row.rate) || null,
+        })),
+    };
+}
+
+export function quotationSection(key) {
+    switch (key.replace(/^definition\./, '').split('.')[0]) {
+        case 'services': return 'Days and crew';
+        case 'pricing_mode': case 'package_price': case 'discount_mode': case 'discount':
+        case 'tax_mode': case 'tax_rate': case 'payments': return 'Pricing';
+        case 'deliverables': return 'Deliverables';
+        case 'terms': return 'Terms';
+        case 'branding': return 'Cover and About Us';
+        case 'name': case 'privacy_reviewed': case 'financial_reviewed':
+        case 'mappings': case 'pdf_mode': case 'source_document_id': return 'Template preferences';
+        default: return 'Client and event';
+    }
+}
+
 export const blankQuotation = (currency='INR',today=new Date().toISOString().slice(0,10)) => ({
         title:'Quotation',
         currency,
         event_name:'',
         event_date:null,
         issue_date:today,
-        valid_until:null,
         location:'',
         pricing_mode:'package',
         package_price:'0',
@@ -43,7 +72,8 @@ const percent=value=>{
     return p;
 }
 ;
-export function calculateQuotation(d){
+export function calculateQuotation(input){
+    const d = quotationInput(input);
     try{
         const digits=2;
         const lines=d.services.map(row=>round(decimal(d.pricing_mode==='package'&&(row.quantity==null||row.quantity==='')?'1':row.quantity,3,3)*decimal(d.pricing_mode==='package'&&(row.rate==null||row.rate==='')?'0':row.rate,digits),1000n));
@@ -71,7 +101,8 @@ export function calculateQuotation(d){
     }
 }
 export function quotationMoney(minor,currency='INR'){
-    const value=BigInt(String(minor||0));
+    const signed=BigInt(String(minor||0));
+    const value=signed<0n?-signed:signed;
     const digits=2;
     const scale=digits?100n:1n;
     let whole=(value/scale).toString();
@@ -80,7 +111,7 @@ export function quotationMoney(minor,currency='INR'){
         whole=whole.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+tail;
     }
     else whole=whole.replace(/\B(?=(\d{3})+(?!\d))/g,',');
-    return '₹'+whole+(digits?'.'+(value%100n).toString().padStart(2,'0'):'');
+    return (signed<0n?'-₹':'₹')+whole+(digits?'.'+(value%100n).toString().padStart(2,'0'):'');
 }
 export {quotationPath} from './routes.js';
 function integerWords(n){

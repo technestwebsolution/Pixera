@@ -13,7 +13,7 @@ const props = defineProps({ api: Object, agency: Object });
 const filters = reactive({ search: '', date_from: '', date_to: '', actor_user_id: '', event: '' });
 const applied = ref({});
 const page = ref(1);
-const { data, loading, error, load } = useRequestState(async () => ({
+const { data, loading, error, fields, load } = useRequestState(async () => ({
     data: await props.api.agencyAudit({ ...applied.value, page: page.value }, props.agency.id),
 }));
 function apply() {
@@ -32,11 +32,11 @@ watch([applied, page], load, { immediate: true });
     <UiCard><h3>Activity Log</h3>
         <form class="settings-form" @submit.prevent="apply">
             <div class="admin-grid">
-                <TextInput id="audit-search" label="Search event codes" v-model="filters.search" maxlength="100" />
-                <TextInput id="audit-event" label="Exact event code" v-model="filters.event" maxlength="100" />
-                <TextInput id="audit-from" label="From date" type="date" v-model="filters.date_from" />
-                <TextInput id="audit-to" label="To date" type="date" v-model="filters.date_to" />
-                <TextInput id="audit-actor" label="Actor ID" type="number" min="1" v-model="filters.actor_user_id" />
+                <TextInput id="audit-search" label="Search event codes" v-model="filters.search" :error="fields.search?.[0]" maxlength="100" />
+                <TextInput id="audit-event" label="Exact event code" v-model="filters.event" :error="fields.event?.[0]" maxlength="100" />
+                <TextInput id="audit-from" label="From date" type="date" v-model="filters.date_from" :error="fields.date_from?.[0]" />
+                <TextInput id="audit-to" :min="filters.date_from || undefined" label="To date" type="date" v-model="filters.date_to" :error="fields.date_to?.[0]" />
+                <TextInput id="audit-actor" label="Actor ID" type="number" min="1" v-model="filters.actor_user_id" :error="fields.actor_user_id?.[0]" />
             </div>
             <UiButton type="submit" :loading="loading">Apply filters</UiButton>
         </form>

@@ -13,8 +13,8 @@ Route::middleware(['auth:sanctum', AuthenticateSession::class, RequireAgencyCont
     foreach ([['post', '', 'create'], ['post', 'calculate', 'calculate'], ['post', 'imports', 'upload'], ['post', 'documents/{document}/review', 'review'], ['patch', '{quotation}', 'update'], ['post', '{quotation}/transition', 'transition'], ['post', '{quotation}/duplicate', 'duplicate'], ['post', 'templates', 'template-create'], ['patch', 'templates/{template}', 'template-update'], ['post', 'templates/{template}/action', 'template-action']] as [$method,$path,$op]) {
         Route::$method($path, [QuotationController::class, 'write'])->whereUuid(['quotation', 'template', 'document'])->defaults('operation', $op);
     }
-    Route::get('templates/{template}/pdf', [QuotationController::class, 'templatePdf'])->whereUuid('template')->middleware('throttle:20,1');
-    Route::get('{quotation}/pdf', [QuotationController::class, 'pdf'])->whereUuid('quotation')->middleware('throttle:20,1');
+    Route::get('templates/{template}/pdf', [QuotationController::class, 'templatePdf'])->whereUuid('template')->middleware('throttle:20,1,quotation-pdf:');
+    Route::get('{quotation}/pdf', [QuotationController::class, 'pdf'])->whereUuid('quotation')->middleware('throttle:20,1,quotation-pdf:');
     Route::get('documents/{document}/preview', [QuotationController::class, 'document'])->whereUuid('document')->defaults('operation', 'preview')->middleware('throttle:40,1');
     Route::get('documents/{document}/original', [QuotationController::class, 'document'])->whereUuid('document')->defaults('operation', 'original');
 });

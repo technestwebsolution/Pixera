@@ -17,6 +17,6 @@ function choose(event) {
 
 <template>
     <input ref="input" type="file" hidden accept="image/jpeg,image/png,image/webp" @change="choose">
-    <UiButton variant="secondary" :disabled="busy" @click="input.click()">{{ label }}</UiButton>
+    <UiButton variant="secondary" :disabled="busy" @click="input.click()">{{ label }} (Optional)</UiButton>
     <p v-if="error" role="alert" class="field-error">{{ error }}</p>
 </template>

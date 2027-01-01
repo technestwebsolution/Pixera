@@ -24,6 +24,11 @@ final class ClientRequest extends AdministrationRequest
         $this->merge(array_map(fn ($v) => $v === '' ? null : $v, $values));
     }
 
+    public function messages(): array
+    {
+        return ['phone.regex' => 'Enter 6 to 15 digits, optionally starting with +.'];
+    }
+
     public function rules(): array
     {
         $fields = ['name' => ['required', 'string', 'max:150'], 'phone' => ['nullable', 'string', 'max:32', 'regex:/\A\+?[0-9]{6,15}\z/'], 'email' => ['nullable', 'email:rfc', 'max:254'], 'city' => ['nullable', 'string', 'max:120'], 'notes' => ['nullable', 'string', 'max:5000']];
@@ -42,7 +47,7 @@ final class ClientRequest extends AdministrationRequest
             ],
             'update' => array_map(fn ($r) => ['sometimes', ...$r], $fields) + ['expected_revision' => ['required', 'integer', 'min:1'], 'duplicate_reviewed' => ['sometimes', 'boolean']],
             'archive','restore' => ['expected_revision' => ['required', 'integer', 'min:1']],
-            'convert' => ['expected_revision' => ['required', 'integer', 'min:1'], 'client_id' => ['nullable', 'uuid'], 'create_new' => ['sometimes', 'boolean'], 'duplicate_reviewed' => ['sometimes', 'boolean']],
+            'convert' => ['reason' => ['nullable', 'string', 'max:2000'], 'expected_revision' => ['required', 'integer', 'min:1'], 'client_id' => ['nullable', 'uuid'], 'create_new' => ['sometimes', 'boolean'], 'duplicate_reviewed' => ['sometimes', 'boolean']],
             default => ['search' => ['sometimes', 'nullable', 'string', 'max:160'], 'phone' => ['sometimes', 'nullable', 'string', 'max:32'], 'email' => ['sometimes', 'nullable', 'email:rfc', 'max:254'], 'status' => ['sometimes', Rule::in(['active', 'archived', 'all'])], 'sort' => ['sometimes', Rule::in(['newest', 'oldest', 'name'])], 'page' => ['sometimes', 'integer', 'between:1,10000']],
         };
     }

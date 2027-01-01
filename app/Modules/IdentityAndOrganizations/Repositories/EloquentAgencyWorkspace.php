@@ -35,6 +35,40 @@ final class EloquentAgencyWorkspace implements AgencyWorkspace
         return $this->permissionQuery($context)->where('rp.permission_key', $permission)->exists();
     }
 
+    public function isAdministrator(MemberContext $context): bool
+    {
+        $administration = config('identity.administration_enabled') === true;
+        $hasAdminRole = DB::table('agency_memberships as m')
+            ->join('agencies as a', 'a.id', '=', 'm.agency_id')
+            ->when($administration, fn ($q) => $q->join('users as u', 'u.id', '=', 'm.user_id')->where('u.identity_status', 'active')->where('m.onboarding_status', 'ready'))
+            ->join('agency_membership_roles as mr', function ($join): void {
+                $join->on('mr.membership_id', '=', 'm.id')->on('mr.agency_id', '=', 'm.agency_id');
+            })
+            ->join('agency_roles as r', function ($join): void {
+                $join->on('r.id', '=', 'mr.role_id')->on('r.agency_id', '=', 'm.agency_id');
+            })
+            ->where('m.id', $context->membershipReference)
+            ->where('m.user_id', $context->principalReference)
+            ->where('m.agency_id', $context->agencyReference)
+            ->where('m.status', 'active')
+            ->where('a.status', 'active')
+            ->where('r.status', 'active')
+            ->where(function ($q): void {
+                $q->where('r.is_initial_admin', true)->orWhere('r.template_key', 'administrator');
+            })
+            ->exists();
+
+        if ($hasAdminRole) {
+            return ! $administration || $this->allows($context, 'agency.settings.update');
+        }
+
+        if (! $administration) {
+            return false;
+        }
+
+        return array_diff(PermissionCatalog::critical(), $this->capabilities($context)) === [];
+    }
+
     /** Fresh evidence for presentation only; mutation boundaries still authorize independently. */
     public function capabilities(MemberContext $context): array
     {

@@ -63,7 +63,8 @@ test('the lead form marks phone as required and explains empty lead sources',asy
     const {default:Form}=await server.ssrLoadModule('/resources/js/features/leads/components/LeadForm.vue');
     const html=await renderToString(createSSRApp(Form,{fields:{name:['Enter a name.']},options:{profile:{currency:null},currencies:['GBP'],sources:{total:0,data:[]},members:{data:[],last_page:1}},canFollow:true,editableAssignment:true}));
     assert.match(html,/Enter a name/);
-    assert.match(html,/Phone number \(required\)/);
+    assert.match(html,/Phone number \(Required\)/);
+    assert.match(html,/Email address \(Optional\)/);
     assert.match(html,/id="lead-phone"[^>]*required/);
     assert.doesNotMatch(html,/No contact method/);
     assert.doesNotMatch(html,/Select currency/);

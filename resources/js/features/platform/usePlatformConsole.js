@@ -4,7 +4,7 @@ export function usePlatformConsole({api,enabled=false,initialPath='/platform/log
     const path=ref(initialPath),identity=ref(null),data=ref(null),members=ref(null),busy=ref(false),checking=ref(false),error=ref(''),notice=ref(''),fields=ref({}),logoutPending=ref(false);
     let epoch=0,disposed=false;
     function clear(){identity.value=null;data.value=null;members.value=null;}
-    function report(e){error.value=e.message || 'The platform request could not be completed.';fields.value=e.fields||{};if([401,419].includes(e.status)){clear();path.value='/platform/login';onNavigate(path.value);}}
+    function report(e){error.value=e.message || 'Refresh the platform page and try again.';fields.value=e.fields||{};if([401,419].includes(e.status)){clear();path.value='/platform/login';onNavigate(path.value);}}
     async function load(next=path.value,filters={}) {
         const ticket=++epoch;path.value=next;data.value=null;members.value=null;error.value='';fields.value={};onNavigate(next);
         if(!enabled||next==='/platform/login'){checking.value=false;return;}

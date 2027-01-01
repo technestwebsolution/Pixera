@@ -62,6 +62,7 @@ final class TenantMigrations
             4 => ['0004_tasks.php', TableOwnership::TASKS],
             5 => ['0005_gallery_media.php', TableOwnership::MEDIA],
             6 => ['0006_lead_follow_up_time.php', []],
+            7 => ['0007_gallery_lock_theme_and_watermark_font.php', []],
         ] as $version => [$file, $tables]) {
             if (config('tenancy.schema_version') < $version) {
                 break;

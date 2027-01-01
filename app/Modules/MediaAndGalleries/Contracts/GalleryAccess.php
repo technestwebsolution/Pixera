@@ -27,7 +27,8 @@ interface GalleryAccess
      *     full_gallery_enabled: bool,
      *     face_recognition_enabled: bool,
      *     biometric_indexing_authorized: bool,
-     *     expires_at: ?string
+     *     expires_at: ?string,
+     *     theme: array{font: string, color_mode: string, photo_size: string, padding: string, template: string}
      * }|null
      */
     public function authorizedGalleryMetadata(string $agencyId, string $galleryId): ?array;

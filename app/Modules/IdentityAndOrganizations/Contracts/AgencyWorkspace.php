@@ -13,6 +13,8 @@ interface AgencyWorkspace
 
     public function allows(MemberContext $context, string $permission): bool;
 
+    public function isAdministrator(MemberContext $context): bool;
+
     /** @return list<string> Fresh, scoped presentation capabilities; not cached authority. */
     public function capabilities(MemberContext $context): array;
 

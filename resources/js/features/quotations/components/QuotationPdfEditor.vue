@@ -6,6 +6,7 @@ const Mapper=defineAsyncComponent(()=>import('../../../components/ui/UiPdfFieldM
 import {mappingValues} from '../pricing.js';
 const props=defineProps({
         definition:Object,
+        fields:{type:Object,default:()=>({})},
         document:Object,
         api:Object,
         agency:String,
@@ -14,6 +15,12 @@ const props=defineProps({
     });
 const page=ref(1),image=ref(''),error=ref('');
 let generation=0;
+watch(() => props.fields, fields => {
+    const key = Object.keys(fields).find(key => key.startsWith('definition.mappings.'));
+    if (!key) return;
+    const targetPage = props.definition.mappings[Number(key.split('.')[2])]?.page;
+    if (targetPage >= 1 && targetPage <= props.document.page_count) page.value = targetPage;
+}, { immediate: true });
 const properties=computed(()=>['client.name','client.phone','client.email','title','event_date','valid_until','number','package_price','subtotal','discount','tax','total','amount_words','deliverables','terms','custom_text',...props.definition.services.flatMap((r,i)=>['quantity','rate','amount','description'].map(k=>'services.'+i+'.'+k))]);
 watch(()=>[props.document?.id,page.value],async()=>{
         const ticket=++generation;
@@ -55,14 +62,14 @@ onBeforeUnmount(()=>{
         </UiButton>
     </div>
     <UiRequestState :error="error"/>
-    <Mapper v-if="image" v-model="definition.mappings" :page="page" :image="image" :properties="properties" :display-values="mappingValues(definition,contact,number)" :page-width="document?.inspection?.pages?.[page-1]?.width" :source-fields="document?.inspection?.fields?.filter(f=>f.page===page)||[]"/>
+    <Mapper :errors="fields" v-if="image" v-model="definition.mappings" :page="page" :image="image" :properties="properties" :display-values="mappingValues(definition,contact,number)" :page-width="document?.inspection?.pages?.[page-1]?.width" :source-fields="document?.inspection?.fields?.filter(f=>f.page===page)||[]"/>
     <label>
         <input type="checkbox" v-model="definition.privacy_reviewed"/>
-        I reviewed every page, including unmapped text and images, for previous-client information.
+        I reviewed every page, including unmapped text and images, for previous-client information. (Required to issue)
     </label>
     <label>
         <input type="checkbox" v-model="definition.financial_reviewed"/>
-        I reviewed every retained and mapped financial value. Unmapped original amounts may remain visible.
+        I reviewed every retained and mapped financial value. Unmapped original amounts may remain visible. (Required to issue)
     </label>
     <p>
         Overflow prevents PDF generation. Resize regions or enable fit text. Automatic review cannot detect every amount embedded in an image.

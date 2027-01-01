@@ -29,7 +29,7 @@ function created(client) {
 <template>
 <div class="settings-form">
     <TextInput id="quote-title" :error="quoteErrors['definition.title']?.[0]" label="Quotation title" v-model="definition.title" maxlength="180" required/>
-    <ClientPicker v-if="capabilities.includes('clients.view')" :api="api" :agency="agency" :selected-client="contact" :can-create="false" context-message="Select a client or keep the linked lead. Saving a quotation won’t create a client." :model-value="choice" @update:model-value="choice=$event;emit('client',$event.client_id)"/>
+    <ClientPicker :error="quoteErrors.client_id?.[0]" v-if="capabilities.includes('clients.view')" :api="api" :agency="agency" :selected-client="contact" :can-create="false" context-message="Select a client or keep the linked lead. Saving a quotation won’t create a client." :model-value="choice" @update:model-value="choice=$event;emit('client',$event.client_id)"/>
     <p v-if="contact">
         Selected contact:
         {{contact.name}}
@@ -48,9 +48,8 @@ function created(client) {
     <TextInput id="quote-event" :error="quoteErrors['definition.event_name']?.[0]" label="Event name / type" v-model="definition.event_name" maxlength="180"/>
     <div class="client-form-pair">
         <TextInput id="quote-event-date" :error="quoteErrors['definition.event_date']?.[0]" label="Event date" v-model="definition.event_date" type="date"/>
-        <TextInput id="quote-issue-date" :error="quoteErrors['definition.issue_date']?.[0]" label="Issue date" v-model="definition.issue_date" type="date" required/>
+        <TextInput id="quote-issue-date" :max="definition.valid_until || undefined" :error="quoteErrors['definition.issue_date']?.[0] || quoteErrors['definition.valid_until']?.[0]" label="Issue date" v-model="definition.issue_date" type="date" required/>
     </div>
-    <TextInput id="quote-validity" :error="quoteErrors['definition.valid_until']?.[0]" label="Valid until" v-model="definition.valid_until" type="date"/>
     <TextInput id="quote-location" :error="quoteErrors['definition.location']?.[0]" label="Event location" v-model="definition.location" maxlength="250"/>
     <NewClientDrawer v-if="drawer" :api="api" :agency="agency" :lead-id="leadId" :suggestion="clientSuggestion"
         @close="drawer=false" @created="created" />

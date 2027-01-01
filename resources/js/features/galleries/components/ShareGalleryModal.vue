@@ -33,6 +33,7 @@ const dialog = ref(null);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref('');
+const fields = ref({});
 const notice = ref('');
 const copied = ref(false);
 const copiedGrantId = ref('');
@@ -149,6 +150,7 @@ async function generateOrRotateLink(rotate = false) {
     error.value = '';
     notice.value = '';
     copied.value = false;
+    fields.value = {};
     try {
         const payload = {
             subject_label: `${props.gallery.title} guest link`,
@@ -174,6 +176,7 @@ async function generateOrRotateLink(rotate = false) {
         if (issued?.id) rememberShareLink(issued.id, activeShare.value);
         emit('updated');
     } catch (failure) {
+        fields.value = failure?.fields || {};
         error.value = failure?.message || 'Unable to create share link.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
@@ -318,14 +321,14 @@ function handleClose() {
                 <p v-if="activeGrantsCount && !resolvedShareUrl" class="gallery-meta-line">Copy a link when you create it. Pixera can show its status after you leave this page.</p>
                 <p v-if="!modeChoices.length" class="gallery-meta-line">Enable Full Gallery or finish preparing Find My Photos to create a link.</p>
                 <div v-else class="gallery-form-grid">
-                    <UiSelect id="share-mode-select" v-model="options.allowed_mode" label="Guest viewing mode">
+                    <UiSelect id="share-mode-select" v-model="options.allowed_mode" label="Guest viewing mode" required :error="fields.allowed_mode?.[0]">
                         <option v-for="m in modeChoices" :key="m.value" :value="m.value">{{ m.label }}</option>
                     </UiSelect>
                 </div>
 
                 <label v-if="modeChoices.length" class="checkbox-label">
                     <input v-model="options.download_allowed" type="checkbox" />
-                    <span>Allow guests opening this link to download original photos</span>
+                    <span>Allow guests opening this link to download original photos (Optional)</span>
                 </label>
 
                 <div class="admin-actions">

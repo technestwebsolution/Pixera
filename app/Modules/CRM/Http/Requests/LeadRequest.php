@@ -28,6 +28,15 @@ final class LeadRequest extends AdministrationRequest
         $this->merge($values);
     }
 
+    public function messages(): array
+    {
+        return [
+            'phone.regex' => 'Enter 6 to 15 digits, optionally starting with +.',
+            'estimated_value.regex' => 'Enter up to nine digits and two decimal places.',
+            'follow_up_date.required_with' => 'Choose a date for this follow-up time.',
+        ];
+    }
+
     public function rules(): array
     {
         $revision = ['required', 'integer', 'min:1'];
@@ -44,7 +53,7 @@ final class LeadRequest extends AdministrationRequest
         ];
 
         return match ($this->route('operation')) {
-            'create' => $fields + ['request_key' => ['required', 'uuid'], 'follow_up_date' => $date, 'follow_up_time' => ['nullable', 'date_format:H:i']],
+            'create' => $fields + ['request_key' => ['required', 'uuid'], 'follow_up_date' => ['required_with:follow_up_time', ...$date], 'follow_up_time' => ['nullable', 'date_format:H:i']],
             'update' => array_map(fn ($rules) => array_merge(['sometimes'], $rules), $fields) + ['expected_revision' => $revision],
             'stage' => ['stage' => ['required', Rule::in(LeadPermissions::STAGES)], 'reason' => ['nullable', 'string', 'max:2000'], 'expected_revision' => $revision],
             'assignment' => ['assigned_membership_id' => ['present', 'nullable', 'uuid'], 'expected_revision' => $revision],

@@ -11,7 +11,7 @@ import UiPageLink from '../../../components/ui/UiPageLink.vue';
 const props=defineProps({api:Object,agency:String});
 const emit=defineEmits(['navigate']);
 const reviewValues=ref({});
-const doc=ref(null),mode=ref('native'),reviewed=ref(false),busy=ref(false),error=ref(''),page=ref(1),preview=ref('');
+const fields=ref({}),doc=ref(null),mode=ref('native'),reviewed=ref(false),busy=ref(false),error=ref(''),page=ref(1),preview=ref('');
 let disposed=false;
 async function image(){
     try{
@@ -21,7 +21,7 @@ async function image(){
         preview.value=URL.createObjectURL(blob);
     }
     catch(e){
-        error.value=e.message;
+        fields.value=e.fields||{};error.value=e.message;
     }
 }
 async function upload(file){
@@ -39,7 +39,7 @@ async function upload(file){
         await image();
     }
     catch(e){
-        error.value=e.message;
+        fields.value=e.fields||{};error.value=e.message;
     }
     finally{
         busy.value=false;
@@ -53,7 +53,7 @@ async function confirmReview(){
         emit('navigate','/quotations/new?source='+doc.value.id+'&mode='+mode.value);
     }
     catch(e){
-        error.value=e.message;
+        fields.value=e.fields||{};error.value=e.message;
     }
     finally{
         busy.value=false;
@@ -73,7 +73,7 @@ onBeforeUnmount(()=>{
     <p>
         Originals remain private and immutable. Supported local PDFs: up to 10 MB and 30 pages. Encrypted, signed, dynamic XFA and active-content documents are rejected.
     </p>
-    <UiFileUpload label="Choose PDF" accept="application/pdf,.pdf" :disabled="busy" @select="upload"/>
+    <UiFileUpload required :error="fields.file?.[0]" label="Choose PDF" accept="application/pdf,.pdf" :disabled="busy" @select="upload"/>
     <UiRequestState :loading="busy" :error="error"/>
     <template v-if="doc">
         <h3>
@@ -85,7 +85,7 @@ onBeforeUnmount(()=>{
             {{doc.bytes}}
             bytes · Checksum recorded
         </p>
-        <UiSelect id="quotation-import-mode" label="Import mode" v-model="mode">
+        <UiSelect id="quotation-import-mode" required label="Import mode" v-model="mode">
             <option value="native">
                 A · Extract, review and rebuild in Pixera
             </option>
@@ -139,8 +139,8 @@ onBeforeUnmount(()=>{
                     </summary>
                     <div class="settings-form">
                         <template v-for="(value,key) in reviewValues" :key="key">
-                            <UiTextarea v-if="['terms','about','deliverables','payments','services','crew'].includes(key)" :id="'review-'+key" :label="key.replaceAll('_',' ')+' (reviewed text)'" v-model="reviewValues[key]" maxlength="6000"/>
-                            <TextInput v-else :id="'review-'+key" :label="key.replaceAll('_',' ')+' (reviewed text)'" v-model="reviewValues[key]" maxlength="6000"/>
+                            <UiTextarea v-if="['terms','about','deliverables','payments','services','crew'].includes(key)" :id="'review-'+key" :label="key.replaceAll('_',' ')+' (reviewed text)'" v-model="reviewValues[key]" :error="fields['review_values.'+key]?.[0]" maxlength="6000"/>
+                            <TextInput v-else :id="'review-'+key" :label="key.replaceAll('_',' ')+' (reviewed text)'" v-model="reviewValues[key]" :error="fields['review_values.'+key]?.[0]" maxlength="6000"/>
                         </template>
                     </div>
                 </details>
@@ -159,7 +159,7 @@ onBeforeUnmount(()=>{
                 </details>
                 <label>
                     <input type="checkbox" v-model="reviewed"/>
-                    I reviewed the source. I will select the canonical client and correct all structured fields in the editor.
+                    I reviewed the source. I will select the canonical client and correct all structured fields in the editor. (Required)
                 </label>
                 <UiButton :disabled="!reviewed" :loading="busy" @click="confirmReview">
                     Continue to editor

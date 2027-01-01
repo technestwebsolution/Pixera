@@ -9,6 +9,7 @@ use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class ConvertLeadToClient
 {
@@ -53,7 +54,7 @@ final class ConvertLeadToClient
                 abort_if(! empty($input['client_id']) && $input['client_id'] !== $lead->client_id, 409);
 
                 if ($lead->stage !== 'won') {
-                    $this->writes->mutate($actor, $id, 'stage', ['stage' => 'won', 'expected_revision' => $input['expected_revision'], 'reason' => 'Explicit client conversion']);
+                    $this->writes->mutate($actor, $id, 'stage', ['stage' => 'won', 'expected_revision' => $input['expected_revision'], 'reason' => $input['reason'] ?? null]);
                 }
 
                 return $this->records->find($actor, $lead->client_id);
@@ -66,13 +67,15 @@ final class ConvertLeadToClient
                 abort_if($client->archived_at !== null, 422, 'Select an active client.');
                 $clientId = $client->id;
             } else {
-                abort_unless(! empty($input['create_new']), 422, 'Select an existing client or explicitly create one.');
+                if (empty($input['create_new'])) {
+                    throw ValidationException::withMessages(['client_id' => 'Select an existing client or choose to create one before marking this lead Won.']);
+                }
                 abort_unless(mb_strlen($lead->name) <= 150 && mb_strlen($lead->notes ?? '') <= 5000, 422, 'Shorten the name or notes in Clients before converting this lead.');
                 $clientId = $this->clients->create($actor, ['name' => $lead->name, 'phone' => $lead->phone, 'email' => $lead->email, 'notes' => $lead->notes, 'request_key' => (string) Str::uuid(), 'duplicate_reviewed' => $input['duplicate_reviewed'] ?? false]);
             }
             $this->leads->query($actor)->where('id', $id)->update(['client_id' => $clientId]);
             if ($lead->stage !== 'won') {
-                $this->writes->mutate($actor, $id, 'stage', ['stage' => 'won', 'expected_revision' => $lead->revision, 'reason' => 'Explicit client conversion']);
+                $this->writes->mutate($actor, $id, 'stage', ['stage' => 'won', 'expected_revision' => $lead->revision, 'reason' => $input['reason'] ?? null]);
             } else {
                 $this->leads->query($actor)->where('id', $id)->update(['revision' => $lead->revision + 1, 'updated_at' => now('UTC'), 'updated_by' => $actor->principalReference]);
             }

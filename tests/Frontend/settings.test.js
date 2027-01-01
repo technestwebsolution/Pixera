@@ -196,8 +196,9 @@ test('watermark rendering is preview-only, bounded and rejects a missing authori
     const context = { drawImage: (...args) => calls.push(args), save() {}, restore() {}, translate() {}, rotate() {}, fillText: (...args) => calls.push(args) };
     const canvas = { getContext: () => context };
     const image = { naturalWidth: 4000, naturalHeight: 3000 };
-    const input = { mode: 'text', text: 'Synthetic Studio', size_percent: 25, opacity_percent: 40, color: 'white', position: 'center' };
+    const input = { mode: 'text', text: 'Synthetic Studio', font_style: 'serif', size_percent: 25, opacity_percent: 40, color: 'white', position: 'center' };
     renderWatermarkPreview(canvas, image, input);
+    assert.match(context.font, /Georgia/);
     assert.equal(canvas.width, 1600);
     assert.equal(canvas.height, 1200);
     assert.equal(calls.length, 2);

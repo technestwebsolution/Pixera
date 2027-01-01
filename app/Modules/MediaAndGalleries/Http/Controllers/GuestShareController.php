@@ -33,6 +33,7 @@ use App\Modules\MediaAndGalleries\Models\GalleryGrant;
 use App\Modules\MediaAndGalleries\Models\StorageObject;
 use App\Modules\MediaAndGalleries\Repositories\EloquentGalleryAccess;
 use App\Modules\MediaAndGalleries\Services\GalleryBrowseService;
+use App\Modules\MediaAndGalleries\Services\GalleryTheme;
 use App\Modules\MediaAndGalleries\Services\PrivateMediaDeliveryService;
 use App\Modules\MediaAndGalleries\Support\MediaDatabase;
 use Illuminate\Http\JsonResponse;
@@ -193,8 +194,7 @@ final class GuestShareController
             ->where('share_reference', $shareReference)->where('authorization_kind', GalleryAuthorizationKind::Guest->value)
             ->where('lifecycle_generation', $receipt['generation'])->whereNotNull('revoked_at')
             ->whereHas('gallery', fn ($query) => $query->where('agency_id', $receipt['agency'])
-                ->where('lifecycle_generation', $receipt['generation'])->where('status', 'published')
-                ->where(fn ($expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now())))
+                ->where('lifecycle_generation', $receipt['generation'])->where('status', 'published'))
             ->first();
         if (! $grant || $grant->expires_at?->isPast() || ! hash_equals((string) $grant->token_hash, $receipt['digest'])
             || ! Agency::query()->whereKey($receipt['agency'])->where('status', 'active')->exists()) {
@@ -806,6 +806,7 @@ final class GuestShareController
             'studio_name' => $studioName,
             'gallery_title' => (string) $gallery->title,
             'event_date' => $gallery->event_date?->toDateString(),
+            'theme' => GalleryTheme::normalize($gallery->theme ?? null),
             'photo_count' => $photoCount,
             'cover_thumbnail_url' => $coverThumbnailUrl,
             'full_gallery_available' => $fullAvailable,

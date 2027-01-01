@@ -28,7 +28,14 @@ final class QuotationController
         $input = $r->validated();
         $data = match ($r->route('operation')) {
             'summary' => $this->records->summary($a),'show' => $this->view($a, $r->route('quotation')),
-            'options' => ['branding' => app(QuotationBranding::class)->profile($a), 'currencies' => AgencyPreferences::CURRENCIES, 'pdf_available' => app(QuotationPdf::class)->available(), 'google_drive_available' => false, 'receipts_available' => config('payments.enabled') === true],
+            'options' => [
+                'branding' => app(QuotationBranding::class)->profile($a),
+                'currencies' => AgencyPreferences::CURRENCIES,
+                'pdf_available' => app(QuotationPdf::class)->available(),
+                'pdf_import_available' => app(QuotationPdf::class)->importsAvailable(),
+                'google_drive_available' => false,
+                'receipts_available' => config('payments.enabled') === true,
+            ],
             'catalog' => app(QuotationBranding::class)->catalog($a, $input['category'] ?? 'crew_roles', $input['page'] ?? 1),
             'prefill' => app(QuotationContacts::class)->snapshots($a, $input['client_id'] ?? null, $input['lead_id'] ?? null),
             'templates' => $this->templates->listing($a, $input),'template' => $this->templates->find($a, $r->route('template')),
@@ -63,6 +70,12 @@ final class QuotationController
     {
         $a = $r->attributes->get(MemberContext::class);
         $input = $r->validated();
+        if (isset($input['definition'])) {
+            $input['definition']['deliverables'] = array_values(array_filter(
+                $input['definition']['deliverables'],
+                static fn (array $row): bool => filled($row['heading'] ?? null),
+            ));
+        }
         $id = $r->route('quotation');
         $operation = $r->route('operation');
         if ($operation === 'calculate') {

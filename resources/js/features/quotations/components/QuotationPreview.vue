@@ -79,8 +79,7 @@ const money=n=>quotationMoney(n,d.value.currency);
                 <p>
                     Issued
                     {{d.issue_date}}
-                    · Valid until
-                    {{d.valid_until||'Not specified'}}
+                    <template v-if="d.valid_until"> · Valid until {{d.valid_until}}</template>
                 </p>
                 <h2>
                     Services and crew proposals

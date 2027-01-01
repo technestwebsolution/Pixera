@@ -1,5 +1,24 @@
 const positions = ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right', 'repeated-diagonal'];
 
+export const WATERMARK_FONT_STYLES = [
+    { value: 'sans', label: 'Modern Sans' },
+    { value: 'serif', label: 'Classic Serif' },
+    { value: 'bold', label: 'Bold Sans' },
+    { value: 'script', label: 'Signature Script' },
+    { value: 'mono', label: 'Minimal Mono' },
+];
+
+export function resolveWatermarkFont(fontStyle, heightPx) {
+    switch (fontStyle) {
+        case 'serif': return `${heightPx}px Georgia, "Times New Roman", serif`;
+        case 'bold': return `700 ${heightPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        case 'script': return `italic ${heightPx}px "Brush Script MT", "Segoe Script", Georgia, cursive`;
+        case 'mono': return `${heightPx}px "Courier New", ui-monospace, monospace`;
+        case 'sans':
+        default: return `${heightPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    }
+}
+
 export function watermarkMarks(width, height, markWidth, markHeight, position) {
     if (![width, height, markWidth, markHeight].every(value => Number.isFinite(value) && value > 0) || !positions.includes(position)) throw new TypeError('Invalid preview geometry.');
     const margin = Math.min(width, height) * 0.03;
@@ -57,7 +76,7 @@ export function renderWatermarkPreview(canvas, image, preferences, logo = null) 
         context.textBaseline = 'middle';
         const width = canvas.width * preferences.size_percent / 100;
         const height = preferences.mode === 'logo' ? width * logo.naturalHeight / logo.naturalWidth : Math.max(8, width / Math.max(1, [...preferences.text].length) * 1.5);
-        context.font = height + 'px sans-serif';
+        context.font = resolveWatermarkFont(preferences.font_style, height);
         const marks = watermarkMarks(canvas.width, canvas.height, width, height, preferences.position);
         for (const mark of marks) {
             context.save();

@@ -62,14 +62,17 @@ final class PaymentReceipts
         $temporary = $directory.'/'.Str::uuid().'.pdf';
         try {
             $this->pdf->renderHtml(view('payments.receipt', ['receipt' => $data['snapshot']])->render(), $temporary);
-            $this->access->run($actor, 'payments.receipts', function () use ($actor, $data, $relative, $absolute, $temporary): void {
-                $existing = DB::table('finance_payment_documents')->where('agency_id', $actor->agencyReference)->where('payment_id', $data['payment_id'])->where('kind', 'receipt')->exists();
+            $document = $this->access->run($actor, 'payments.receipts', function () use ($actor, $data, $relative, $absolute, $temporary): object {
+                $existing = DB::table('finance_payment_documents')->where('agency_id', $actor->agencyReference)->where('payment_id', $data['payment_id'])->where('kind', 'receipt')->first();
                 if ($existing) {
-                    return;
+                    return $existing;
                 }
                 abort_unless(rename($temporary, $absolute), 503, 'Receipt file could not be finalized.');
                 chmod($absolute, 0600);
-                DB::table('finance_payment_documents')->insert(['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference, 'payment_id' => $data['payment_id'], 'kind' => 'receipt', 'path' => $relative, 'mime' => 'application/pdf', 'size_bytes' => filesize($absolute), 'sha256' => hash_file('sha256', $absolute), 'created_at' => now('UTC')]);
+                $record = ['id' => (string) Str::uuid(), 'agency_id' => $actor->agencyReference, 'payment_id' => $data['payment_id'], 'kind' => 'receipt', 'path' => $relative, 'mime' => 'application/pdf', 'size_bytes' => filesize($absolute), 'sha256' => hash_file('sha256', $absolute), 'created_at' => now('UTC')];
+                DB::table('finance_payment_documents')->insert($record);
+
+                return (object) $record;
             });
         } finally {
             if (is_file($temporary)) {
@@ -77,6 +80,6 @@ final class PaymentReceipts
             }
         }
 
-        return $absolute;
+        return app(PaymentDocuments::class)->verifiedPath($actor, $document);
     }
 }

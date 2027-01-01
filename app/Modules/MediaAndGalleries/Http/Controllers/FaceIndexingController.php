@@ -9,6 +9,7 @@ use App\Modules\FaceRecognition\Contracts\FaceCollectionRepository;
 use App\Modules\FaceRecognition\Contracts\FaceIndexingRepository;
 use App\Modules\FaceRecognition\Services\BiometricApprovalPolicy;
 use App\Modules\FaceRecognition\Services\FaceCollectionManager;
+use App\Modules\IdentityAndOrganizations\Contracts\AgencyWorkspace;
 use App\Modules\IdentityAndOrganizations\Services\RequestMemberContext;
 use App\Modules\MediaAndGalleries\Jobs\ProcessFaceIndexIntentJob;
 use App\Modules\MediaAndGalleries\Models\AgencyStorageConnection;
@@ -44,6 +45,9 @@ final class FaceIndexingController
 
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
+        }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
         }
 
         $enabled = config('face_recognition.enabled') === true;
@@ -153,6 +157,9 @@ final class FaceIndexingController
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
         }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
+        }
 
         if (! $galleryModel->face_recognition_enabled || ! $galleryModel->biometric_indexing_authorized) {
             return response()->json(['message' => 'Face indexing is not authorized for this gallery.', 'code' => 'biometric_unauthorized'], 403);
@@ -240,6 +247,9 @@ final class FaceIndexingController
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
         }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
+        }
 
         $galleryModel->forceFill([
             'face_indexing_paused' => true,
@@ -273,6 +283,9 @@ final class FaceIndexingController
 
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
+        }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
         }
 
         $galleryModel->forceFill([
@@ -312,6 +325,9 @@ final class FaceIndexingController
 
         if ($galleryModel === null) {
             return response()->json(['message' => 'Gallery was not found.'], 404);
+        }
+        if ((bool) ($galleryModel->is_locked ?? false) && ! app(AgencyWorkspace::class)->isAdministrator($actor)) {
+            return response()->json(['message' => 'This gallery is locked. Only an agency administrator can access it.'], 403);
         }
 
         if (! $galleryModel->face_recognition_enabled || ! $galleryModel->biometric_indexing_authorized || $galleryModel->face_indexing_paused) {

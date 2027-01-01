@@ -126,11 +126,16 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         } finally { if (ticket === epoch) busy.value = false; }
     }
     function navigate(path) {
-        if ((workspacePermission(path) || canOpenSettingsPath(path, dashboard.value?.capabilities || [])) && user.value) {
+        const requiredPermission = workspacePermission(path);
+        if ((requiredPermission || canOpenSettingsPath(path, dashboard.value?.capabilities || [])) && user.value) {
             const workspace = dashboard.value;
             const workforcePath = path === '/crew' || path.startsWith('/crew/');
-            const canNavigate = workspace && ((workspace.quotations_enabled === false && workspacePermission(path) === 'quotations.view') || (['projects.view','leads.view','clients.view','quotations.view'].includes(workspacePermission(path)) && workspace.capabilities?.includes(workspacePermission(path))) || canOpenSettingsPath(path, workspace.capabilities || [])
-                || (workforcePath && (workspace.workforce_enabled === false || workspace.capabilities?.includes(routePermissions[path]))));
+            const canNavigate = workspace && (
+                (workspace.quotations_enabled === false && requiredPermission === 'quotations.view')
+                || (requiredPermission && workspace.capabilities?.includes(requiredPermission))
+                || canOpenSettingsPath(path, workspace.capabilities || [])
+                || (workforcePath && (workspace.workforce_enabled === false || workspace.capabilities?.includes(routePermissions[path])))
+            );
             if (canNavigate) {
                 go(path);
                 return;
@@ -141,7 +146,19 @@ export function useIdentitySession({ api, enabled, initialPath = '/', onNavigate
         epoch++; clear(); checking.value = false; busy.value = false; error.value = ''; notice.value = ''; go(path);
     }
     function registered() { navigate('/login'); notice.value = 'Your studio account was created. Verify your email before signing in. Use Verify email to request another link if needed.'; }
+    async function refreshWorkspace() {
+        if (!enabled || !user.value) return;
+        const ticket = epoch;
+        try {
+            const response = await api.me();
+            if (ticket !== epoch || !response.data?.workspace) return;
+            user.value = response.data.user;
+            dashboard.value = { user: response.data.user, ...response.data.workspace };
+        } catch {
+            // Preserve active view on transient refresh failure.
+        }
+    }
     function dispose() { epoch++; }
     return { page, user, dashboard, checking, busy, notice, error, logoutFailed,
-        restore, authenticated, logout, navigate, registered, dispose };
+        restore, authenticated, logout, navigate, registered, refreshWorkspace, dispose };
 }

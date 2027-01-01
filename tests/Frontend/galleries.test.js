@@ -120,3 +120,21 @@ test('in-memory share link cache stores active URLs and clears revoked or expire
     forgetShareLink('grant-1');
     assert.equal(getRememberedShareUrl('grant-1'), '');
 });
+
+test('gallery theme helpers expose 5 fonts, 5 templates, and normalize invalid inputs', async () => {
+    const {
+        GALLERY_THEME_DEFAULTS,
+        GALLERY_THEME_FONTS,
+        GALLERY_TEMPLATES,
+        normalizeGalleryTheme,
+    } = await import('../../resources/js/features/galleries/galleryTheme.js');
+
+    assert.equal(GALLERY_THEME_FONTS.length, 5);
+    assert.equal(GALLERY_TEMPLATES.length, 5);
+    assert.deepEqual(normalizeGalleryTheme(null), GALLERY_THEME_DEFAULTS);
+    assert.deepEqual(
+        normalizeGalleryTheme({ font: 'playfair', color_mode: 'dark', photo_size: 'large', padding: 'large', template: 'central_card' }),
+        { font: 'playfair', color_mode: 'dark', photo_size: 'large', padding: 'large', template: 'central_card' },
+    );
+    assert.deepEqual(normalizeGalleryTheme({ font: 'bogus', template: 'bogus' }), GALLERY_THEME_DEFAULTS);
+});

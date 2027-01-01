@@ -8,6 +8,7 @@
         <meta name="description" content="Pixera — a considered workspace for your photography studio.">
         <meta name="pixera-local-galleries-enabled" content="{{ config('media.local_uploads.enabled') === true ? 'true' : 'false' }}">
         <meta name="pixera-storage-enabled" content="{{ config('media.google_drive.enabled') === true ? 'true' : 'false' }}">
+        <meta name="pixera-pdf-import-enabled" content="{{ config('quotations.enabled') && app(\App\Modules\Finance\Services\QuotationPdf::class)->importsAvailable() ? 'true' : 'false' }}">
         <meta name="pixera-face-recognition-enabled" content="{{ config('face_recognition.enabled') === true ? 'true' : 'false' }}">
         <title>Pixera — Your studio, in focus</title>
         <link rel="icon" href="/favicon.ico" sizes="any">

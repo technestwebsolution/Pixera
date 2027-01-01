@@ -1,20 +1,327 @@
 <script setup>
-import {ref,watch,onBeforeUnmount} from 'vue';
-import UiDrawer from '../../../components/ui/UiDrawer.vue';import UiButton from '../../../components/ui/UiButton.vue';import UiSelect from '../../../components/ui/UiSelect.vue';import TextInput from '../../../components/ui/TextInput.vue';import UiTextarea from '../../../components/ui/UiTextarea.vue';import UiRequestState from '../../../components/ui/UiRequestState.vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { amountInput } from '../../../services/amountInput.js';
+import { localDate } from '../../../services/studioDate.js';
+import UiDrawer from '../../../components/ui/UiDrawer.vue';
+import UiButton from '../../../components/ui/UiButton.vue';
+import UiSelect from '../../../components/ui/UiSelect.vue';
+import TextInput from '../../../components/ui/TextInput.vue';
+import UiTextarea from '../../../components/ui/UiTextarea.vue';
+import UiRequestState from '../../../components/ui/UiRequestState.vue';
 import FinancialEventPicker from './FinancialEventPicker.vue';
-import ClientPicker from '../../clients/components/ClientPicker.vue';import {leadRequestKey} from '../../leads/format.js';import {quotationMoney} from '../../quotations/pricing.js';import {paymentMethods} from '../paymentsPresentation.js';
-const props=defineProps({open:Boolean,eventId:String,clientId:String,api:Object,agency:Object,capabilities:{type:Array,default:()=>[]}});const emit=defineEmits(['close','saved','dirty']);
-const event=ref(''),client=ref({}),account=ref(null),amount=ref(''),date=ref(''),method=ref('cash'),reference=ref(''),notes=ref(''),generate=ref(false),proof=ref(null),allocations=ref({}),error=ref(''),fields=ref({}),saving=ref(false),loading=ref(false),posted=ref(null);
-let initializing=false,key,epoch=0,disposed=false;const can=permission=>props.capabilities.includes('payments.'+permission);
-async function selectEvent(id){const ticket=++epoch;account.value=null;allocations.value={};if(!id)return;loading.value=true;try{const response=await props.api.paymentsRequest('events/'+id,'GET',undefined,props.agency.id);if(ticket!==epoch||disposed)return;account.value=response.data;if(response.data.obligation)client.value={client_id:response.data.obligation.client_id};}catch(e){if(ticket===epoch&&!disposed)error.value=e.message;}finally{if(ticket===epoch)loading.value=false;}}
-watch(()=>props.open,async open=>{if(!open){epoch++;return;}initializing=true;key=leadRequestKey();posted.value=null;error.value='';fields.value={};amount.value='';reference.value='';notes.value='';proof.value=null;method.value='cash';generate.value=can('receipts');date.value=new Intl.DateTimeFormat('en-CA',{timeZone:props.agency.timezone||'UTC'}).format(new Date());client.value={client_id:props.clientId||''};event.value=props.eventId||'';account.value=null;emit('dirty',false);if(event.value)await selectEvent(event.value);initializing=false;},{immediate:true});
-watch(event,id=>{if(props.open&&!initializing)void selectEvent(id);});
-function selectClient(value){client.value=value;event.value='';account.value=null;}
-function close(){if(saving.value)return;if(amount.value&&!posted.value&&!window.confirm('Discard this unposted payment?'))return;emit('dirty',false);emit('close');}
-async function uploadProof(){if(!proof.value||!posted.value)return;const form=new FormData();form.append('file',proof.value);await props.api.paymentsRequest(posted.value+'/proof','POST',form,props.agency.id);}
-async function save(){if(saving.value||!account.value?.obligation||!can('record'))return;saving.value=true;error.value='';fields.value={};
-try{if(!posted.value){const response=await props.api.paymentsRequest('','POST',{client_id:account.value.obligation.client_id,event_id:event.value,amount:amount.value,payment_date:date.value,method:method.value,transaction_reference:reference.value||null,notes:notes.value||null,generate_receipt:generate.value,request_key:key,allocations:Object.entries(allocations.value).filter(([,value])=>value).map(([milestone_id,value])=>({milestone_id,amount:value}))},props.agency.id);if(disposed)return;posted.value=response.data.payment.id;emit('dirty',false);}await uploadProof();emit('saved');emit('close');}
-catch(e){if(!disposed){error.value=(posted.value?'Payment is posted. Only its proof needs retrying. ':'')+e.message;fields.value=e.fields||{};}}finally{saving.value=false;}}
-onBeforeUnmount(()=>{disposed=true;epoch++;});
+import ClientPicker from '../../clients/components/ClientPicker.vue';
+import { leadRequestKey } from '../../leads/format.js';
+import { quotationMoney } from '../../quotations/pricing.js';
+import { paymentMethods } from '../paymentsPresentation.js';
+const props = defineProps({
+    open: Boolean,
+    eventId: String,
+    clientId: String,
+    api: Object,
+    agency: Object,
+    capabilities: { type: Array, default: () => [] },
+});
+const emit = defineEmits(['close', 'saved', 'dirty']);
+const event = ref(''),
+    client = ref({}),
+    account = ref(null),
+    amount = ref(''),
+    date = ref(''),
+    method = ref('cash'),
+    reference = ref(''),
+    notes = ref(''),
+    generate = ref(false),
+    proof = ref(null),
+    allocations = ref({}),
+    error = ref(''),
+    fields = ref({}),
+    saving = ref(false),
+    loading = ref(false),
+    posted = ref(null);
+let key,
+    epoch = 0,
+    disposed = false;
+const can = (permission) => props.capabilities.includes('payments.' + permission);
+const ready = computed(() => {
+    const obligation = account.value?.obligation;
+    return (
+        can('record') &&
+        !loading.value &&
+        obligation?.event_id === event.value &&
+        obligation?.client_id === client.value.client_id &&
+        Number(obligation.pending_minor) > 0
+    );
+});
+
+async function selectEvent(id) {
+    const ticket = ++epoch;
+    event.value = id;
+    account.value = null;
+    allocations.value = {};
+    fields.value = {};
+    error.value = '';
+    loading.value = !!id;
+    if (!id) return;
+    const clientId = client.value.client_id;
+    try {
+        const response = await props.api.paymentsRequest('events/' + id, 'GET', undefined, props.agency.id);
+        if (ticket !== epoch || disposed) return;
+        const obligation = response.data.obligation;
+        if (obligation && clientId && clientId !== obligation.client_id) {
+            fields.value = { event_id: ['Select an Event belonging to this client.'] };
+            return;
+        }
+        account.value = response.data;
+        if (obligation) client.value = { client_id: obligation.client_id };
+    } catch (e) {
+        if (ticket === epoch && !disposed) error.value = e.message;
+    } finally {
+        if (ticket === epoch) loading.value = false;
+    }
+}
+
+watch(
+    () => props.open,
+    (open) => {
+        if (!open) {
+            epoch++;
+            return;
+        }
+        key = leadRequestKey();
+        posted.value = null;
+        amount.value = reference.value = notes.value = '';
+        proof.value = null;
+        method.value = 'cash';
+        generate.value = can('receipts');
+        date.value = localDate(props.agency.timezone);
+        client.value = { client_id: props.clientId || '' };
+        emit('dirty', false);
+        void selectEvent(props.eventId || '');
+    },
+    { immediate: true },
+);
+
+function selectClient(value) {
+    client.value = value;
+    void selectEvent('');
+}
+function close() {
+    if (saving.value) return;
+    if (amount.value && !posted.value && !window.confirm('Discard this unposted payment?')) return;
+    emit('dirty', false);
+    if (posted.value) emit('saved');
+    emit('close');
+}
+const applied = computed(() =>
+    Object.entries(allocations.value)
+        .filter(([, value]) => value)
+        .map(([milestone_id, value]) => ({ milestone_id, amount: amountInput(value) })),
+);
+function allocationError(id) {
+    const index = applied.value.findIndex((row) => row.milestone_id === id);
+    return fields.value['allocations.' + index + '.amount']?.[0];
+}
+async function uploadProof() {
+    if (!proof.value || !posted.value) return;
+    const form = new FormData();
+    form.append('file', proof.value);
+    await props.api.paymentsRequest(posted.value + '/proof', 'POST', form, props.agency.id);
+}
+async function save() {
+    if (saving.value || !ready.value) return;
+    saving.value = true;
+    error.value = '';
+    fields.value = {};
+    try {
+        if (!posted.value) {
+            const response = await props.api.paymentsRequest(
+                '',
+                'POST',
+                {
+                    client_id: account.value.obligation.client_id,
+                    event_id: event.value,
+                    amount: amountInput(amount.value),
+                    payment_date: date.value,
+                    method: method.value,
+                    transaction_reference: reference.value || null,
+                    notes: notes.value || null,
+                    generate_receipt: generate.value,
+                    request_key: key,
+                    allocations: applied.value,
+                },
+                props.agency.id,
+            );
+            if (disposed) return;
+            posted.value = response.data.payment.id;
+            emit('dirty', false);
+        }
+        await uploadProof();
+        emit('saved');
+        emit('close');
+    } catch (e) {
+        if (!disposed) {
+            error.value = (posted.value ? 'Payment is posted. Only its proof needs retrying. ' : '') + e.message;
+            fields.value = e.fields || {};
+        }
+    } finally {
+        saving.value = false;
+    }
+}
+onBeforeUnmount(() => {
+    disposed = true;
+    epoch++;
+});
 </script>
-<template><UiDrawer :open="open" title="Record Payment" :busy="saving" @close="close"><UiRequestState :loading="loading" :error="error"/><ul v-if="Object.keys(fields).length" role="alert"><li v-for="(messages,key) in fields" :key="key">{{messages.join(' ')}}</li></ul><form id="record-payment-form" class="settings-form" @submit.prevent="save" @input="!posted&&emit('dirty',true)"><fieldset :disabled="saving||!!posted"><legend>Client and Event</legend><ClientPicker v-if="capabilities.includes('clients.view')&&!eventId" :api="api" :agency="agency.id" :model-value="client" :can-create="false" context-message="Choose the client whose confirmed Event received this payment." @update:model-value="selectClient"/><FinancialEventPicker v-if="!eventId" v-model="event" :api="api" :agency="agency" :client-id="client.client_id" pending/><p v-else>Event: {{account?.obligation?.event_title||'Selected Event'}}</p><template v-if="account?.obligation"><p>Client: {{account.obligation.client_name}}</p><dl class="leads-overview"><div v-for="[key,label] in [['total_minor','Agreed package'],['received_minor','Previously received'],['pending_minor','Remaining balance']]" :key="key"><dt>{{label}}</dt><dd>{{quotationMoney(account.obligation[key],account.obligation.currency)}}</dd></div></dl><TextInput id="payment-amount" label="Payment amount" v-model="amount" inputmode="decimal" required :error="fields.amount?.[0]"/><TextInput id="payment-date" label="Payment date" type="date" v-model="date" required/><UiSelect id="payment-method" label="Payment method" v-model="method"><option v-for="[value,label] in paymentMethods" :key="value" :value="value">{{label}}</option></UiSelect><TextInput id="payment-reference" label="Transaction reference" v-model="reference" maxlength="191"/><details><summary>Payment milestone allocation</summary><p>Leave all amounts empty to allocate to the earliest dated unpaid milestones, then undated milestones. Explicit allocations must equal the payment.</p><TextInput v-for="row in account.milestones" :key="row.id" :id="'allocate-'+row.id" :label="row.label+' · '+(row.due_date||'No due date')+' · remaining '+quotationMoney(row.pending_minor,account.obligation.currency)" v-model="allocations[row.id]" inputmode="decimal"/></details><UiTextarea id="payment-notes" label="Notes" v-model="notes" maxlength="5000"/><label v-if="can('proofs')" class="field-label">Private payment proof (PDF, JPG or PNG, up to 10 MB)<input type="file" accept="application/pdf,image/jpeg,image/png" @change="proof=$event.target.files[0]||null"/></label><label v-if="can('receipts')"><input type="checkbox" v-model="generate"/> Generate an immutable receipt snapshot</label></template><p v-else-if="!loading">Payments require a confirmed Event with agreed pricing. Draft quotation amounts are not collectible obligations.</p></fieldset><label v-if="posted&&can('proofs')" class="field-label">Replace the unposted proof for retry<input type="file" accept="application/pdf,image/jpeg,image/png" @change="proof=$event.target.files[0]||null"/></label></form><p>Recording a payment acknowledges money already received. Pixera does not charge a bank account or payment provider.</p><template #footer><UiButton variant="secondary" :disabled="saving" @click="close">{{posted?'Close posted payment':'Cancel'}}</UiButton><UiButton form="record-payment-form" type="submit" :loading="saving" :disabled="!account?.obligation">{{posted?'Retry proof upload':'Post payment'}}</UiButton></template></UiDrawer></template>
+<template>
+    <UiDrawer :open="open" title="Record Payment" :busy="saving" @close="close">
+        <UiRequestState :loading="loading" :error="error" />
+        <form id="record-payment-form" class="settings-form" @submit.prevent="save" @input="!posted && emit('dirty', true)">
+            <fieldset v-if="open" :disabled="saving || !!posted">
+                <legend>Client and Event</legend>
+                <ClientPicker
+                    :error="fields.client_id?.[0]"
+                    required
+                    v-if="capabilities.includes('clients.view') && !eventId"
+                    :api="api"
+                    :agency="agency.id"
+                    :model-value="client"
+                    :can-create="false"
+                    context-message="Choose the client whose confirmed Event received this payment."
+                    @update:model-value="selectClient"
+                />
+                <FinancialEventPicker
+                    v-if="!eventId"
+                    :model-value="event"
+                    @update:model-value="selectEvent"
+                    :field-error="fields.event_id?.[0]"
+                    :api="api"
+                    :agency="agency"
+                    :client-id="client.client_id"
+                    pending
+                />
+                <p v-else>Event: {{ account?.obligation?.event_title || 'Selected Event' }}</p>
+                <p v-if="account?.obligation && !ready" role="status">
+                    This Event has no outstanding balance. Choose another unpaid Event.
+                </p>
+                <template v-if="ready">
+                    <p>Client: {{ account.obligation.client_name }}</p>
+                    <dl class="leads-overview">
+                        <div
+                            v-for="[key, label] in [
+                                ['total_minor', 'Agreed package'],
+                                ['received_minor', 'Previously received'],
+                                ['pending_minor', 'Remaining balance'],
+                            ]"
+                            :key="key"
+                        >
+                            <dt>{{ label }}</dt>
+                            <dd>{{ quotationMoney(account.obligation[key], account.obligation.currency) }}</dd>
+                        </div>
+                    </dl>
+                    <TextInput
+                        id="payment-amount"
+                        label="Payment amount"
+                        v-model="amount"
+                        inputmode="decimal"
+                        required
+                        :error="fields.amount?.[0]"
+                    />
+                    <TextInput
+                        id="payment-date"
+                        :max="localDate(agency.timezone)"
+                        :error="fields.payment_date?.[0]"
+                        label="Payment date"
+                        type="date"
+                        v-model="date"
+                        required
+                    />
+                    <UiSelect
+                        id="payment-method"
+                        required
+                        :error="fields.method?.[0]"
+                        label="Payment method"
+                        v-model="method"
+                    >
+                        <option v-for="[value, label] in paymentMethods" :key="value" :value="value">
+                            {{ label }}
+                        </option>
+                    </UiSelect>
+                    <TextInput
+                        id="payment-reference"
+                        :error="fields.transaction_reference?.[0]"
+                        label="Transaction reference"
+                        v-model="reference"
+                        maxlength="191"
+                    />
+                    <details :open="Object.keys(fields).some((key) => key.startsWith('allocations'))">
+                        <summary>Payment milestone allocation (Optional)</summary>
+                        <p v-if="fields.allocations" class="field-error">{{ fields.allocations[0] }}</p>
+                        <p>
+                            Leave all amounts empty to allocate to the earliest dated unpaid milestones, then undated
+                            milestones. Explicit allocations must equal the payment.
+                        </p>
+                        <TextInput
+                            v-for="row in account.milestones"
+                            :key="row.id"
+                            :id="'allocate-' + row.id"
+                            :label="
+                                row.label +
+                                ' · ' +
+                                (row.due_date || 'No due date') +
+                                ' · remaining ' +
+                                quotationMoney(row.pending_minor, account.obligation.currency)
+                            "
+                            v-model="allocations[row.id]"
+                            :error="allocationError(row.id)"
+                            inputmode="decimal"
+                        />
+                    </details>
+                    <UiTextarea
+                        id="payment-notes"
+                        :error="fields.notes?.[0]"
+                        label="Notes"
+                        v-model="notes"
+                        maxlength="5000"
+                    />
+                    <label v-if="can('proofs')" class="field-label">
+                        Private payment proof (PDF, JPG or PNG, up to 10 MB) (Optional)
+                        <input
+                            type="file"
+                            accept="application/pdf,image/jpeg,image/png"
+                            @change="proof = $event.target.files[0] || null"
+                        />
+                    </label>
+                    <label v-if="can('receipts')">
+                        <input type="checkbox" v-model="generate" />
+                        Generate an immutable receipt snapshot (Optional)
+                    </label>
+                </template>
+                <p v-else-if="!loading && !account?.obligation">
+                    Select a confirmed Event with agreed pricing and an unpaid balance. Search only filters the list. Choose
+                    an Event to enter the payment amount.
+                </p>
+            </fieldset>
+            <label v-if="posted && can('proofs')" class="field-label">
+                Replace the unposted proof for retry (Optional)
+                <input
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png"
+                    @change="proof = $event.target.files[0] || null"
+                />
+            </label>
+            <p v-if="fields.file" class="field-error">{{ fields.file[0] }}</p>
+        </form>
+        <p>
+            Recording a payment acknowledges money already received. Pixera does not charge a bank account or payment
+            provider.
+        </p>
+        <template #footer>
+            <UiButton variant="secondary" :disabled="saving" @click="close">
+                {{ posted ? 'Close posted payment' : 'Cancel' }}
+            </UiButton>
+            <UiButton form="record-payment-form" type="submit" :loading="saving" :disabled="!ready">
+                {{ posted ? 'Retry proof upload' : 'Post payment' }}
+            </UiButton>
+        </template>
+    </UiDrawer>
+</template>

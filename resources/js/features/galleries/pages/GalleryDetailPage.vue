@@ -12,6 +12,7 @@ import LoadingIndicator from '../../../components/ui/LoadingIndicator.vue';
 import ListPagination from '../../../components/ui/ListPagination.vue';
 import FaceIndexingProgressCard from '../../administration/components/FaceIndexingProgressCard.vue';
 import GoogleDriveSettingsCard from '../../administration/components/GoogleDriveSettingsCard.vue';
+import GalleryThemePanel from '../components/GalleryThemePanel.vue';
 import LocalPhotoUpload from '../components/LocalPhotoUpload.vue';
 import ShareGalleryModal from '../components/ShareGalleryModal.vue';
 import {
@@ -38,6 +39,7 @@ const emit = defineEmits(['navigate', 'expired']);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
+const settingsErrors = ref({});
 const notice = ref('');
 const activeTab = ref('photos');
 const searchOpen = ref(false);
@@ -68,7 +70,6 @@ const settingsForm = reactive({
     full_gallery_enabled: true,
     face_recognition_enabled: true,
     download_allowed_default: true,
-    expires_at: '',
 });
 
 const assetBlobUrls = reactive({});
@@ -88,12 +89,14 @@ let loadTicket = 0;
 const canView = computed(() => props.capabilities.includes('agency.settings.view'));
 const canManage = computed(() => props.capabilities.includes('agency.settings.update'));
 const canChangeSettings = computed(() => canManage.value && gallery.value?.status !== 'archived');
+const canLockGallery = computed(() => Boolean(gallery.value?.can_lock) && gallery.value?.status !== 'archived');
 const hasDriveCard = computed(() => Boolean(props.storageApi && gallery.value && (gallery.value.drive_originals_required || !gallery.value.local_uploads_enabled)));
 
 const tabs = [
     { id: 'photos', label: 'Photos' },
     { id: 'ai', label: 'AI Search' },
     { id: 'sharing', label: 'Sharing' },
+    { id: 'theme', label: 'Gallery Theme' },
     { id: 'settings', label: 'Settings' },
 ];
 
@@ -123,15 +126,6 @@ const copiedGrantId = ref('');
 const coverUrl = computed(() => assetBlobUrls[gallery.value?.cover?.thumbnail_url] || '');
 
 const activeGrantsCount = computed(() => grants.value.filter(g => g.status === 'active').length);
-
-function toDatetimeLocal(isoString) {
-    if (!isoString) return '';
-    const parsed = new Date(isoString);
-    if (Number.isNaN(parsed.getTime())) return '';
-    const offset = parsed.getTimezoneOffset();
-    const local = new Date(parsed.getTime() - offset * 60000);
-    return local.toISOString().slice(0, 16);
-}
 
 function removeUnusedImages(keep = new Set()) {
     for (const key of Object.keys(assetBlobUrls)) {
@@ -177,7 +171,6 @@ function applySettings(data) {
     settingsForm.full_gallery_enabled = Boolean(data?.full_gallery_enabled);
     settingsForm.face_recognition_enabled = Boolean(data?.face_recognition_enabled);
     settingsForm.download_allowed_default = Boolean(data?.download_allowed_default);
-    settingsForm.expires_at = toDatetimeLocal(data?.expires_at);
 }
 
 async function loadDetail({ refreshSettings = !gallery.value, photosOnly = false } = {}) {
@@ -214,7 +207,7 @@ async function loadDetail({ refreshSettings = !gallery.value, photosOnly = false
                 else if (current.asset_version !== lightboxItem.value.asset_version) void openLightbox(current);
             }
         }
-        void hydrateAssetThumbnails(assets.value, shareModalOpen.value ? gallery.value?.cover : null, signal);
+        void hydrateAssetThumbnails(assets.value, (shareModalOpen.value || activeTab.value === 'theme') ? gallery.value?.cover : null, signal);
     } catch (failure) {
         if (ticket !== loadTicket || signal.aborted) return;
         error.value = failure?.message || 'Unable to load gallery workspace.';
@@ -231,6 +224,7 @@ function schedulePhotoRefresh() {
 
 async function saveSettings() {
     if (!canChangeSettings.value || busy.value) return;
+    settingsErrors.value = {};
     busy.value = true;
     error.value = '';
     notice.value = '';
@@ -243,12 +237,54 @@ async function saveSettings() {
             face_recognition_enabled: Boolean(settingsForm.face_recognition_enabled),
             biometric_indexing_authorized: Boolean(settingsForm.face_recognition_enabled),
             download_allowed_default: Boolean(settingsForm.download_allowed_default),
-            expires_at: settingsForm.expires_at ? new Date(settingsForm.expires_at).toISOString() : null,
         });
         notice.value = 'Gallery settings updated.';
         await loadDetail({ refreshSettings: true });
     } catch (failure) {
+        settingsErrors.value = failure?.fields || {};
         error.value = failure?.message || 'Unable to save gallery settings.';
+        if ([401, 409, 419].includes(failure?.status)) emit('expired');
+    } finally {
+        busy.value = false;
+    }
+}
+
+async function saveTheme(theme) {
+    if (!canChangeSettings.value || busy.value) return;
+    settingsErrors.value = {};
+    busy.value = true;
+    error.value = '';
+    notice.value = '';
+    try {
+        await props.galleryApi.updateGallery(props.galleryId, { theme });
+        notice.value = 'Gallery theme updated.';
+        await loadDetail({ refreshSettings: false });
+    } catch (failure) {
+        settingsErrors.value = failure?.fields || {};
+        error.value = failure?.message || 'Unable to save gallery theme.';
+        if ([401, 409, 419].includes(failure?.status)) emit('expired');
+    } finally {
+        busy.value = false;
+    }
+}
+
+async function toggleLock() {
+    if (!canLockGallery.value || !gallery.value || busy.value) return;
+    busy.value = true;
+    error.value = '';
+    notice.value = '';
+    try {
+        const nextLocked = !gallery.value.is_locked;
+        if (nextLocked) {
+            await props.galleryApi.lockGallery(props.galleryId);
+            notice.value = 'Gallery locked. Only agency admins/owners can access it until unlocked.';
+        } else {
+            await props.galleryApi.unlockGallery(props.galleryId);
+            notice.value = 'Gallery unlocked.';
+        }
+        await loadDetail({ refreshSettings: false });
+    } catch (failure) {
+        error.value = failure?.message || 'Unable to update gallery lock state.';
         if ([401, 409, 419].includes(failure?.status)) emit('expired');
     } finally {
         busy.value = false;
@@ -395,6 +431,7 @@ function assetStatusLabel(item) {
 
 watch(activeTab, tab => {
     if (tab === 'photos') void loadDetail({ photosOnly: true });
+    else if (tab === 'theme' && assetAbort && gallery.value?.cover?.thumbnail_url) void fetchThumbnail(gallery.value.cover.thumbnail_url, assetAbort.signal);
 });
 watch(assetPage, () => void loadDetail({ photosOnly: true }));
 watch(shareModalOpen, open => {
@@ -434,7 +471,10 @@ onBeforeUnmount(() => {
                 </nav>
                 <div class="gallery-reference-title">
                     <div>
-                        <h1>{{ gallery.title }}</h1>
+                        <div class="gallery-title-row">
+                            <h1>{{ gallery.title }}</h1>
+                            <span v-if="gallery.is_locked" class="status-pill"><AppIcon name="lock" />Locked</span>
+                        </div>
                         <p>Manage, organize and share photographs</p>
                     </div>
                     <UiButton v-if="gallery.status !== 'archived'" class="gallery-share-button" aria-label="Share gallery" @click="shareModalOpen = true">
@@ -573,54 +613,81 @@ onBeforeUnmount(() => {
                 </UiCard>
             </section>
 
-            <!-- TAB 4: SETTINGS -->
+            <!-- TAB 4: THEME -->
+            <section id="gallery-panel-theme" v-show="activeTab === 'theme'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-theme">
+                <GalleryThemePanel
+                    v-if="activeTab === 'theme'"
+                    :gallery="gallery"
+                    :cover-url="coverUrl"
+                    :studio-name="agency?.name || 'Pixera Studio'"
+                    :can-edit="canChangeSettings"
+                    :busy="busy"
+                    :errors="settingsErrors"
+                    @save="saveTheme"
+                />
+            </section>
+
+            <!-- TAB 5: SETTINGS -->
             <section id="gallery-panel-settings" v-show="activeTab === 'settings'" class="gallery-reference-panel" role="tabpanel" aria-labelledby="gallery-tab-settings">
                 <UiCard v-if="activeTab === 'settings'" class="gallery-reference-card">
                     <form class="admin-form" @submit.prevent="saveSettings">
-                        <FinancialEventPicker v-if="canManage && eventLinksEnabledForActor && gallery.status !== 'archived'" :api="api" :agency="agency" operational v-model="settingsForm.event_id" />
+                        <FinancialEventPicker v-if="canManage && eventLinksEnabledForActor && gallery.status !== 'archived'" :api="api" :agency="agency" operational v-model="settingsForm.event_id" :field-error="settingsErrors.event_id?.[0]" />
                         <h3>Gallery settings &amp; permissions</h3>
                         <div class="gallery-form-grid">
                             <TextInput
                                 id="detail-gallery-title"
                                 v-model="settingsForm.title"
-                                label="Gallery title"
+                                :error="settingsErrors.title?.[0]"
+                                label="Gallery title" required minlength="2" maxlength="200"
                                 :disabled="!canChangeSettings"
                             />
                             <TextInput
                                 id="detail-gallery-event-date"
                                 v-model="settingsForm.event_date"
+                                :error="settingsErrors.event_date?.[0]"
                                 label="Event date"
                                 type="date"
                                 :disabled="!canChangeSettings"
                             />
-                            <TextInput
-                                id="detail-gallery-expires"
-                                v-model="settingsForm.expires_at"
-                                label="Expires at"
-                                type="datetime-local"
-                                :disabled="!canChangeSettings"
-                            />
+                            <div class="gallery-lock-field">
+                                <span class="field-label">Manual gallery lock</span>
+                                <div class="gallery-lock-box">
+                                    <div class="gallery-lock-copy">
+                                        <strong>{{ gallery.is_locked ? 'Locked (Admin / Owner only)' : 'Unlocked' }}</strong>
+                                        <small>{{ gallery.can_lock ? 'Block all guests and non-admin staff from opening this gallery.' : 'Only agency admins/owners can lock or unlock.' }}</small>
+                                    </div>
+                                    <UiButton
+                                        v-if="gallery.can_lock"
+                                        type="button"
+                                        :variant="gallery.is_locked ? 'primary' : 'secondary'"
+                                        :disabled="!canLockGallery || busy"
+                                        @click="toggleLock"
+                                    >
+                                        <AppIcon name="lock" />{{ gallery.is_locked ? 'Unlock gallery' : 'Lock gallery' }}
+                                    </UiButton>
+                                </div>
+                            </div>
                         </div>
 
                         <fieldset class="pixera-toggle-group">
                             <legend>Access &amp; download behavior</legend>
                             <label class="pixera-switch-row">
                                 <span>
-                                    <strong>Full gallery browsing</strong>
+                                    <strong>Full gallery browsing (Optional)</strong>
                                     <small>Allow guests to browse the entire published album.</small>
                                 </span>
                                 <input v-model="settingsForm.full_gallery_enabled" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>
-                                    <strong>AI selfie search (Find My Photos)</strong>
+                                    <strong>AI selfie search (Find My Photos) (Optional)</strong>
                                     <small>Allow guests to locate their photos using a selfie scan.</small>
                                 </span>
                                 <input v-model="settingsForm.face_recognition_enabled" type="checkbox" :disabled="!canChangeSettings" />
                             </label>
                             <label class="pixera-switch-row">
                                 <span>
-                                    <strong>Original downloads enabled by default</strong>
+                                    <strong>Original downloads enabled by default (Optional)</strong>
                                     <small>Newly created share links inherit this download setting.</small>
                                 </span>
                                 <input v-model="settingsForm.download_allowed_default" type="checkbox" :disabled="!canChangeSettings" />

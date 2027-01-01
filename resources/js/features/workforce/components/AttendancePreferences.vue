@@ -30,8 +30,8 @@ function submit() {
         <form v-if="data" class="workforce-form" @submit.prevent="submit">
             <fieldset :disabled="!editable || saving" class="workforce-form">
                 <div class="workforce-split">
-                    <TextInput id="shift-start" v-model="form.shift_start" type="time" label="Shift start" :error="fields.shift_start?.[0]" />
-                    <TextInput id="shift-end" v-model="form.shift_end" type="time" label="Shift end" :error="fields.shift_end?.[0]" />
+                    <TextInput id="shift-start" :required="!!form.shift_end" v-model="form.shift_start" type="time" label="Shift start" :error="fields.shift_start?.[0]" />
+                    <TextInput id="shift-end" :required="!!form.shift_start" v-model="form.shift_end" type="time" label="Shift end" :error="fields.shift_end?.[0]" />
                 </div>
                 <TextInput id="office-location" v-model="form.office_location" label="Office location" maxlength="200" :error="fields.office_location?.[0]" />
                 <UiButton v-if="editable" :loading="saving" type="submit">Save attendance preferences</UiButton>

@@ -5,11 +5,17 @@
 @if(($q['status']??'draft')==='draft')<div class="draft">DRAFT</div>@endif
 <div class="cover"><p class="brand">{{ $q['branding']['name'] ?? 'Studio' }}</p>@if(!empty($q['branding']['logo']))<img class="logo" src="{{ $q['branding']['logo'] }}" alt="Studio logo">@endif<h1>{{ $d['branding']['cover_title'] ?? $d['title'] }}</h1><p>{{ $d['branding']['greeting'] ?? '' }}</p><p class="note">{{ $d['branding']['intro'] ?? '' }}</p>@if(!empty($q['branding']['cover']))<img src="{{ $q['branding']['cover'] }}" alt="Cover">@endif<p>{{ $q['number'] }} · Revision {{ $q['version'] ?? 0 }}</p><p>{{ $q['client']['name'] ?? $q['lead']['name'] ?? 'Client to be confirmed' }}</p></div>
 @if(!empty($d['branding']['about']))<section class="about"><h2>About us</h2><p class="note">{{ $d['branding']['about'] }}</p></section>@endif
-<h1>{{ $d['title'] }}</h1><p>{{ $q['number'] }} · {{ $d['issue_date'] }} · Valid until {{ $d['valid_until'] ?? 'Not specified' }}</p>
-<h2>Client and event</h2><p>{{ $q['client']['name'] ?? $q['lead']['name'] ?? 'Client to be confirmed' }}<br>{{ $q['client']['phone'] ?? $q['lead']['phone'] ?? '' }} {{ $q['client']['email'] ?? $q['lead']['email'] ?? '' }}</p><p>{{ $d['event_name'] ?? '' }} · {{ $d['event_date'] ?? '' }} · {{ $d['location'] ?? '' }}</p>
+<h1>{{ $d['title'] }}</h1><p>{{ $q['number'] }} · {{ $d['issue_date'] }} @if(!empty($d['valid_until'])) · Valid until {{ $d['valid_until'] }}@endif</p>
+<h2>Client and event</h2><p>{{ $q['client']['name'] ?? $q['lead']['name'] ?? 'Client to be confirmed' }}<br>{{ $q['client']['phone'] ?? $q['lead']['phone'] ?? '' }} {{ $q['client']['email'] ?? $q['lead']['email'] ?? '' }}</p>
+@php($eventDetails = array_filter([$d['event_name'] ?? null, $d['event_date'] ?? null, $d['location'] ?? null], 'filled'))
+@if($eventDetails)<p>{{ implode(' · ', $eventDetails) }}</p>@endif
 <h2>Services and crew proposals</h2><table><thead><tr><th>Service</th><th>Description</th>@if($d['pricing_mode']==='lines')<th>Quantity</th><th class="amount">Rate</th><th class="amount">Amount</th>@endif</tr></thead><tbody>@foreach($d['services'] as $i=>$row)<tr><td>{{ $row['title'] }}<br>{{ $row['date'] ?? '' }}</td><td class="note">{{ $row['description'] ?? '' }}</td>@if($d['pricing_mode']==='lines')<td>{{ $row['quantity'] }}</td><td class="amount">{{ $row['rate'] }}</td><td class="amount">{{ $money($t['line_amounts'][$i]) }}</td>@endif</tr>@endforeach</tbody></table>
 <table class="totals"><tr><th>Subtotal</th><td class="amount">{{ $money($t['subtotal_minor']) }}</td></tr><tr><th>Discount</th><td class="amount">{{ $money($t['discount_minor']) }}</td></tr><tr><th>Tax ({{ $d['tax_mode'] }}, {{ $d['tax_rate'] }}%)</th><td class="amount">{{ $money($t['tax_minor']) }}</td></tr><tr><th>Grand total</th><td class="amount"><strong>{{ $money($t['total_minor']) }}</strong></td></tr></table><p>{{ $t['amount_words'] }}</p>
+@if($d['deliverables'])
 <h2>Deliverables</h2>@foreach($d['deliverables'] as $row)<section class="block"><h3>{{ $row['heading'] }}</h3><p class="note">{{ $row['description'] ?? '' }}</p><p>{{ $row['timeline'] ?? '' }}</p></section>@endforeach
+@endif
+@if($d['terms'])
 <h2>Terms and conditions</h2>@foreach($d['terms'] as $term)<p class="note">{{ $loop->iteration }}. {{ $term }}</p>@endforeach
-<p class="muted">{{ $q['branding']['name'] ?? '' }} · {{ $q['branding']['contact_email'] ?? '' }} · {{ $q['branding']['phone'] ?? '' }}</p><p class="muted">Quotation only. Proposed services are not confirmed bookings.</p>
+@endif
+<p class="muted">{{ implode(' · ', array_filter([$q['branding']['name'] ?? null, $q['branding']['contact_email'] ?? null, $q['branding']['phone'] ?? null], 'filled')) }}</p><p class="muted">Quotation only. Proposed services are not confirmed bookings.</p>
 </body></html>

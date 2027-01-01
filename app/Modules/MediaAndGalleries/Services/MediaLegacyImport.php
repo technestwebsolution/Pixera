@@ -28,8 +28,9 @@ final class MediaLegacyImport
         return $central->transaction(function () use ($central, $agency): array {
             $central->table('agencies')->where('id', $agency)->lockForUpdate()->firstOrFail();
             $tenant = $central->table('tenant_databases')->where('agency_id', $agency)->lockForUpdate()->firstOrFail();
-            if ($tenant->status !== 'ready' || (int) $tenant->schema_version !== 5) {
-                throw new RuntimeException('Media import requires a verified schema-five tenant.');
+            $version = (int) $tenant->schema_version;
+            if ($tenant->status !== 'ready' || $version !== (int) config('tenancy.schema_version') || ! in_array($version, [5, 6, 7], true)) {
+                throw new RuntimeException('Media import requires a ready tenant matching a supported media schema.');
             }
             $database = config('database.connections.'.config('tenancy.central_connection').'.database');
             $source = $this->provisioning->operationalConnection(config('tenancy.provisioning.backup_reference') ?: config('tenancy.provisioning.migrator_reference'), $database);
@@ -70,7 +71,8 @@ final class MediaLegacyImport
 
     private function copyTable(PDO $source, PDO $target, string $table, string $agency, array $existing): array
     {
-        $query = $source->prepare('SELECT row_to_json(t)::text AS row FROM public."'.$table.'" t WHERE agency_id=? ORDER BY row_to_json(t)::text COLLATE "C"');
+        $columns = $table === 'galleries' ? $this->galleryProjection($source, $target, $agency) : '*';
+        $query = $source->prepare('SELECT row_to_json(t)::text AS row FROM (SELECT '.$columns.' FROM public."'.$table.'" WHERE agency_id=?) t ORDER BY row_to_json(t)::text COLLATE "C"');
         $query->execute([$agency]);
         $hash = hash_init('sha256');
         $count = 0;
@@ -88,6 +90,29 @@ final class MediaLegacyImport
         }
 
         return $expected;
+    }
+
+    /** Serialize in tenant column order. Schema five and six cannot represent a lock or a configured theme. */
+    private function galleryProjection(PDO $source, PDO $target, string $agency): string
+    {
+        $sql = "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='galleries' ORDER BY ordinal_position";
+        $origin = $source->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+        $destination = $target->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+        $extra = array_values(array_diff($origin, $destination));
+        if (! $destination || array_diff($destination, $origin) || ($extra && $extra !== ['is_locked', 'theme'])) {
+            throw new RuntimeException('The gallery schemas are incompatible.');
+        }
+        if ($extra) {
+            $unsupported = $source->prepare('SELECT 1 FROM public.galleries WHERE agency_id=? AND (is_locked IS DISTINCT FROM false OR theme IS NOT NULL) LIMIT 1');
+            $unsupported->execute([$agency]);
+            if ($unsupported->fetchColumn() !== false) {
+                throw new RuntimeException('Upgrade the tenant to schema seven before importing locked or themed galleries.');
+            }
+        }
+
+        return implode(', ', array_map(static fn (string $column): string => $column === 'theme'
+            ? 'theme::jsonb AS theme'
+            : '"'.str_replace('"', '""', $column).'"', $destination));
     }
 
     private function indexRoutes(PDO $target, string $agency): void

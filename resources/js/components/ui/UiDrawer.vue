@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import UiButton from './UiButton.vue';
+import { focusFirstError } from './useFieldValidation.js';
 const props = defineProps({ open: Boolean, title: String, busy: Boolean });
 const emit = defineEmits(['close']);
 const dialog = ref(null);
@@ -11,6 +12,9 @@ watch(() => props.open, async open => {
     if (open) { previous = document.activeElement; dialog.value?.showModal(); }
     else { dialog.value?.close(); previous?.focus(); }
 }, { immediate: true });
+watch(() => props.busy, busy => {
+    if (!busy && props.open) focusFirstError(dialog.value);
+}, { flush: 'post' });
 onBeforeUnmount(() => dialog.value?.close());
 </script>
 

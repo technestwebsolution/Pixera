@@ -30,7 +30,7 @@ function edit(row = null) {
 }
 function submit() {
     const row = editing.value;
-    return save(() => api.saveItem(category.value, { ...form, expected_revision: row?.revision ?? 0 }, row?.id), () => edit());
+    return save(() => api.saveItem(category.value, { name: form.name, ...(form.sort_order === '' ? {} : { sort_order: form.sort_order }), expected_revision: row?.revision ?? 0 }, row?.id), () => edit());
 }
 function toggleArchive() {
     const row = confirming.value;
@@ -49,7 +49,7 @@ watch([category, archived, page], () => { if (props.enabled) load(); }, { immedi
                 <UiSelect id="settings-list-category" label="Category" v-model="category" :disabled="saving">
                     <option v-for="kind in masterListCategories" :key="kind" :value="kind">{{ kind.replaceAll('_', ' ') }}</option>
                 </UiSelect>
-                <label><input type="checkbox" v-model="archived" :disabled="saving"> Include archived</label>
+                <label><input type="checkbox" v-model="archived" :disabled="saving"> Include archived (Optional)</label>
             </div>
             <UiRequestState :loading="loading" :error="error" />
             <UiButton v-if="error" variant="secondary" @click="edit(); load()">Reload list</UiButton>

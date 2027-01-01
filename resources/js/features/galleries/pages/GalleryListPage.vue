@@ -262,6 +262,7 @@ onBeforeUnmount(() => {
                             </span>
                             <div class="gallery-cover-badges">
                                 <span class="status-pill status-pill-overlay">{{ item.status }}</span>
+                                <span v-if="item.is_locked" class="status-pill status-pill-overlay">Locked</span>
                                 <span v-if="item.share_summary?.has_active_link" class="status-pill status-pill-overlay">Shared</span>
                             </div>
                         </button>

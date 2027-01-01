@@ -20,6 +20,7 @@ const props=defineProps({
         page:String,
         agency:Object,
         enabled:{type:Boolean,default:true},
+        pdfImportEnabled:Boolean,
         capabilities:{type:Array,default:()=>[]}
     });
 const emit=defineEmits(['navigate','dirty']);
@@ -116,14 +117,14 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
     <UiButton v-if="error&&!isEditor" variant="secondary" @click="load">
         Retry
     </UiButton>
-    <ul v-if="Object.keys(fields).length" class="field-error">
-        <li v-for="(messages,key) in fields" :key="key">
-            {{key}}
-            :
-            {{messages.join(' ')}}
-        </li>
-    </ul>
-    <Import v-if="isImport&&can('import')" :api="api" :agency="agency.id" @navigate="go"/>
+    <template v-if="isImport&&can('import')">
+        <Import v-if="pdfImportEnabled" :api="api" :agency="agency.id" @navigate="go"/>
+        <UiCard v-else>
+            <h2>PDF import unavailable</h2>
+            <p>This server needs the sandboxed PDF worker to inspect uploaded files.</p>
+            <UiButton v-if="can('create')" @click="go('/quotations/new')">Create a quotation</UiButton>
+        </UiCard>
+    </template>
     <Editor v-else-if="isEditor&&!loading&&options" :definition="definition" :totals="totals" :options="options" :contact="contact" :source="source" :number="data?.number" :api="api" :agency="agency" :client-id="clientId" :lead-id="leadId" :capabilities="capabilities" :fields="fields" :template="isTemplates" v-model:template-name="templateName" v-model:template-privacy="templatePrivacy" @dirty="state.setDirty($event)" @client="chooseClient" @navigate="go"/>
     <template v-else-if="isList&&!isImport">
         <template v-if="!isTemplates">
@@ -151,9 +152,9 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             </div>
             <UiCard>
                 <div class="client-filters">
-                    <TextInput id="quotations-search" type="search" label="Search quotations" placeholder="Number, title or client contact" v-model="search" maxlength="160"/>
-                    <TextInput id="quotation-date-from" label="Created from" type="date" :model-value="url.searchParams.get('date_from')||''" @update:model-value="navigate({date_from:$event,page:1})"/>
-                    <TextInput id="quotation-date-to" label="Created until" type="date" :model-value="url.searchParams.get('date_to')||''" @update:model-value="navigate({date_to:$event,page:1})"/>
+                    <TextInput id="quotations-search" :error="fields.search?.[0]" type="search" label="Search quotations" placeholder="Number, title or client contact" v-model="search" maxlength="160"/>
+                    <TextInput id="quotation-date-from" :error="fields.date_from?.[0]" label="Created from" type="date" :model-value="url.searchParams.get('date_from')||''" @update:model-value="navigate({date_from:$event,page:1})"/>
+                    <TextInput id="quotation-date-to" :error="fields.date_to?.[0]" label="Created until" type="date" :model-value="url.searchParams.get('date_to')||''" @update:model-value="navigate({date_to:$event,page:1})"/>
                     <UiButton variant="secondary" @click="navigate({archived:url.searchParams.get('archived')==='1'?'0':'1',page:1})">{{url.searchParams.get('archived')==='1'?'Show current quotations':'View archived drafts'}}</UiButton>
                 </div>
 
@@ -218,9 +219,8 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
                 · Revision
                 {{data.issued_version}}
             </p>
-            <p>
-                Valid until
-                {{data.valid_until||'Not specified'}}
+            <p v-if="data.valid_until">
+                Valid until {{data.valid_until}}
             </p>
             <div class="admin-actions">
                 <UiButton v-if="data.status==='accepted'&&capabilities.includes('projects.convert')" variant="secondary" @click="go('/events?quotation='+id+'&revision='+data.issued_version+'&new=1')">Create / open Event</UiButton>
@@ -339,7 +339,7 @@ const statuses=['all','draft','sent','accepted','declined','expired','cancelled'
             , not a verified client signature.
         </p>
         <label v-if="action?.kind==='send'&&data?.lead_id&&capabilities.includes('leads.change-stage')">
-            <input type="checkbox" v-model="updateLead"/>
+            <input type="checkbox" v-model="updateLead"/> (Optional)
             Explicitly move the linked Lead to Quoted when issuing.
         </label>
         <UiRequestState :error="error"/>

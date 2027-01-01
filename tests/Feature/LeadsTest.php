@@ -54,7 +54,7 @@ test('invalid lead input cannot persist protected fields or malformed money', fu
 })->with([
     [['name' => '']], [['phone' => 'mail@example.test']], [['email' => 'bad']], [['estimated_value' => '-1']],
     [['estimated_value' => '1.234']],
-    [['stage' => 'won']], [['agency_id' => 'foreign']], [['assigned_membership_id' => (string) Str::uuid()]],
+    [['follow_up_time' => '14:30']], [['stage' => 'won']], [['agency_id' => 'foreign']], [['assigned_membership_id' => (string) Str::uuid()]],
     [['source_id' => (string) Str::uuid()]],
 ]);
 
@@ -76,16 +76,16 @@ test('scoped sources preserve history and foreign category substitutions fail', 
     $this->postJson('/api/v1/leads', leadInput(['source_id' => $wrong]))->assertUnprocessable();
 });
 
-test('edits and stage outcomes reject stale revisions and require reasons', function (): void {
+test('edits and stage outcomes reject stale revisions and allow optional reasons', function (): void {
     $lead = createTestLead($this);
     $url = '/api/v1/leads/'.$lead['id'];
     $this->patchJson($url, ['name' => 'Edited', 'expected_revision' => 1])->assertOk()->assertJsonPath('data.lead.revision', 2);
     $this->patchJson($url, ['name' => 'Stale', 'expected_revision' => 1])->assertConflict();
-    $this->patchJson($url.'/stage', ['stage' => 'lost', 'expected_revision' => 2])->assertUnprocessable();
-    $this->patchJson($url.'/stage', ['stage' => 'quoted', 'expected_revision' => 2])->assertOk();
+    $this->patchJson($url.'/stage', ['stage' => 'lost', 'expected_revision' => 2])->assertOk()->assertJsonPath('data.lead.outcome_reason', null);
+    $this->patchJson($url.'/stage', ['stage' => 'quoted', 'expected_revision' => 2])->assertConflict();
     $this->patchJson($url.'/stage', ['stage' => 'won', 'expected_revision' => 3])->assertOk();
-    $this->patchJson($url.'/stage', ['stage' => 'new', 'expected_revision' => 4])->assertUnprocessable();
-    $this->patchJson($url.'/stage', ['stage' => 'new', 'reason' => 'New enquiry', 'expected_revision' => 4])->assertOk();
+    $this->patchJson($url.'/stage', ['stage' => 'new', 'expected_revision' => 4])->assertOk();
+    $this->patchJson($url.'/stage', ['stage' => 'new', 'reason' => 'New enquiry', 'expected_revision' => 4])->assertConflict();
     $this->postJson($url.'/notes', ['message' => '<script>synthetic text</script>', 'expected_revision' => 5])->assertOk()->assertJsonPath('data.lead.revision', 6);
     $this->getJson($url)->assertOk()->assertJsonFragment(['message' => '<script>synthetic text</script>']);
 });
@@ -98,7 +98,25 @@ test('assignment is scoped and requires its own permission', function (): void {
     $this->patchJson($url, ['assigned_membership_id' => null, 'expected_revision' => 2])->assertForbidden();
 });
 
+test('upcoming follow-ups respect the studio day and keep overdue history', function (): void {
+    DB::table('agencies')->where('id', $this->agency)->update(['timezone' => 'Asia/Kolkata']);
+    $this->travelTo(now('UTC')->setDate(2026, 12, 7)->setTime(20, 0));
+    $this->postJson('/api/v1/leads', leadInput(['follow_up_date' => '2026-12-07']))->assertJsonValidationErrors('follow_up_date');
+    $this->assertDatabaseCount('crm_leads', 0);
+    $lead = createTestLead($this);
+    $url = '/api/v1/leads/'.$lead['id'].'/follow-ups';
+    $this->postJson($url, ['due_date' => '2026-12-07', 'expected_revision' => 1])->assertJsonValidationErrors('due_date');
+    $this->postJson($url, ['due_date' => '2026-12-08', 'expected_revision' => 1])->assertOk();
+    $url .= '/'.DB::table('crm_lead_follow_ups')->value('id');
+    $this->travel(1)->day();
+    $this->patchJson($url, ['due_date' => '2026-12-08', 'expected_revision' => 2])->assertJsonValidationErrors('due_date');
+    $this->getJson('/api/v1/leads/follow-ups?follow_status=overdue')->assertJsonPath('data.total', 1);
+    $this->patchJson($url, ['due_date' => '2026-12-10', 'expected_revision' => 2])->assertOk();
+    $this->assertDatabaseHas('crm_lead_follow_ups', ['due_date' => '2026-12-10']);
+});
+
 test('follow-up history preserves completed cancelled and rescheduled records', function (): void {
+    $this->travelTo(now('UTC')->setDate(2026, 12, 6)->setTime(12, 0));
     $lead = createTestLead($this);
     $url = '/api/v1/leads/'.$lead['id'];
     $this->postJson($url.'/follow-ups', ['due_date' => '2026-12-07', 'expected_revision' => 1])->assertOk();
@@ -115,7 +133,7 @@ test('follow-up history preserves completed cancelled and rescheduled records', 
 });
 
 test('archive excludes pipeline and follow-ups and restore retains history', function (): void {
-    $lead = createTestLead($this, ['follow_up_date' => date('Y-m-d')]);
+    $lead = createTestLead($this, ['follow_up_date' => $this->getJson('/api/v1/leads/summary')->json('data.today')]);
     $url = '/api/v1/leads/'.$lead['id'];
     $this->postJson($url.'/archive', ['expected_revision' => 1])->assertOk();
     $this->getJson('/api/v1/leads')->assertOk()->assertJsonPath('data.total', 0);

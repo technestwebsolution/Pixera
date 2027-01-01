@@ -48,6 +48,18 @@ beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-12-09T12:00:00Z'));
     app(ProjectLifecycle::class)->transition($this->actor, $this->event, ['status' => 'confirmed', 'expected_revision' => 1]);
 });
+it('lists eligible Events for the selected client and posts one payment across retries', function () {
+    $url = '/api/v1/payments';
+    $this->getJson($url.'?section=pending&client_id='.$this->client)->assertOk()->assertJsonPath('data.records.data.0.event_id', $this->event);
+    $this->postJson($url, paymentInput($this, ['client_id' => (string) Str::uuid()]))->assertJsonValidationErrors('client_id');
+    $this->postJson($url, paymentInput($this, ['payment_date' => '2030-01-01']))->assertJsonValidationErrors('payment_date');
+    $input = paymentInput($this, ['generate_receipt' => false, 'allocations' => [], 'notes' => null, 'transaction_reference' => null]);
+    $id = $this->postJson($url, $input)->assertCreated()->json('data.payment.id');
+    $this->postJson($url, $input)->assertCreated()->assertJsonPath('data.payment.id', $id);
+    $this->getJson($url.'/events/'.$this->event)->assertJsonPath('data.obligation.received_minor', 2500)
+        ->assertJsonPath('data.obligation.pending_minor', 7500)->assertJsonPath('data.history.total', 1);
+});
+
 function paymentInput($test, array $extra = []): array
 {
     return array_replace(['client_id' => $test->client, 'event_id' => $test->event, 'amount' => '25.00', 'payment_date' => '2026-12-09', 'method' => 'upi', 'request_key' => (string) Str::uuid(), 'generate_receipt' => true], $extra);
@@ -58,7 +70,7 @@ it('posts advance partial and final collections with exact balances and immutabl
     $this->postJson('/api/v1/payments', paymentInput($this, ['amount' => '50.00']))->assertCreated();
     $account = app(PaymentObligations::class)->event($this->actor, $this->event);
     expect($account['obligation']['received_minor'])->toBe(10000)->and($account['obligation']['pending_minor'])->toBe(0)->and($account['obligation']['status'])->toBe('fully_paid');
-    $this->postJson('/api/v1/payments', paymentInput($this, ['amount' => '0.01']))->assertConflict();
+    $this->postJson('/api/v1/payments', paymentInput($this, ['amount' => '0.01']))->assertConflict()->assertJsonValidationErrors('amount');
     $receipt = app(PaymentReceipts::class)->snapshot($this->actor, $first['receipt']['id']);
     expect($receipt['snapshot']['remaining_minor'])->toBe(7500);
     $this->getJson('/api/v1/payments?section=overdue')->assertOk()->assertJsonPath('data.records.total', 0);
@@ -170,14 +182,14 @@ it('does not manufacture financial obligations for a draft or duplicate confirma
 
 it('renders a private receipt PDF from its original immutable snapshot and safely retries rendering', function () {
     if (! app(QuotationPdf::class)->available()) {
-        test()->markTestSkipped('Approved local macOS PDF runtime unavailable.');
+        test()->markTestSkipped('Native receipt rendering tools unavailable.');
     }
 
     Storage::fake('local');
     $data = $this->postJson('/api/v1/payments', paymentInput($this))->assertCreated()->json('data');
     $path = app(PaymentReceipts::class)->download($this->actor, $data['receipt']['id']);
     expect(str_starts_with(file_get_contents($path), '%PDF-'))->toBeTrue();
-    $inspection = app(QuotationPdf::class)->inspect($path);
+    $inspection = app(QuotationPdf::class)->inspectGenerated($path);
     $text = preg_replace('/\s+/', ' ', implode("\n", array_column($inspection['pages'], 'text')));
     expect($text)->toContain('Payment receipt')->toContain('RCP-000001')->toContain('not a GST tax invoice');
     expect(app(PaymentReceipts::class)->download($this->actor, $data['receipt']['id']))->toBe($path);

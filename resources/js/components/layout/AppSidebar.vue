@@ -66,7 +66,7 @@ defineExpose({ collapsed: preferences.collapsed });
         @keydown="trapFocus"
     >
         <header class="studio-sidebar-top">
-            <SidebarBrand :agency-id="agencyId" :name="agencyName" :role="role" :logo-url="logoUrl" :collapsed="compact"/>
+            <SidebarBrand :collapsed="compact" />
             <UiButton
                 variant="icon"
                 class="studio-sidebar-collapse"

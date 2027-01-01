@@ -4,7 +4,7 @@ import { normalizeBrandPreferences } from '../settingsValidation.js';
 import { useSettingsForm } from './useSettingsForm.js';
 
 const brandFields = ['whatsapp_phone', 'instagram_username', 'client_brand_color', 'short_description', 'about_us', 'show_deliverable_deadlines'];
-const watermarkFields = ['mode', 'text', 'position', 'size_percent', 'opacity_percent', 'color'];
+const watermarkFields = ['mode', 'text', 'font_style', 'position', 'size_percent', 'opacity_percent', 'color'];
 const notificationFields = [...notificationTopics, 'quiet_hours_enabled', 'quiet_start', 'quiet_end', 'timezone'];
 
 // No eager requests: the selected page explicitly loads its own form.

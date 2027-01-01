@@ -63,7 +63,7 @@ async function save(confirm=false) {
         savedEvent.value=created.data.id;
         if(confirm)await props.api.projectsRequest(created.data.id+'/lifecycle','POST',{status:'confirmed',expected_revision:1},props.agency.id);
         dirty.value = false; emit('dirty', false); drawer.value = false; await load();
-    } catch (failure) { error.value = failure.message; fields.value = failure.errors || {}; }
+    } catch (failure) { error.value = failure.message; fields.value = failure.fields || {}; }
     finally { saving.value = false; }
 }
 watch(view,()=>{controller?.abort();generation++;rows.value=null;if(!eventRoute(props.page).id)load();});
@@ -111,9 +111,9 @@ onBeforeUnmount(() => { disposed=true;generation++; controller?.abort(); clearTi
             </UiCard>
         </template>
         <UiDrawer class="event-create-drawer" :open="drawer" title="New event" :busy="saving" @close="close">
-            <UiRequestState :error="error||conversionError" /><ul v-if="Object.keys(fields).length" role="alert"><li v-for="(messages,field) in fields" :key="field">{{field}}: {{messages.join(', ')}}</li></ul><UiCard v-if="conversion"><h3>Accepted quotation review</h3><p>{{conversion.snapshot.number}} · Revision {{conversion.snapshot.version}}</p><p>{{conversion.review_required}}</p><p v-for="(service,index) in conversion.snapshot.services" :key="index">{{service.title}} · {{service.date||'Date needs review'}} · {{service.description}}</p></UiCard>
+            <UiRequestState :error="error||conversionError" /><UiCard v-if="conversion"><h3>Accepted quotation review</h3><p>{{conversion.snapshot.number}} · Revision {{conversion.snapshot.version}}</p><p>{{conversion.review_required}}</p><p v-for="(service,index) in conversion.snapshot.services" :key="index">{{service.title}} · {{service.date||'Date needs review'}} · {{service.description}}</p></UiCard>
             <EventForm :can-create-client="canCreateClient(capabilities)" :conversion="!!conversion" v-if="drawer" v-model="draft" :fields="fields" :busy="saving" :roles="options?.crew_roles||[]" :timezone="agency.timezone" @dirty="changed" @submit="save()" @new-client="canCreateClient(capabilities)&&(newClient=true)">
-                <template #client><ClientPicker v-if="capabilities.includes('clients.view')" v-model="client" :api="api" :agency="agency.id" :can-create="false" context-message="Choose a client for this event, or leave it unassigned while preparing the draft." /><p v-else class="muted">Client selection requires Clients view permission. You can save an unassigned draft.</p></template>
+                <template #client><ClientPicker :error="fields.client_id?.[0]" v-if="capabilities.includes('clients.view')" v-model="client" :api="api" :agency="agency.id" :can-create="false" context-message="Choose a client for this event, or leave it unassigned while preparing the draft." /><p v-else class="muted">Client selection requires Clients view permission. You can save an unassigned draft.</p></template>
             </EventForm>
             <template #footer><UiButton v-if="savedEvent" variant="secondary" @click="drawer=false;dirty=false;emit('dirty',false);emit('navigate','/events/'+savedEvent)">Open saved Event</UiButton><UiButton variant="secondary" :disabled="saving" @click="close">Cancel</UiButton><UiButton form="event-form" type="submit" :loading="saving" :disabled="!!savedEvent">Save draft</UiButton><UiButton :disabled="saving||!!savedEvent" @click="save(true)">Save and confirm</UiButton></template>
         </UiDrawer>

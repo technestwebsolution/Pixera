@@ -28,14 +28,14 @@ if (props.enabled) load();
         <UiButton v-if="stale || (error && !loaded)" variant="secondary" @click="load">Reload preferences</UiButton>
         <form v-if="loaded" class="settings-form" @submit.prevent="save">
             <fieldset class="admin-grid" :disabled="saving">
-                <UiSelect v-for="key in topics" :key="key" :id="'notification-' + key" :label="label(key)"
+                <UiSelect v-for="key in topics" :required="key === 'quiet_hours_enabled'" :key="key" :id="'notification-' + key" :label="label(key)"
                     :model-value="draft[key] == null ? '' : draft[key] ? 'yes' : 'no'" @update:model-value="setValue(key, $event)" :error="fields[key]?.[0]">
                     <option value="" :disabled="key === 'quiet_hours_enabled'">Not set</option><option value="yes">On</option><option value="no">Off</option>
                 </UiSelect>
                 <template v-if="draft.quiet_hours_enabled">
-                    <TextInput id="quiet-start" type="time" label="Quiet hours start" v-model="draft.quiet_start" :error="fields.quiet_start?.[0]" />
-                    <TextInput id="quiet-end" type="time" label="Quiet hours end" v-model="draft.quiet_end" :error="fields.quiet_end?.[0]" />
-                    <TextInput id="quiet-zone" label="Timezone (e.g. Asia/Kolkata)" v-model="draft.timezone" :error="fields.timezone?.[0]" />
+                    <TextInput required id="quiet-start" type="time" label="Quiet hours start" v-model="draft.quiet_start" :error="fields.quiet_start?.[0]" />
+                    <TextInput required id="quiet-end" type="time" label="Quiet hours end" v-model="draft.quiet_end" :error="fields.quiet_end?.[0]" />
+                    <TextInput required id="quiet-zone" label="Timezone (e.g. Asia/Kolkata)" v-model="draft.timezone" :error="fields.timezone?.[0]" />
                 </template>
             </fieldset>
             <UiButton type="submit" :loading="saving" :disabled="!dirty || stale || draft.quiet_hours_enabled == null">Save preferences</UiButton>

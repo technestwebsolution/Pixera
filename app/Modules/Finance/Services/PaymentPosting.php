@@ -8,6 +8,7 @@ use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class PaymentPosting
 {
@@ -21,7 +22,9 @@ final class PaymentPosting
                 return $old;
             }
             $obligation = $this->records->obligation($actor, $input['event_id'], true);
-            abort_unless($obligation->client_id === $input['client_id'], 422, 'Select the client belonging to this Event.');
+            if ($obligation->client_id !== $input['client_id']) {
+                throw ValidationException::withMessages(['client_id' => 'Select the client belonging to this Event.']);
+            }
             $amount = $this->amount($input['amount'], $obligation->currency);
             $id = $this->collect($actor, $obligation, $input, $amount, $hash, $input['request_key']);
             $this->assertTimeline($actor, $obligation);
@@ -46,7 +49,9 @@ final class PaymentPosting
             abort_unless($amount > 0 && $amount <= $remaining, 409, 'The adjustment exceeds the unrefunded original amount.');
             abort_if($input['kind'] === 'correction' && $refunded > 0, 409, 'A partially refunded payment cannot be corrected; record a separate authorized adjustment.');
             $date = $this->date($actor, $input['payment_date']);
-            abort_if($date < $original->payment_date, 422, 'An adjustment cannot predate its original collection.');
+            if ($date < $original->payment_date) {
+                throw ValidationException::withMessages(['payment_date' => 'An adjustment cannot predate its original collection.']);
+            }
             $new = (string) Str::uuid();
             $this->insert($actor, $new, $obligation, ['payment_date' => $date, 'method' => $original->method, 'transaction_reference' => $input['transaction_reference'] ?? null, 'notes' => $input['notes'] ?? null, 'reason' => $input['reason']], $amount, $input['kind'] === 'refund' ? 'refund' : 'reversal', $hash, $input['request_key'], $input['request_key'], $id);
             $this->undoAllocations($actor, $original, $new, $amount);
@@ -65,7 +70,9 @@ final class PaymentPosting
     private function collect(MemberContext $actor, object $obligation, array $input, int $amount, string $hash, string $operation, ?string $original = null): string
     {
         $date = $this->date($actor, $input['payment_date']);
-        abort_if($amount > (int) $obligation->amount_minor - $this->records->received($actor, $obligation->id), 409, 'This payment would exceed the remaining Event balance.');
+        if ($amount > (int) $obligation->amount_minor - $this->records->received($actor, $obligation->id)) {
+            throw ValidationException::withMessages(['amount' => 'This payment would exceed the remaining Event balance.'])->status(409);
+        }
         $allocation = $this->allocate($actor, $obligation, $amount, $input['allocations'] ?? []);
         $id = (string) Str::uuid();
         $this->insert($actor, $id, $obligation, $input + ['payment_date' => $date], $amount, 'collection', $hash, $input['request_key'], $operation, $original);
@@ -90,12 +97,18 @@ final class PaymentPosting
             foreach ($input as $allocation) {
                 $row = $rows->get($allocation['milestone_id']);
                 abort_unless($row, 404, 'Milestone not found in this Event.');
-                abort_if(isset($result[$row['id']]), 422, 'Select each milestone once.');
+                if (isset($result[$row['id']])) {
+                    throw ValidationException::withMessages(['allocations' => 'Select each milestone once.']);
+                }
                 $value = $this->amount($allocation['amount'], $obligation->currency);
-                abort_if($value > $row['pending_minor'], 409, 'The allocation exceeds the milestone balance.');
+                if ($value > $row['pending_minor']) {
+                    throw ValidationException::withMessages(['allocations' => 'The allocation exceeds the milestone balance.'])->status(409);
+                }
                 $result[$row['id']] = $value;
             }
-            abort_unless(array_sum($result) === $amount, 422, 'Milestone allocations must equal the payment amount.');
+            if (array_sum($result) !== $amount) {
+                throw ValidationException::withMessages(['allocations' => 'Milestone allocations must equal the payment amount.']);
+            }
         } else {
             foreach ($rows->sortBy(fn ($row) => ($row['due_date'] ?? '9999-12-31').':'.str_pad((string) $row['position'], 5, '0', STR_PAD_LEFT)) as $row) {
                 $value = min($amount, $row['pending_minor']);
@@ -150,21 +163,27 @@ final class PaymentPosting
         $balances = [];
         foreach ($rows as $row) {
             $balances[$row->milestone_id] = ($balances[$row->milestone_id] ?? 0) + (int) $row->movement;
-            abort_unless($balances[$row->milestone_id] >= 0 && $balances[$row->milestone_id] <= (int) $milestones[$row->milestone_id], 409, 'This payment date would create an invalid historical milestone balance.');
+            if (! ($balances[$row->milestone_id] >= 0 && $balances[$row->milestone_id] <= (int) $milestones[$row->milestone_id])) {
+                throw ValidationException::withMessages(['allocations' => 'This payment date would create an invalid historical milestone balance.'])->status(409);
+            }
         }
     }
 
     private function amount(string $amount, string $currency): int
     {
         $value = $this->money->decimal($amount, $currency === 'JPY' ? 0 : 2, 'amount');
-        abort_unless($value > 0 && $value <= 99999999999, 422, 'Enter a positive supported payment amount.');
+        if ($value <= 0 || $value > 99999999999) {
+            throw ValidationException::withMessages(['amount' => 'Enter a positive supported payment amount.']);
+        }
 
         return $value;
     }
 
     private function date(MemberContext $actor, string $date): string
     {
-        abort_if($date > CarbonImmutable::now($this->directory->timezone($actor))->toDateString(), 422, 'Do not record a future collection or refund.');
+        if ($date > CarbonImmutable::now($this->directory->timezone($actor))->toDateString()) {
+            throw ValidationException::withMessages(['payment_date' => 'Do not record a future collection or refund.']);
+        }
 
         return $date;
     }

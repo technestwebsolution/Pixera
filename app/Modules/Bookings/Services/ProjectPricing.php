@@ -13,7 +13,7 @@ final class ProjectPricing
 
     public function snapshot(array $definition): array
     {
-        $data = Validator::make(['definition' => $definition], QuotationDefinition::rules())->validate()['definition'];
+        $data = Validator::make(['definition' => QuotationDefinition::normalize($definition)], QuotationDefinition::rules())->validate()['definition'];
 
         return ['definition' => $data, 'totals' => $this->calculator->calculate($data), 'currency' => $data['currency']];
     }

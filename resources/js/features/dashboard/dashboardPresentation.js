@@ -30,6 +30,7 @@ export function dashboardGreeting(name, timezone = 'UTC', instant = new Date()) 
 
 export function onboardingSteps(studioCreated = false, capabilities = [], bookingsEnabled = false) {
     const canCreateShoot = bookingsEnabled && capabilities.includes('projects.view') && capabilities.includes('projects.create');
+    const canManageGalleries = capabilities.includes('agency.settings.update');
     return [
         {
             key: 'studio', title: 'Create your studio',
@@ -45,12 +46,14 @@ export function onboardingSteps(studioCreated = false, capabilities = [], bookin
         {
             key: 'photos', title: 'Photos of event',
             description: 'Upload and organize photos from your event.',
-            action: 'Upload Photos', state: 'unavailable', icon: 'image',
+            action: 'Upload Photos', path: '/galleries', state: canManageGalleries ? 'available' : 'unavailable', icon: 'image',
+            unavailableLabel: 'Permission required',
         },
         {
             key: 'memories', title: 'Send your client their memories',
             description: 'Share beautiful event memories with your client.',
-            action: 'Create Gallery', state: 'unavailable', icon: 'folder',
+            action: 'Create Gallery', path: '/galleries/create', state: canManageGalleries ? 'available' : 'unavailable', icon: 'folder',
+            unavailableLabel: 'Permission required',
         },
     ];
 }
@@ -67,7 +70,7 @@ export function onboardingProgress(steps) {
 export function quickActions(capabilities = [], { bookingsEnabled = false, clientsEnabled = false } = {}) {
     return [
         { label: 'Add Shoot', icon: 'camera', path: '/events?new=1', permission: 'projects.create', enabled: bookingsEnabled && capabilities.includes('projects.view') },
-        { label: 'Upload Photos', icon: 'upload' },
+        { label: 'Upload Photos', icon: 'upload', path: '/galleries', permission: 'agency.settings.update' },
         { label: 'Add Client', icon: 'people', path: '/clients?new=1', permission: 'clients.create', enabled: clientsEnabled && canCreateClient(capabilities) },
         { label: 'Invite Member', icon: 'mail', path: '/employees/invitations', permission: 'employees.invite' },
         { label: 'Roles & Permissions', icon: 'shield', path: '/roles', permission: 'roles.view' },

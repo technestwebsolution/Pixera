@@ -20,7 +20,7 @@ final class WatermarkPreferencesResource extends JsonResource
     public function toArray(Request $request): array
     {
         return ['revision' => $this->revision ?? 0, 'configured' => $this->resource->exists, 'mode' => $this->mode,
-            'text' => $this->text, 'position' => $this->position, 'size_percent' => $this->size_percent,
+            'text' => $this->text, 'font_style' => $this->font_style ?? 'sans', 'position' => $this->position, 'size_percent' => $this->size_percent,
             'opacity_percent' => $this->opacity_percent, 'color' => $this->color,
             'delivery_enforcement_available' => false, 'guest_output_size_available' => false];
     }

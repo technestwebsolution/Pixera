@@ -11,6 +11,7 @@ use App\Modules\IdentityAndOrganizations\Services\AgencyAudit;
 use App\Modules\IdentityAndOrganizations\Services\Tenancy\TenantDatabase as DB;
 use App\Modules\IdentityAndOrganizations\Services\WorkforceDirectory;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class ProjectCreation
 {
@@ -54,18 +55,32 @@ final class ProjectCreation
                 $values += ['currency' => $snapshot['currency'], 'commercial_snapshot' => json_encode($snapshot)];
             }
             DB::table('booking_projects')->insert($values + ['id' => $id, 'agency_id' => $actor->agencyReference, 'number' => sprintf('PRJ-%d-%04d', $year, $number), 'request_hash' => $hash, 'created_by' => $actor->principalReference, 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);
-            foreach ($data['shoots'] ?? [] as $shoot) {
-                $this->shoots->save($actor, $id, $shoot);
+            foreach ($data['shoots'] ?? [] as $index => $shoot) {
+                $this->saveRow("shoots.{$index}", fn () => $this->shoots->save($actor, $id, $shoot));
             }
             if (! empty($data['internal_notes'])) {
                 $this->content->save($actor, $id, 'notes', ['content' => $data['internal_notes']]);
             }
-            foreach ($data['deliverables'] ?? [] as $deliverable) {
-                $this->content->save($actor, $id, 'deliverables', $deliverable);
+            foreach ($data['deliverables'] ?? [] as $index => $deliverable) {
+                $this->saveRow("deliverables.{$index}", fn () => $this->content->save($actor, $id, 'deliverables', $deliverable));
             }
             $this->audit->record($actor, 'booking.project.created', 'booking_project', $id);
 
             return $id;
         });
+    }
+
+    private function saveRow(string $path, callable $save): void
+    {
+        try {
+            $save();
+        } catch (ValidationException $exception) {
+            $errors = [];
+            foreach ($exception->errors() as $key => $messages) {
+                $errors[$path.'.'.$key] = $messages;
+            }
+
+            throw ValidationException::withMessages($errors)->status($exception->status);
+        }
     }
 }

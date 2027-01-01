@@ -1,4 +1,5 @@
 <script setup>
+import { localDate } from '../../services/studioDate.js';
 import ClientPicker from '../clients/components/ClientPicker.vue';
 import { defineAsyncComponent } from 'vue';
 import UiButton from '../../components/ui/UiButton.vue';
@@ -78,28 +79,28 @@ const { conversion, data, summary, loading, error, fields, saving, options, draw
         </template>
         <UiDrawer :open="drawer" :title="editing ? 'Edit lead' : 'New lead'" :busy="saving" @close="closeForm">
             <UiRequestState :error="error" />
-            <p v-for="(messages, key) in fields" :key="key" class="field-error">{{ messages.join(' ') }}</p>
+
             <template v-if="duplicates"><p>Potential duplicate enquiries exist. Review them before continuing.</p>
                 <ul><li v-for="row in duplicates.rows" :key="row.id">{{ row.name }} · {{ row.event_name || 'Event not specified' }}</li></ul>
                 <UiButton :loading="saving" @click="saveForm(duplicates.input, true)">Create separate enquiry</UiButton>
                 <UiButton variant="secondary" @click="duplicates = null">Review form</UiButton>
             </template>
-            <LeadForm v-if="drawer" :key="editing?.id || createKey" :initial="editing" :options="options" :fields="fields" :busy="saving"
+            <LeadForm v-if="drawer" :key="editing?.id || createKey" :initial="editing" :today="localDate(agency.timezone)" :options="options" :fields="fields" :busy="saving"
                 :editable-assignment="can('assign')" :can-follow="can('follow-ups.manage')" @lookup="lookups" @dirty="dirty" @submit="saveForm" />
             <template #footer><UiButton variant="secondary" :disabled="saving" @click="closeForm">Cancel</UiButton><UiButton type="submit" form="lead-form" :loading="saving">{{ editing ? 'Save lead' : 'Create lead' }}</UiButton></template>
         </UiDrawer>
         <UiDrawer :open="!!action" :title="label(action)" :busy="saving" @close="!saving && (action = null)">
-            <UiRequestState :error="error" /><p v-for="(messages, key) in fields" :key="key" class="field-error">{{ messages.join(' ') }}</p>
+            <UiRequestState :error="error" />
             <form id="lead-action-form" class="settings-form" @submit.prevent="commitAction">
-                <UiSelect v-if="action === 'stage'" id="lead-next-stage" label="Stage" v-model="actionStage"><option v-for="stage in stages" :key="stage" :value="stage">{{ label(stage) }}</option></UiSelect>
-                <ClientPicker v-if="action === 'stage' && actionStage === 'won' && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
+                <UiSelect v-if="action === 'stage'" id="lead-next-stage" required :error="fields.stage?.[0]" label="Stage" v-model="actionStage"><option v-for="stage in stages" :key="stage" :value="stage">{{ label(stage) }}</option></UiSelect>
+                <ClientPicker :duplicate-error="fields.duplicate_reviewed?.[0]" required :error="fields.client_id?.[0]" v-if="action === 'stage' && actionStage === 'won' && !actionLead.client_id && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
                 <div v-if="['schedule','reschedule'].includes(action)" class="admin-grid">
-                    <TextInput id="follow-date" label="Follow-up date" type="date" v-model="actionDate" required />
-                    <TextInput v-if="Object.hasOwn(actionLead, 'follow_time')" id="follow-time" label="Follow-up time" type="time" v-model="actionTime" />
+                    <TextInput id="follow-date" :min="localDate(agency.timezone)" :error="fields.due_date?.[0]" label="Follow-up date" type="date" v-model="actionDate" required />
+                    <TextInput v-if="Object.hasOwn(actionLead, 'follow_time')" id="follow-time" :error="fields.due_time?.[0]" label="Follow-up time" type="time" v-model="actionTime" />
                 </div>
-                <ClientPicker v-if="action === 'convert' && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
+                <ClientPicker :duplicate-error="fields.duplicate_reviewed?.[0]" required :error="fields.client_id?.[0]" v-if="action === 'convert' && capabilities.includes('clients.view')" v-model="conversion" :api="api" :agency="agency.id" :lead="actionLead" :can-create="capabilities.includes('clients.create')" />
                 <UiTextarea v-if="['stage','note','complete','cancel'].includes(action)" id="lead-action-message" :label="action === 'note' ? 'Note' : 'Reason / completion notes'" v-model="actionReason"
-                    :required="action === 'note' || (action === 'stage' && (actionStage === 'lost' || ['won','lost'].includes(actionLead?.stage)))" :maxlength="action === 'note' ? 10000 : 2000" />
+                    :required="action === 'note'" :error="fields[action === 'note' ? 'message' : action === 'stage' ? 'reason' : 'completion_note']?.[0]" :maxlength="action === 'note' ? 10000 : 2000" />
                 <p v-if="['archive','restore','convert'].includes(action)">Confirm {{ action === 'convert' ? 'client conversion' : action }} for {{ actionLead?.name }}?</p>
                 <p v-if="action === 'stage' && ['won','lost'].includes(actionStage)">Confirm marking this lead {{ label(actionStage) }}. Downstream records are created through their owning workflows.</p>
             </form>

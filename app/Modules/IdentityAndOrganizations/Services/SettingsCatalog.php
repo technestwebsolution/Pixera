@@ -11,4 +11,6 @@ final class SettingsCatalog
     public const NOTIFICATION_TOPICS = ['enquiries', 'messages', 'tasks', 'shoot_reminders', 'meeting_reminders', 'deliverables', 'payments_due', 'leave_expenses', 'partners', 'subscription_expiry'];
 
     public const WATERMARK_POSITIONS = ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right', 'repeated-diagonal'];
+
+    public const WATERMARK_FONT_STYLES = ['sans', 'serif', 'bold', 'script', 'mono'];
 }

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { expenseInput } from '../../resources/js/features/cashbook/expenseInput.js';
 import assert from 'node:assert/strict';
 import {createSSRApp} from 'vue';
 import {renderToString} from '@vue/server-renderer';
@@ -7,6 +8,18 @@ import vue from '@vitejs/plugin-vue';
 import {visibleStudioNavigation,isStudioRouteActive} from '../../resources/js/components/layout/studioNavigation.js';
 import {workspacePath} from '../../resources/js/features/administration/administration.js';
 import {createIdentityApi} from '../../resources/js/services/identityApi.js';
+
+test('posting expenses omits currency and preserves grouped decimal precision and optional links', () => {
+    const draft = { request_key: 'retry-key', event_id: '', payee: 'Cab', amount: '1,20,000.05',
+        expense_date: '2026-12-09', method: 'card', category: 'travel', notes: '', currency: 'INR' };
+    const body = expenseInput(draft);
+    assert.equal(Object.hasOwn(body, 'currency'), false);
+    assert.equal(body.amount, '120000.05');
+    assert.equal(body.event_id, null);
+    assert.equal(body.notes, null);
+    assert.equal(expenseInput({ ...draft, event_id: 'event' }).event_id, 'event');
+    assert.equal(expenseInput({ ...draft, amount: '1,2,3' }).amount, '1,2,3');
+});
 
 test('Cash Book sidebar and direct route require their capability',()=>{
  const link=visibleStudioNavigation(['cashbook.view']).flatMap(g=>g.items).find(i=>i.label==='Cash Book');

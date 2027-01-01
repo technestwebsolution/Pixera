@@ -108,13 +108,21 @@ test('shared buttons expose supported variants and loading or disabled semantics
 
 test('shared fields bind accessible labels and server validation feedback', async () => {
     const html = await render('components/ui/TextInput.vue', {
-        id: 'studio-name', label: 'Studio name', modelValue: 'Synthetic studio', error: 'Enter a valid name.',
+        id: 'studio-name', label: 'Studio name', required: true, modelValue: 'Synthetic studio', error: 'Enter a valid name.',
     });
 
-    assert.match(html, /<label for="studio-name">Studio name<\/label>/);
+    assert.match(html, /<label for="studio-name">Studio name \(Required\)<\/label>/);
     assert.match(html, /value="Synthetic studio"/);
     assert.match(html, /aria-invalid="true" aria-describedby="studio-name-error"/);
     assert.match(html, /id="studio-name-error" class="field-error" role="alert">Enter a valid name/);
+});
+
+test('shared optional selectors and text areas identify empty values without errors', async () => {
+    for (const component of ['UiSelect', 'UiTextarea']) {
+        const html = await render('components/ui/' + component + '.vue', { id: 'details', label: 'Details', modelValue: '' });
+        assert.match(html, /<label for="details">Details \(Optional\)<\/label>/);
+        assert.doesNotMatch(html, /aria-invalid="true"|\srequired[\s>]/);
+    }
 });
 
 test('pagination shows counts without redundant navigation and keeps earlier pages reachable', async () => {

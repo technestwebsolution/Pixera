@@ -128,8 +128,34 @@ test('quiet hours require explicit valid times and timezone without suppressing 
 test('watermark preferences persist without touching originals or claiming delivery enforcement', function () {
     $this->patchJson('/api/v1/settings/watermark', ['expected_revision' => 0, 'mode' => 'text', 'text' => 'Synthetic Studio',
         'position' => 'repeated-diagonal', 'size_percent' => 25, 'opacity_percent' => 40, 'color' => 'white'])
-        ->assertOk()->assertJsonPath('data.revision', 1)->assertJsonPath('data.delivery_enforcement_available', false);
-    $this->getJson('/api/v1/settings/watermark')->assertOk()->assertJsonPath('data.text', 'Synthetic Studio');
+        ->assertOk()->assertJsonPath('data.revision', 1)->assertJsonPath('data.font_style', 'sans')
+        ->assertJsonPath('data.delivery_enforcement_available', false);
+    $this->getJson('/api/v1/settings/watermark')->assertOk()->assertJsonPath('data.text', 'Synthetic Studio')
+        ->assertJsonPath('data.font_style', 'sans');
+
+    foreach (['sans', 'serif', 'bold', 'script', 'mono'] as $index => $fontStyle) {
+        $this->patchJson('/api/v1/settings/watermark', [
+            'expected_revision' => $index + 1,
+            'mode' => 'text',
+            'text' => 'Synthetic Studio',
+            'font_style' => $fontStyle,
+            'position' => 'center',
+            'size_percent' => 30,
+            'opacity_percent' => 60,
+            'color' => 'dark',
+        ])->assertOk()->assertJsonPath('data.font_style', $fontStyle);
+    }
+
+    $this->patchJson('/api/v1/settings/watermark', [
+        'expected_revision' => 6,
+        'mode' => 'text',
+        'text' => 'Synthetic Studio',
+        'font_style' => 'unsupported-font',
+        'position' => 'center',
+        'size_percent' => 30,
+        'opacity_percent' => 60,
+        'color' => 'dark',
+    ])->assertUnprocessable()->assertJsonValidationErrors('font_style');
 });
 
 test('logo watermark requires a current authorized private logo', function () {

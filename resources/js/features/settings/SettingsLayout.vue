@@ -5,7 +5,7 @@ import SettingsNavigation from './components/SettingsNavigation.vue';
 import SettingsAvailability from './pages/SettingsAvailability.vue';
 
 const props = defineProps({ page: String, api: Object, agency: Object, capabilities: Array, enabled: Boolean, attendancePreferences: Boolean, storageApi: Object });
-const emit = defineEmits(['navigate', 'dirty']);
+const emit = defineEmits(['navigate', 'dirty', 'refresh']);
 const pages = {
     studio: defineAsyncComponent(() => import('./pages/StudioSettings.vue')),
     people: defineAsyncComponent(() => import('./pages/PeopleSettings.vue')),
@@ -28,7 +28,7 @@ const GoogleDriveSettings = defineAsyncComponent(() => import('../administration
             <component v-else-if="tab && navigation.find(item => item.key === tab.key)?.visible"
                 :is="pages[tab.key] || SettingsAvailability" :key="tab.key" :tab="tab" :api="api" :agency="agency"
                 :capabilities="capabilities" :enabled="enabled" :attendance-preferences="attendancePreferences"
-                @navigate="emit('navigate', $event)" @dirty="emit('dirty', $event)" />
+                @navigate="emit('navigate', $event)" @dirty="emit('dirty', $event)" @refresh="emit('refresh')" />
         </div>
     </section>
 </template>

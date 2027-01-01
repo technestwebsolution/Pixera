@@ -22,6 +22,7 @@ final class GalleryLifecycle
             $this->directory->profile($actor, true);
             abort_unless($this->workspace->allows($actor, 'agency.settings.update'), 403);
             $gallery = Gallery::query()->where('agency_id', $actor->agencyReference)->where('id', $id)->lockForUpdate()->firstOrFail();
+            abort_if((bool) ($gallery->is_locked ?? false) && ! $this->workspace->isAdministrator($actor), 403, 'This gallery is locked. Only an agency administrator can access it.');
             abort_unless((int) $gallery->lifecycle_generation === $generation, 409, 'This gallery changed. Reload before saving.');
             abort_unless($restore ? $gallery->status === 'archived' : in_array($gallery->status, ['draft', 'published'], true), 409);
             $gallery->forceFill(['status' => $restore ? 'draft' : 'archived', 'lifecycle_generation' => $generation + 1])->save();

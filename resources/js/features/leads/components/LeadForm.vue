@@ -5,7 +5,7 @@ import UiSelect from '../../../components/ui/UiSelect.vue';
 import UiTextarea from '../../../components/ui/UiTextarea.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 
-const props = defineProps({ initial: Object, options: Object, fields: Object, busy: Boolean, editableAssignment: Boolean, canFollow: Boolean });
+const props = defineProps({ today: String, initial: Object, options: Object, fields: Object, busy: Boolean, editableAssignment: Boolean, canFollow: Boolean });
 const emit = defineEmits(['submit', 'dirty', 'lookup']);
 const keys = ['name', 'phone', 'email', 'event_name', 'event_date', 'estimated_value', 'source_id', 'assigned_membership_id', 'notes', 'follow_up_date', 'follow_up_time'];
 const form = reactive(Object.fromEntries(keys.map(key => [key, props.initial?.[key] ?? ''])));
@@ -27,7 +27,7 @@ function submit() {
             <h3>Contact information</h3>
             <TextInput id="lead-name" label="Full name" v-model="form.name" required maxlength="160" :error="fields?.name?.[0]" />
             <div class="admin-grid">
-                <TextInput id="lead-phone" label="Phone number (required)" type="tel" v-model="form.phone" maxlength="32" required :error="fields?.phone?.[0]" />
+                <TextInput id="lead-phone" label="Phone number" type="tel" v-model="form.phone" maxlength="32" required :error="fields?.phone?.[0]" />
                 <TextInput id="lead-email" label="Email address" type="email" v-model="form.email" maxlength="254" :error="fields?.email?.[0]" />
             </div>
             <h3>Event information</h3>
@@ -44,7 +44,7 @@ function submit() {
             <p v-if="!options?.sources?.total" class="field-hint">No active lead sources. Manage them in Settings → Lists.</p>
             <h3 v-if="(!initial?.id && canFollow) || editableAssignment">Follow-up and assignment</h3>
             <div v-if="!initial?.id && canFollow" class="admin-grid">
-                <TextInput id="lead-follow" label="Next follow-up date" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
+                <TextInput id="lead-follow" :min="today" label="Next follow-up date" type="date" v-model="form.follow_up_date" :error="fields?.follow_up_date?.[0]" />
                 <TextInput v-if="options?.follow_up_time_enabled" id="lead-follow-time" label="Follow-up time" type="time"
                     v-model="form.follow_up_time" :disabled="!form.follow_up_date" :error="fields?.follow_up_time?.[0]" />
             </div>

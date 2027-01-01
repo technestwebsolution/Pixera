@@ -44,6 +44,7 @@ final class QuotationDocuments
     public function upload(MemberContext $actor, UploadedFile $file): array
     {
         $this->access->authorize($actor, 'quotations.import');
+        abort_unless($this->pdf->importsAvailable(), 503, 'Sandboxed PDF import is unavailable.');
         $id = (string) Str::uuid();
         $path = $this->pdf->directory($actor->agencyReference).'/'.$id.'.pdf';
         abort_unless(str_starts_with(file_get_contents($file->getRealPath(), false, null, 0, 8), '%PDF-'), 422, 'Upload a PDF document.');
@@ -114,7 +115,7 @@ final class QuotationDocuments
         $d = $snapshot['definition'];
         try {
             if ($d['pdf_mode'] === 'native') {
-                $this->pdf->native($snapshot, $path);
+                $inspection = $this->pdf->native($snapshot, $path);
             } else {
                 $source = $this->find($actor, $d['source_document_id']);
                 $this->access->authorize($actor, 'quotations.import');
@@ -124,8 +125,8 @@ final class QuotationDocuments
                 } else {
                     $this->pdf->mapped($this->path($source), $this->mappedFields($snapshot, json_decode($source->inspection, true)), $path, ($snapshot['status'] ?? 'draft') === 'draft');
                 }
+                $inspection = $this->pdf->inspect($path);
             }
-            $inspection = $this->pdf->inspect($path);
             $this->access->authorize($actor, 'quotations.pdf');
             $row = $this->record($actor, $id, $path, $snapshot['number'].'-r'.($snapshot['version'] ?? 0).'.pdf', 'generated', $inspection);
             $this->access->audit($actor, 'pdf_generated', $snapshot['id']);
