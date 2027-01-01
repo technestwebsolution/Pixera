@@ -258,6 +258,7 @@ jobs:
           set -euo pipefail
           umask 077
           sha="$1"
+          export CUTOVER_SHA="$sha"
           incoming="$2"
           test "$incoming" = "$HOME/${incoming##*/}"
           [[ "${incoming##*/}" =~ ^\.pixera-ssh-incoming\.[A-Za-z0-9]+$ ]]
@@ -391,9 +392,6 @@ jobs:
           if (!in_array($env['PIXERA_PROVISIONING_WORKER'] ?? 'false', ['false', ''], true)) {
               throw new RuntimeException('Provisioning must be disabled in web ENV.');
           }
-          if ((int)($old['PIXERA_TENANT_SCHEMA_VERSION'] ?? 1) !== (int)($env['PIXERA_TENANT_SCHEMA_VERSION'] ?? 1)) {
-              throw new RuntimeException('Tenant schema version changes require separate approval.');
-          }
           $smtpExpected = [
               'MAIL_MAILER'=>'smtp', 'MAIL_SCHEME'=>'smtps', 'MAIL_REQUIRE_TLS'=>'true',
               'MAIL_URL'=>'', 'PIXERA_IDENTITY_RUNTIME_ENABLED'=>'true',
@@ -430,10 +428,20 @@ jobs:
           if (!$row || $row['db'] !== 'pixera_db' || $row['usr'] !== 'pixera_user' || (int)$row['privileged'] !== 0) { throw new RuntimeException('Unexpected DB identity or privileged role.'); }
           // Tenant database upgrades must be reviewed separately; do not infer registry membership from DB names.
           $registryExists = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='tenant_databases'")->fetchColumn() > 0;
-          if ($registryExists && (int) $pdo->query('SELECT COUNT(*) FROM public.tenant_databases')->fetchColumn() > 0) {
-              if (($old['PIXERA_TENANT_SCHEMA_VERSION'] ?? '') !== ($env['PIXERA_TENANT_SCHEMA_VERSION'] ?? '')) {
-                  throw new RuntimeException('Tenant schema version change requires a separate reviewed tenant migration and backup plan.');
-              }
+          $hasTenants = $registryExists && (int) $pdo->query('SELECT COUNT(*) FROM public.tenant_databases')->fetchColumn() > 0;
+          $oldVersion = $old['PIXERA_TENANT_SCHEMA_VERSION'] ?? '';
+          $approved = false;
+          if ($oldVersion === '') {
+              $approval = '/etc/pixera-production-worker/cutover-sha';
+              $directory = dirname($approval);
+              $approved = ! is_link($directory) && ! is_link($approval) && is_file($approval) && is_dir($directory)
+                  && fileowner($directory) === 0 && (fileperms($directory) & 07777) === 0755
+                  && fileowner($approval) === 0 && (fileperms($approval) & 07777) === 0644
+                  && trim(file_get_contents($approval)) === getenv('CUTOVER_SHA');
+          }
+          $schemaGuard = require 'scripts/production-tenant-schema-guard.php';
+          if (! $schemaGuard($oldVersion, $env['PIXERA_TENANT_SCHEMA_VERSION'], $hasTenants, $approved)) {
+              throw new RuntimeException('Tenant schema initialization requires an empty registry and approved production cutover.');
           }
           if (($env['FACE_RECOGNITION_ACCOUNT_NAMESPACE'] ?? '') === 'pixera-dev') { throw new RuntimeException('Development face provider namespace cannot be used in production.'); }
           if (getenv('RUN_MIGRATIONS') === 'false') {

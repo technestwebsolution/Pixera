@@ -451,6 +451,23 @@ it('measures bounded central and tenant work on an actual selected-tenant API re
     file_put_contents($manifest['root'].'/performance.json', json_encode(['registration_and_provision_ms' => $provisionMilliseconds, 'tenant_connect_ms' => $connectMilliseconds, 'within_scope_reuse_ms' => $reuseMilliseconds, 'client_listing_queries' => $counts, 'query_ms' => $queryMilliseconds, 'api_ms' => $elapsed, 'response_bytes' => strlen($response->getContent()), 'peak_memory_bytes' => memory_get_peak_usage(true)], JSON_PRETTY_PRINT));
 });
 
+it('provisions a production retry from its durable operation without consuming queue payloads', function () {
+    [, $tenant] = tenantTestAgency(false);
+    DB::table('tenant_databases')->where('id', $tenant->id)->update(['status' => 'pending', 'failure_code' => null]);
+    DB::table('tenant_provisioning_operations')->where('tenant_id', $tenant->id)->update(['status' => 'pending', 'attempts' => 0]);
+    $queued = DB::table('jobs')->where('queue', 'tenant-provisioning')->count();
+    app()->instance('env', 'production');
+    try {
+        $this->artisan('tenants:work', ['--once' => true])->assertExitCode(0);
+    } finally {
+        app()->instance('env', 'testing');
+    }
+
+    expect(DB::table('tenant_databases')->where('id', $tenant->id)->value('status'))->toBe('ready')
+        ->and(DB::table('tenant_provisioning_operations')->where('tenant_id', $tenant->id)->value('status'))->toBe('ready')
+        ->and(DB::table('jobs')->where('queue', 'tenant-provisioning')->count())->toBe($queued);
+});
+
 it('executes automatic provisioning through the durable worker and measures dashboard calendar and queue work', function () {
     [$actor, $tenant] = tenantTestAgency(false);
     $started = hrtime(true);

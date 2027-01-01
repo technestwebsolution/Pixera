@@ -32,7 +32,7 @@ try {
     }
     $command = $argv[1] ?? '';
     $allowed = ['tenants:provision', 'tenants:migrate', 'tenants:backup', 'tenants:restore', 'tenants:import-legacy', 'tenants:import-media', 'tenants:audit-publish', 'tenants:work', 'queue:work'];
-    if (! in_array($command, $allowed, true)) {
+    if (! in_array($command, $allowed, true) || (app()->environment('production') && $command === 'queue:work')) {
         throw new RuntimeException('Choose a reviewed tenant operational command.');
     }
     $arguments = array_slice($argv, 2);

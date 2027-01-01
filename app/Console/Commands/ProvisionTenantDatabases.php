@@ -33,7 +33,7 @@ final class ProvisionTenantDatabases extends Command
         $failed = false;
         foreach ($ids as $id) {
             try {
-                $provisioning->provision($id);
+                $provisioning->provision($id, validatePending: app()->environment('production') && (bool) $this->option('pending') && ! $agency);
                 $this->info('Tenant '.$id.': verified ready.');
             } catch (\Throwable) {
                 $failed = true;

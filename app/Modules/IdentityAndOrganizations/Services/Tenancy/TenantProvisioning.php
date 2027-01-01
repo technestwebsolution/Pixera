@@ -49,27 +49,36 @@ final class TenantProvisioning
         }
     }
 
-    public function provision(string $tenantId): void
+    public function provision(string $tenantId, bool $validatePending = false): void
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
         $central = DB::connection(config('tenancy.central_connection'));
         $lock = $central->selectOne('SELECT pg_try_advisory_lock(hashtextextended(?, 0)) AS acquired', [$tenantId]);
         abort_unless($lock->acquired, 409, 'Tenant provisioning is already running.');
         try {
-            $this->runProvisioning($tenantId);
+            $this->runProvisioning($tenantId, $validatePending);
         } finally {
             $central->selectOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', [$tenantId]);
         }
     }
 
-    private function runProvisioning(string $tenantId): void
+    private function runProvisioning(string $tenantId, bool $validatePending): void
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
         $central = DB::connection(config('tenancy.central_connection'));
         $token = (string) Str::uuid();
-        $tenant = $central->transaction(function () use ($central, $tenantId, $token): ?object {
+        $tenant = $central->transaction(function () use ($central, $tenantId, $token, $validatePending): ?object {
             $tenant = $central->table('tenant_databases')->where('id', $tenantId)->lockForUpdate()->firstOrFail();
             $operation = $central->table('tenant_provisioning_operations')->where('tenant_id', $tenantId)->lockForUpdate()->firstOrFail();
+            if ($validatePending && (! Str::isUuid($tenant->id) || ! Str::isUuid($tenant->agency_id)
+                || ! Str::isUuid($tenant->secret_reference) || $tenant->placement !== 'local'
+                || $tenant->database_name !== 'pixera_tenant_'.str_replace('-', '', $tenant->id)
+                || ! in_array($tenant->status, ['pending', 'failed', 'provisioning', 'migrating', 'verifying'], true)
+                || ! in_array($operation->status, ['pending', 'failed', 'provisioning'], true)
+                || $operation->attempts >= 3
+                || ! $central->table('agencies')->where('id', $tenant->agency_id)->exists())) {
+                throw new RuntimeException('Invalid pending tenant operation.');
+            }
             if ($tenant->status === 'ready') {
                 return null;
             }
