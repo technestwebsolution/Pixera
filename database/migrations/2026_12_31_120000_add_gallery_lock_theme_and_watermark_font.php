@@ -11,6 +11,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if ($this->usesHistoricalCentralTables()) {
+            return;
+        }
+
         if (! Schema::hasColumn('galleries', 'is_locked')) {
             Schema::table('galleries', function (Blueprint $table): void {
                 $table->boolean('is_locked')->default(false)->after('status');
@@ -31,6 +35,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if ($this->usesHistoricalCentralTables()) {
+            return;
+        }
+
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE agency_watermark_settings DROP CONSTRAINT IF EXISTS agency_watermark_settings_font_style_check');
         }
@@ -46,5 +54,10 @@ return new class extends Migration
                 $table->dropColumn(['is_locked', 'theme']);
             });
         }
+    }
+
+    private function usesHistoricalCentralTables(): bool
+    {
+        return DB::getDriverName() === 'pgsql' && Schema::hasTable('tenant_databases');
     }
 };
