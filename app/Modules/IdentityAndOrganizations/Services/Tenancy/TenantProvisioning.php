@@ -34,9 +34,11 @@ final class TenantProvisioning
     public function operationalConnection(string $reference, string $database): PDO
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
-        $secret = $this->secrets->read($reference);
+        $secret = $this->secrets->readOperational($reference);
         $placement = config('tenancy.placement.local');
-        if (! preg_match('/\A(?:pixera|postgres|pixera_tenant_[a-f0-9]{32}|storix_testing(?:_richa|_brijesh)?)\z/', $database)) {
+        if (! preg_match('/\A[a-z][a-z0-9_]*\z/', $database)
+            || ($database !== config('database.connections.'.config('tenancy.central_connection').'.database')
+            && ! preg_match('/\A(?:pixera|postgres|pixera_tenant_[a-f0-9]{32}|storix_testing(?:_richa|_brijesh)?)\z/', $database))) {
             throw new RuntimeException('Unapproved operational database identifier.');
         }
         try {
@@ -47,27 +49,36 @@ final class TenantProvisioning
         }
     }
 
-    public function provision(string $tenantId): void
+    public function provision(string $tenantId, bool $validatePending = false): void
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
         $central = DB::connection(config('tenancy.central_connection'));
         $lock = $central->selectOne('SELECT pg_try_advisory_lock(hashtextextended(?, 0)) AS acquired', [$tenantId]);
         abort_unless($lock->acquired, 409, 'Tenant provisioning is already running.');
         try {
-            $this->runProvisioning($tenantId);
+            $this->runProvisioning($tenantId, $validatePending);
         } finally {
             $central->selectOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', [$tenantId]);
         }
     }
 
-    private function runProvisioning(string $tenantId): void
+    private function runProvisioning(string $tenantId, bool $validatePending): void
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
         $central = DB::connection(config('tenancy.central_connection'));
         $token = (string) Str::uuid();
-        $tenant = $central->transaction(function () use ($central, $tenantId, $token): ?object {
+        $tenant = $central->transaction(function () use ($central, $tenantId, $token, $validatePending): ?object {
             $tenant = $central->table('tenant_databases')->where('id', $tenantId)->lockForUpdate()->firstOrFail();
             $operation = $central->table('tenant_provisioning_operations')->where('tenant_id', $tenantId)->lockForUpdate()->firstOrFail();
+            if ($validatePending && (! Str::isUuid($tenant->id) || ! Str::isUuid($tenant->agency_id)
+                || ! Str::isUuid($tenant->secret_reference) || $tenant->placement !== 'local'
+                || $tenant->database_name !== 'pixera_tenant_'.str_replace('-', '', $tenant->id)
+                || ! in_array($tenant->status, ['pending', 'failed', 'provisioning', 'migrating', 'verifying'], true)
+                || ! in_array($operation->status, ['pending', 'failed', 'provisioning'], true)
+                || $operation->attempts >= 3
+                || ! $central->table('agencies')->where('id', $tenant->agency_id)->exists())) {
+                throw new RuntimeException('Invalid pending tenant operation.');
+            }
             if ($tenant->status === 'ready') {
                 return null;
             }
@@ -147,7 +158,7 @@ final class TenantProvisioning
         $find->execute([$tenant->database_name]);
         $existing = $find->fetchColumn();
         if ($existing === false) {
-            $owner = $this->secrets->read(config('tenancy.provisioning.migrator_reference'))['username'];
+            $owner = $this->secrets->readOperational(config('tenancy.provisioning.migrator_reference'))['username'];
             if (! preg_match('/\Apixera_[a-z0-9_]+\z/', $owner)) {
                 throw new RuntimeException('Unapproved migration owner.');
             }
@@ -177,7 +188,7 @@ final class TenantProvisioning
         }
         $migration->exec('GRANT SELECT ON public.tenant_identity, public.tenant_migrations TO "'.$role.'"');
         if (config('tenancy.provisioning.backup_reference')) {
-            $backup = $this->secrets->read(config('tenancy.provisioning.backup_reference'))['username'];
+            $backup = $this->secrets->readOperational(config('tenancy.provisioning.backup_reference'))['username'];
             if (! preg_match('/\Apixera_[a-z0-9_]+\z/', $backup)) {
                 throw new RuntimeException('Invalid backup identity.');
             }

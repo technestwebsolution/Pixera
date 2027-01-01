@@ -8,20 +8,39 @@ use RuntimeException;
 
 final class TenantSecrets
 {
-    private function path(string $reference): string
+    private function path(string $reference, bool $operational = false): string
     {
         if (! Str::isUuid($reference)) {
             throw new RuntimeException('Invalid tenant secret reference.');
         }
 
-        return config('tenancy.secret_root').'/'.$reference.'.enc';
+        $root = $operational ? (config('tenancy.operational_secret_root') ?: config('tenancy.secret_root')) : config('tenancy.secret_root');
+        if ($operational && config('tenancy.shared_runtime_vault')
+            && (! config('tenancy.operational_secret_root') || $root === config('tenancy.secret_root'))) {
+            throw new RuntimeException('Separate operational secret storage is required.');
+        }
+
+        return $root.'/'.$reference.'.enc';
     }
 
     /** @return array{username:string,password:string,database:string} */
     public function read(string $reference): array
     {
-        $path = $this->path($reference);
-        if (! is_file($path) || ! TenantPrivateFiles::isPrivate($path, checkParent: true)) {
+        return $this->readFile($this->path($reference), (bool) config('tenancy.shared_runtime_vault'));
+    }
+
+    /** @return array{username:string,password:string,database:string} */
+    public function readOperational(string $reference): array
+    {
+        abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
+
+        return $this->readFile($this->path($reference, operational: true), false);
+    }
+
+    /** @return array{username:string,password:string,database:string} */
+    private function readFile(string $path, bool $shared): array
+    {
+        if (! is_file($path) || ! ($shared ? $this->isRuntimeVault($path) : TenantPrivateFiles::isPrivate($path, checkParent: true))) {
             throw new RuntimeException('Tenant secret is unavailable or has unsafe permissions.');
         }
         try {
@@ -40,12 +59,37 @@ final class TenantSecrets
     /** @param array{username:string,password:string,database:string} $value */
     public function create(string $reference, #[\SensitiveParameter] array $value): void
     {
-        $path = $this->path($reference);
+        $this->writeFile($this->path($reference), $value, (bool) config('tenancy.shared_runtime_vault'));
+    }
+
+    /** @param array{username:string,password:string,database:string} $value */
+    public function createOperational(string $reference, #[\SensitiveParameter] array $value): void
+    {
+        abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
+        $this->writeFile($this->path($reference, operational: true), $value, false);
+    }
+
+    private function isRuntimeVault(string $path): bool
+    {
+        if (PHP_OS_FAMILY !== 'Linux' || is_link($path) || is_link(dirname($path))) {
+            return false;
+        }
+        $file = @stat($path);
+        $root = @stat(dirname($path));
+
+        return $file !== false && $root !== false
+            && ($root['mode'] & 07777) === 02750 && $root['uid'] === 120 && $root['gid'] === 988
+            && ($file['mode'] & 07777) === 0640 && $file['uid'] === 120 && $file['gid'] === 988;
+    }
+
+    /** @param array{username:string,password:string,database:string} $value */
+    private function writeFile(string $path, #[\SensitiveParameter] array $value, bool $shared): void
+    {
         $root = dirname($path);
-        if (! is_dir($root) && ! mkdir($root, 0700, true)) {
+        if (! $shared && ! is_dir($root) && ! mkdir($root, 0700, true)) {
             throw new RuntimeException('Tenant secret storage is unavailable.');
         }
-        if (! TenantPrivateFiles::isPrivate($root)) {
+        if ($shared ? ! $this->isRuntimeVaultDirectory($root) : ! TenantPrivateFiles::isPrivate($root)) {
             throw new RuntimeException('Tenant secret root has unsafe permissions.');
         }
         $handle = fopen($path, 'x');
@@ -54,9 +98,9 @@ final class TenantSecrets
         }
         try {
             if (PHP_OS_FAMILY !== 'Windows') {
-                chmod($path, 0600);
+                chmod($path, $shared ? 0640 : 0600);
             }
-            if (! TenantPrivateFiles::isPrivate($path)) {
+            if ($shared ? ! $this->isRuntimeVault($path) : ! TenantPrivateFiles::isPrivate($path)) {
                 throw new RuntimeException('Tenant secret file has unsafe permissions.');
             }
             $encrypted = Crypt::encryptString(json_encode($value, JSON_THROW_ON_ERROR));
@@ -66,5 +110,16 @@ final class TenantSecrets
         } finally {
             fclose($handle);
         }
+    }
+
+    private function isRuntimeVaultDirectory(string $path): bool
+    {
+        if (PHP_OS_FAMILY !== 'Linux' || is_link($path)) {
+            return false;
+        }
+        $root = @stat($path);
+
+        return $root !== false && ($root['mode'] & 07777) === 02750
+            && $root['uid'] === 120 && $root['gid'] === 988;
     }
 }

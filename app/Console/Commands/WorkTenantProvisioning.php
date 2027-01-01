@@ -19,7 +19,9 @@ final class WorkTenantProvisioning extends Command
         }
         do {
             $this->call('tenants:provision', ['--pending' => true, '--limit' => 10]);
-            $this->call('queue:work', ['connection' => 'database', '--queue' => 'tenant-provisioning', '--stop-when-empty' => true, '--tries' => 3, '--timeout' => 600]);
+            if (! app()->environment('production')) {
+                $this->call('queue:work', ['connection' => 'database', '--queue' => 'tenant-provisioning', '--stop-when-empty' => true, '--tries' => 3, '--timeout' => 600]);
+            }
             if ($this->option('once')) {
                 break;
             }

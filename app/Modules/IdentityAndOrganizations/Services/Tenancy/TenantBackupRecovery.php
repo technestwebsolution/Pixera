@@ -68,7 +68,7 @@ final class TenantBackupRecovery
 
     private function process(array $arguments, string $reference, string $database): void
     {
-        $secret = $this->secrets->read($reference);
+        $secret = $this->secrets->readOperational($reference);
         $placement = config('tenancy.placement.local');
         $process = new Process($arguments, base_path(), ['PGHOST' => $placement['host'], 'PGPORT' => (string) $placement['port'],
             'PGDATABASE' => $database, 'PGUSER' => $secret['username'], 'PGPASSWORD' => $secret['password'], 'PGSSLMODE' => $placement['sslmode']]);
