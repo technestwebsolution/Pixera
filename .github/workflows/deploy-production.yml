@@ -237,7 +237,7 @@ jobs:
           PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV_FILE }}
           DEPLOY_SHA: ${{ github.sha }}
           VALIDATE_ONLY: ${{ steps.gate.outputs.mode == 'validate' && 'true' || 'false' }}
-          RUN_MIGRATIONS: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_migrations == true) && 'true' || 'false' }}
+          RUN_MIGRATIONS: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_migrations == true)) && 'true' || 'false' }}
           RESUME_FAILED_DEPLOYMENT: ${{ (github.event_name == 'workflow_dispatch' && inputs.resume_failed_deployment == true) && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -313,6 +313,16 @@ jobs:
           fi
           test -z "${APP_CONFIG_CACHE:-}"
           test -f artisan && test -s composer.lock && test -d .git
+          vault=/var/lib/pixera-production-runtime-vault
+          test "$(stat -c '%u:%g:%a' "$vault")" = '120:988:2750'
+          test -r "$vault" && test -x "$vault" && test ! -w "$vault"
+          test ! -x /var/lib/pixera-production-provisioner/secrets
+          test ! -r /var/lib/pixera-production-provisioner/worker.env
+          for path in /opt /var/lib /usr/local /usr/local/sbin /etc /etc/pixera-production-worker \
+            /opt/pixera-production-worker /var/lib/pixera-production-provisioner /usr/local/sbin/pixera-production-worker; do
+            test ! -w "$path" || { echo 'Web user can modify privileged worker resources.' >&2; exit 1; }
+          done
+          test "$(stat -c '%u:%a' /usr/local/sbin/pixera-production-worker)" = '0:755'
           php8.5 -r 'exit(extension_loaded("pdo_pgsql") && extension_loaded("redis") && extension_loaded("pcntl") && extension_loaded("posix") ? 0 : 1);'
           php8.5 "$(command -v composer)" --version
           pg_dump --version
@@ -368,6 +378,21 @@ jobs:
           ];
           foreach ($expected as $k => $v) {
               if (($env[$k] ?? null) !== $v) { throw new RuntimeException('Unsafe or missing ENV setting: '.$k); }
+          }
+          if (($env['PIXERA_TENANT_SECRET_ROOT'] ?? '') !== '/var/lib/pixera-production-runtime-vault'
+              || ($env['PIXERA_SHARED_RUNTIME_VAULT'] ?? '') !== 'true'
+              || ($env['PIXERA_TENANT_SCHEMA_VERSION'] ?? '') !== '4'
+              || ($env['PIXERA_TENANCY_ENABLED'] ?? '') !== 'true') {
+              throw new RuntimeException('Production runtime vault and tenancy configuration are required.');
+          }
+          foreach (['PIXERA_OPERATIONAL_SECRET_ROOT','PIXERA_PROVISIONER_SECRET_REFERENCE','PIXERA_MIGRATOR_SECRET_REFERENCE','PIXERA_BACKUP_SECRET_REFERENCE','PIXERA_TENANT_OPERATIONS_FILE'] as $k) {
+              if (!empty($env[$k])) { throw new RuntimeException('Operational configuration is forbidden in web ENV: '.$k); }
+          }
+          if (!in_array($env['PIXERA_PROVISIONING_WORKER'] ?? 'false', ['false', ''], true)) {
+              throw new RuntimeException('Provisioning must be disabled in web ENV.');
+          }
+          if ((int)($old['PIXERA_TENANT_SCHEMA_VERSION'] ?? 1) !== (int)($env['PIXERA_TENANT_SCHEMA_VERSION'] ?? 1)) {
+              throw new RuntimeException('Tenant schema version changes require separate approval.');
           }
           $smtpExpected = [
               'MAIL_MAILER'=>'smtp', 'MAIL_SCHEME'=>'smtps', 'MAIL_REQUIRE_TLS'=>'true',
@@ -465,6 +490,8 @@ jobs:
             echo "Production validation succeeded. No code, ENV, migrations or workers changed."
             exit 0
           fi
+          # Verify the production SHA and initial cutover approval before maintenance.
+          sudo -n -u pixera-production-provisioner /usr/local/sbin/pixera-production-worker verify "$sha"
           # Requires a separately reviewed, dedicated Supervisor program and narrow sudo rules.
           # STOPPED may return a nonzero status; only accept explicit recognized states.
           status=$(sudo -n /usr/bin/supervisorctl status pixera-production-horizon) || true
@@ -472,6 +499,12 @@ jobs:
             'pixera-production-horizon '*RUNNING*) was_running=true ;;
             'pixera-production-horizon '*STOPPED*) was_running=false ;;
             *) echo 'Dedicated production Supervisor is not ready.' >&2; exit 1 ;;
+          esac
+          worker_status=$(sudo -n /usr/bin/supervisorctl status pixera-production-provisioner) || true
+          case "$worker_status" in
+            'pixera-production-provisioner '*RUNNING*) worker_running=true ;;
+            'pixera-production-provisioner '*STOPPED*) worker_running=false ;;
+            *) echo 'Dedicated production provisioning Supervisor is not ready.' >&2; exit 1 ;;
           esac
           cd "$app"
           mkdir -p storage/framework
@@ -484,6 +517,9 @@ jobs:
             fi
             echo 'Queue transition stopped before code or ENV replacement.' >&2
             exit 1
+          fi
+          if [ "$worker_running" = true ]; then
+            sudo -n /usr/bin/supervisorctl stop pixera-production-provisioner
           fi
           # A second central DB snapshot is taken after stopping request/worker writes.
           cd "$scratch"
@@ -524,6 +560,11 @@ jobs:
           $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
           $c = config('database.connections.pgsql');
           if (config('app.env') !== 'production' || config('app.debug') || config('app.url') !== 'https://pixera.in' || config('database.default') !== 'pgsql' || $c['database'] !== 'pixera_db' || $c['username'] !== 'pixera_user' || $c['host'] !== '127.0.0.1' || (string)$c['port'] !== '5432' || !empty($c['url']) || !empty($c['read']) || !empty($c['write'])) { throw new RuntimeException('Unsafe resolved application or DB configuration.'); }
+          if (!config('tenancy.enabled') || !config('tenancy.shared_runtime_vault')
+              || config('tenancy.secret_root') !== '/var/lib/pixera-production-runtime-vault'
+              || config('tenancy.provisioning.enabled') || config('tenancy.operational_secret_root')
+              || config('tenancy.provisioning.provisioner_reference') || config('tenancy.provisioning.migrator_reference')
+              || config('tenancy.provisioning.backup_reference')) { throw new RuntimeException('Unsafe resolved tenant configuration.'); }
           $r = Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS db, current_user AS usr');
           if ($r->db !== 'pixera_db' || $r->usr !== 'pixera_user') { throw new RuntimeException('Wrong database.'); }
           $checks = [
@@ -568,10 +609,15 @@ jobs:
           if ($pending) { throw new RuntimeException('Pending migrations exist; enable migrations before deployment.'); }
           PHP
           fi
+          # The worker independently fetches and verifies the production SHA.
+          sudo -n -u pixera-production-provisioner /usr/local/sbin/pixera-production-worker sync "$sha"
+          sudo -n -u pixera-production-provisioner /usr/local/sbin/pixera-production-worker cutover "$sha"
           php8.5 artisan config:cache
           php8.5 artisan route:cache
           php8.5 artisan view:cache
           php8.5 artisan migrate:status
+          sudo -n /usr/bin/supervisorctl start pixera-production-provisioner
+          sudo -n /usr/bin/supervisorctl status pixera-production-provisioner | grep -Eq '^pixera-production-provisioner[[:space:]]+RUNNING'
           sudo -n /usr/bin/supervisorctl start pixera-production-horizon
           ready=false
           for attempt in {1..12}; do

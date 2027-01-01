@@ -34,9 +34,11 @@ final class TenantProvisioning
     public function operationalConnection(string $reference, string $database): PDO
     {
         abort_unless(app()->runningInConsole() && config('tenancy.provisioning.enabled'), 403);
-        $secret = $this->secrets->read($reference);
+        $secret = $this->secrets->readOperational($reference);
         $placement = config('tenancy.placement.local');
-        if (! preg_match('/\A(?:pixera|postgres|pixera_tenant_[a-f0-9]{32}|storix_testing(?:_richa|_brijesh)?)\z/', $database)) {
+        if (! preg_match('/\A[a-z][a-z0-9_]*\z/', $database)
+            || ($database !== config('database.connections.'.config('tenancy.central_connection').'.database')
+            && ! preg_match('/\A(?:pixera|postgres|pixera_tenant_[a-f0-9]{32}|storix_testing(?:_richa|_brijesh)?)\z/', $database))) {
             throw new RuntimeException('Unapproved operational database identifier.');
         }
         try {
@@ -147,7 +149,7 @@ final class TenantProvisioning
         $find->execute([$tenant->database_name]);
         $existing = $find->fetchColumn();
         if ($existing === false) {
-            $owner = $this->secrets->read(config('tenancy.provisioning.migrator_reference'))['username'];
+            $owner = $this->secrets->readOperational(config('tenancy.provisioning.migrator_reference'))['username'];
             if (! preg_match('/\Apixera_[a-z0-9_]+\z/', $owner)) {
                 throw new RuntimeException('Unapproved migration owner.');
             }
@@ -177,7 +179,7 @@ final class TenantProvisioning
         }
         $migration->exec('GRANT SELECT ON public.tenant_identity, public.tenant_migrations TO "'.$role.'"');
         if (config('tenancy.provisioning.backup_reference')) {
-            $backup = $this->secrets->read(config('tenancy.provisioning.backup_reference'))['username'];
+            $backup = $this->secrets->readOperational(config('tenancy.provisioning.backup_reference'))['username'];
             if (! preg_match('/\Apixera_[a-z0-9_]+\z/', $backup)) {
                 throw new RuntimeException('Invalid backup identity.');
             }

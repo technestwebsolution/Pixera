@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+base=/opt/pixera-production-worker
+private=/var/lib/pixera-production-provisioner
+web=/var/www/pixera/pixera-production/current
+remote=git@github.com:technestwebsolution/Pixera.git
+approval=/etc/pixera-production-worker/cutover-sha
+
+usage() { exit 1; }
+action=${1:-}
+case "$action" in
+  verify|sync|cutover) test "$#" -eq 2 && [[ "$2" =~ ^[0-9a-f]{40}$ ]] || usage ;;
+  run) test "$#" -eq 1 || usage ;;
+  *) usage ;;
+esac
+
+test "$(id -un)" = pixera-production-provisioner
+worker_uid=$(id -u)
+for directory in "$base" "$base/releases" "$private" "$private/secrets"; do
+  test ! -L "$directory"
+  test "$(stat -c '%u:%a' "$directory")" = "$worker_uid:700"
+done
+test ! -L "$private/worker.env"
+test "$(stat -c '%u:%a' "$private/worker.env")" = "$worker_uid:600"
+for setting in 'PIXERA_TENANT_SCHEMA_VERSION=4' 'DB_QUEUE_RETRY_AFTER=700'; do
+  key=${setting%%=*}
+  test "$(grep -Ec "^${key}=" "$private/worker.env")" = 1
+  grep -Fxq "$setting" "$private/worker.env"
+done
+test ! -L "$base/source"
+test "$(git -C "$base/source" remote get-url origin)" = "$remote"
+
+verify_production_sha() {
+  git -C "$base/source" fetch --no-tags "$remote" refs/heads/production
+  test "$(git -C "$base/source" rev-parse FETCH_HEAD)" = "$1"
+}
+
+verify_cutover_approval() {
+  if [ -f "$private/storage/app/private/production-cutover.json" ]; then
+    return
+  fi
+  test ! -L /etc/pixera-production-worker && test ! -L "$approval"
+  test "$(stat -c '%u:%a' /etc/pixera-production-worker)" = '0:755'
+  test "$(stat -c '%u:%a' "$approval")" = '0:644'
+  test "$(cat "$approval")" = "$1"
+}
+
+verify_worker_config() (
+  cd "$1"
+  php8.5 -r '
+    require "vendor/autoload.php";
+    $app = require "bootstrap/app.php";
+    $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+    if (!app()->environment("production") || (string) env("PIXERA_TENANT_SCHEMA_VERSION") !== "4"
+        || (string) env("DB_QUEUE_RETRY_AFTER") !== "700" || config("tenancy.schema_version") !== 4
+        || (int) config("queue.connections.database.retry_after") !== 700
+        || !config("tenancy.provisioning.enabled") || !config("tenancy.shared_runtime_vault")
+        || config("tenancy.operational_secret_root") !== "/var/lib/pixera-production-provisioner/secrets") {
+        exit(1);
+    }
+  '
+)
+
+case "$action" in
+  verify)
+    sha=$2
+    verify_production_sha "$sha"
+    verify_cutover_approval "$sha"
+    ;;
+  sync)
+    sha=$2
+    # The worker fetches from its own trusted remote, never from the web checkout.
+    verify_production_sha "$sha"
+    release="$base/releases/$sha"
+    if [ ! -d "$release" ]; then
+      tmp=$(mktemp -d "$base/releases/.prepare.XXXXXXXX")
+      trap 'rm -rf -- "$tmp"' EXIT
+      git -C "$base/source" archive "$sha" | tar -x -C "$tmp"
+      rm -rf -- "$tmp/storage"
+      ln -s "$private/storage" "$tmp/storage"
+      ln -s "$private/worker.env" "$tmp/.env"
+      cd "$tmp"
+      php8.5 "$(command -v composer)" install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts --no-plugins --optimize-autoloader
+      php8.5 artisan package:discover --no-interaction
+      verify_worker_config "$tmp"
+      printf '%s\n' "$sha" > "$tmp/.pixera-production-verified-sha"
+      cd "$base"
+      mv "$tmp" "$release"
+      trap - EXIT
+    fi
+    test "$(cat "$release/.pixera-production-verified-sha")" = "$sha"
+    verify_worker_config "$release"
+    ;;
+  cutover)
+    sha=$2
+    verify_production_sha "$sha"
+    release="$base/releases/$sha"
+    test "$(cat "$release/.pixera-production-verified-sha")" = "$sha"
+    test -f "$web/storage/framework/down"
+    verify_worker_config "$release"
+    verify_cutover_approval "$sha"
+    cd "$release"
+    if [ -f "$private/storage/app/private/production-cutover.json" ]; then
+      php8.5 scripts/production-tenant-cutover.php --check
+    else
+      php8.5 artisan down --no-interaction
+      php8.5 scripts/production-tenant-cutover.php --apply
+      php8.5 scripts/production-tenant-cutover.php --check
+      php8.5 artisan up --no-interaction
+    fi
+    ln -s "$release" "$base/.current.$sha"
+    mv -fT "$base/.current.$sha" "$base/current"
+    ;;
+  run)
+    release=$(readlink -f "$base/current")
+    sha=${release##*/}
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+    test "$release" = "$base/releases/$sha"
+    test "$(cat "$release/.pixera-production-verified-sha")" = "$sha"
+    verify_worker_config "$release"
+    cd "$base/current"
+    exec php8.5 artisan tenants:work --no-interaction
+    ;;
+  *) exit 1 ;;
+esac
